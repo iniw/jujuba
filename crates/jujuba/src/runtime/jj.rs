@@ -1,0 +1,233 @@
+//! The task that owns the work on the repository: it opens the workspace, watches it, and keeps the stack of the range
+//! that the app asks for up to date in a live stack, which snapshots the working copy when its files change and loads
+//! again when jj changes the repository. The notifications that arrive while the live stack works are merged into
+//! one, so that a burst of writes costs one snapshot.
+//!
+//! A snapshot that may have copied or renamed files first shows the copies that the last tracking of copies found. The
+//! task tracks the snapshot's own copies beside the live stack's work, one tracking at a time and only for the latest
+//! snapshot that waits for one, and then sends the stack again with the copies that it found.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
+
+use futures::future::BoxFuture;
+use repo::{
+    BackendError, ChangedPaths, Config, ConfigId, LiveStack, LoadError, Notification, OpenError, Range, TrackedCopies,
+    WatchError, Workspace,
+};
+use tokio::{sync::mpsc, task::JoinSet};
+
+use crate::{
+    app::{Event, LoadFailure, WorkspaceInfo},
+    runtime::{Job, Outbox},
+};
+
+/// Starts the task, in `tasks`, that opens the workspace at `path` with `config`, puts it in `workspace` for the diff
+/// workers, and then carries out the commands that it receives and applies the watcher's notifications, sending the
+/// results to `outbox`.
+///
+/// The diff workers keep reading through the first workspace after a switch, because all workspaces of a repository
+/// share its store.
+pub(super) fn spawn(
+    tasks: &mut JoinSet<()>,
+    path: PathBuf,
+    config: Config,
+    workspace: Arc<OnceLock<Workspace>>,
+    outbox: &Outbox,
+) -> mpsc::UnboundedSender<(Command, Job)> {
+    let (commands, mut received_commands) = mpsc::unbounded_channel::<(Command, Job)>();
+    let job = outbox.start();
+    let outbox = outbox.clone();
+
+    tasks.spawn(async move {
+        let mut current = match open(&path, config.clone()).await {
+            Ok((opened, info)) => {
+                job.send(Event::WorkspaceOpened(Ok(info)));
+                opened
+            }
+            Err(error) => return job.send(Event::WorkspaceOpened(Err(error))),
+        };
+        workspace.get_or_init(|| current.clone());
+
+        let (notifications, mut received_notifications) =
+            mpsc::unbounded_channel::<(Result<Notification, WatchError>, Job)>();
+        // The watcher starts before the stack loads, so that no change between the two goes unnoticed.
+        let watch = |workspace: &Workspace, job: &Job| {
+            let (notifications, outbox) = (notifications.clone(), outbox.clone());
+            workspace
+                .watch(move |notification| {
+                    let _ = notifications.send((notification, outbox.start()));
+                })
+                .map_err(|error| job.send(Event::WatchFailed(error)))
+                .ok()
+        };
+        let mut _watcher = watch(&current, &job);
+        drop(job);
+
+        let mut live: Option<LiveStack> = None;
+        let mut tracking: Option<(Tracking, Job)> = None;
+
+        loop {
+            if tracking.is_none()
+                && let Some(next) = live.as_mut().and_then(LiveStack::take_copy_tracking)
+            {
+                tracking = Some((Box::pin(next.run()), outbox.start()));
+            }
+
+            let (mut new_range, mut switch, mut notification) = (None, None, Notification::default());
+            // The work of each message counts as running until the update that it caused sent its stack.
+            let mut jobs = Vec::new();
+            let mut command = |command: Command, job: Job, jobs: &mut Vec<Job>| {
+                match command {
+                    Command::Review(range) => new_range = Some(range),
+                    Command::Switch { path, range } => switch = Some((path, range)),
+                }
+                jobs.push(job);
+            };
+
+            tokio::select! {
+                received = received_commands.recv() => match received {
+                    Some((received, job)) => command(received, job, &mut jobs),
+                    // The runtime is gone.
+                    None => return,
+                },
+                Some((received, job)) = received_notifications.recv() => {
+                    merge(&mut notification, received, &job);
+                    jobs.push(job);
+                }
+                copies = async { tracking.as_mut().expect("a tracking runs").0.as_mut().await }, if tracking.is_some() => {
+                    let (_, job) = tracking.take().expect("a tracking runs");
+                    // A tracking that fails leaves the stack with the copies that the last one found.
+                    if let (Ok(copies), Some(live)) = (copies, live.as_mut()) {
+                        apply_copies(live, copies, &job).await;
+                    }
+                    continue;
+                }
+            }
+
+            while let Ok((received, job)) = received_commands.try_recv() {
+                command(received, job, &mut jobs);
+            }
+            while let Ok((received, job)) = received_notifications.try_recv() {
+                merge(&mut notification, received, &job);
+                jobs.push(job);
+            }
+
+            let job = &jobs[0];
+
+            if let Some((path, range)) = switch {
+                match open(&path, config.clone()).await {
+                    Ok((opened, info)) => {
+                        job.send(Event::Switched(Ok(info)));
+                        _watcher = watch(&opened, job);
+                        current = opened;
+                        // The other workspace loads its range into a live stack of its own.
+                        live = None;
+                        tracking = None;
+                        new_range = new_range.or(Some(range));
+                    }
+                    Err(error) => job.send(Event::Switched(Err(error))),
+                }
+            }
+
+            update(&current, &mut live, new_range, notification, job).await;
+        }
+    });
+
+    commands
+}
+
+/// What the app asks of the task.
+#[derive(Debug)]
+pub(super) enum Command {
+    /// Review the commits of this range: load its stack, and keep it up to date.
+    Review(Range),
+
+    /// Review `range` in the workspace at `path` instead.
+    Switch { path: PathBuf, range: Range },
+}
+
+/// The tracking of the copies of a snapshot, which runs beside the live stack's work.
+type Tracking = BoxFuture<'static, Result<TrackedCopies, BackendError>>;
+
+/// Opens the workspace at `path` with `config`, and returns it with what the app needs to know of it.
+async fn open(path: &Path, config: Config) -> Result<(Workspace, WorkspaceInfo), OpenError> {
+    // The workspace reads its settings from the file that the config ID names, so the ID must exist before it opens.
+    let config_id = ConfigId::find_or_create(path, config.clone()).await?;
+    let workspace = Workspace::open(path, config).await?;
+    let info = WorkspaceInfo {
+        name: workspace.name().to_owned(),
+        config_id,
+    };
+
+    Ok((workspace, info))
+}
+
+/// Merges `received` into `notification`. A failure of the watcher is reported to the app, and makes the live stack
+/// load again and examine every file, because the watcher may have missed changes.
+fn merge(notification: &mut Notification, received: Result<Notification, WatchError>, job: &Job) {
+    let received = received.unwrap_or_else(|error| {
+        job.send(Event::WatchFailed(error));
+        Notification {
+            repository_changed: true,
+            paths: ChangedPaths::Unknown,
+        }
+    });
+    notification.merge(received);
+}
+
+/// Loads the stack of `range`, if the app asked for a new one, and applies `notification` to the live stack, sending
+/// each new stack, or the error, to `job`.
+///
+/// A new range first shows the files that jj recorded for the working-copy commit, so that the app shows the stack
+/// before a snapshot of a large working copy completes, and then the files of a snapshot of all files.
+async fn update(
+    workspace: &Workspace,
+    live: &mut Option<LiveStack>,
+    range: Option<Range>,
+    mut notification: Notification,
+    job: &Job,
+) {
+    if let Some(range) = range {
+        let stack = match live {
+            Some(live) => live.set_range(range).await,
+            None => workspace
+                .open_live(range)
+                .await
+                .map(|opened| live.insert(opened).stack().clone()),
+        };
+        // A range that failed to load leaves the live stack on the range before it.
+        let stack = stack.map_err(|error| failure(error, live.as_ref()));
+        job.send(Event::StackLoaded(Box::new(stack)));
+        notification.paths = ChangedPaths::Unknown;
+    }
+
+    let Some(live) = live else {
+        // The app hasn't asked for a range yet, and the first one loads everything anyway.
+        return;
+    };
+    // `None` means that the stack still shows the same.
+    if let Some(result) = live.apply(notification).await.transpose() {
+        let result = result.map_err(|error| failure(error, Some(live)));
+        job.send(Event::StackLoaded(Box::new(result)));
+    }
+}
+
+/// Gives `copies`, which a tracking found, to `live`, and sends the stack with them to `job` if they change it.
+async fn apply_copies(live: &mut LiveStack, copies: TrackedCopies, job: &Job) {
+    match live.apply_copies(copies).await {
+        Ok(Some(stack)) => job.send(Event::StackLoaded(Box::new(Ok(stack)))),
+        Ok(None) => {}
+        Err(error) => job.send(Event::StackLoaded(Box::new(Err(failure(error, Some(live)))))),
+    }
+}
+
+/// The failure of a load with `error`, after which the task still reviews the range of `live`, if it has a live stack.
+fn failure(error: LoadError, live: Option<&LiveStack>) -> LoadFailure {
+    LoadFailure {
+        error,
+        still_under_review: live.map(|live| live.stack().range().clone()),
+    }
+}

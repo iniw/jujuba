@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_id, version FROM reviewed_versions WHERE change_id IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reviewed_versions",
+            "name": "change_id"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "reviewed_versions",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "aa45712cc65ec884dcc20eebf975ee8f61ff6dc466e9c1ba545cd726a237dfac"
+}

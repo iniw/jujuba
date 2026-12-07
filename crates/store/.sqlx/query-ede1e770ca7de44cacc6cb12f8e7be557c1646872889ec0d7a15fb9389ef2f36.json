@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE comments SET sent = ?1 WHERE id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ede1e770ca7de44cacc6cb12f8e7be557c1646872889ec0d7a15fb9389ef2f36"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_id, hash FROM description_marks WHERE change_id IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "description_marks",
+            "name": "change_id"
+          }
+        }
+      },
+      {
+        "name": "hash",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "description_marks",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1a3a319d0ba8a8d83014501f3d2a3ba88c5a8f3ebca3f7062edc81b00b37938f"
+}

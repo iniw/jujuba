@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM comments WHERE id IN (SELECT unhex(value) FROM json_each(?))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0105f9df877e8f1392bd2ce2dc83ef2e9543f07be533619a483fcb6affa511f0"
+}

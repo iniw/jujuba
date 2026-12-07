@@ -1,0 +1,1707 @@
+//! The state of the app and how events change it.
+
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    fmt, io, mem,
+    path::PathBuf,
+    process::ExitStatus,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
+use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed};
+use model::{ChangeId, CommitId, DiffMode, RepoPath};
+use outline::{EntryKey, Level, Moved, Movement, Node};
+use ratatui::layout::{Position, Rect, Size};
+use repo::{LoadError, OpenError, RangeEnd, Stack};
+use review::{Anchor, CommentId, Location, Marks, TextVersion};
+
+use crate::{
+    ReviewRange,
+    commits::{CommitModel, DiffError, DiffKey},
+    content::{PreparedDiff, SizeLimits},
+    view::{self, Panes},
+};
+
+use self::{
+    availability::Unavailability,
+    notice::{Info, ShownNotice, Warning},
+    view_state::DraftSave,
+};
+pub(crate) use self::{
+    comments::{CommentedRow, Comments, MAX_INLINE_LINES},
+    document::{Document, Window},
+    documents::{DocumentKey, FilesRequest, FilesSource, ListedFiles, ListedInterdiff, Loading, TraceRequest},
+    editor::CommentEditor,
+    evolution::{EvolutionPlace, EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
+    folds::{FoldRequest, FoldsRequest, FoundFold},
+    graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
+    layout::{Item, Layout, Row, Under},
+    lists::{ListItem, ListItems, PanelList, ReviewTarget},
+    notice::Notice,
+    panes::{Alignment, FilesLine, FilesPaneCache, FilesPaneLines, Scrolls, StackLine, StackPaneCache},
+    pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
+    progress::ReviewProgress,
+    pulse::Pulse,
+    reviewing::Reviewing,
+    search::{
+        MAX_MATCHES, MatchText, NodeRef, SEARCH_HISTORY_KEY, SavedScope, SearchHistory, SearchKind, SearchMatch,
+        SearchPattern, SearchPrompt, SearchQuery, SearchRequest, SearchResults, SearchScope, Source, TextMatch,
+        fuzzy_pattern,
+    },
+    selection::{CommitRange, Depth, Inside, Keys, Nodes, SavedSelection, Selection},
+    syntax::{
+        CHUNK_ROWS, ChunkKey, ChunkRef, ChunkSpans, FileKey, FileTrees, HighlightRequest, NoSemantic, ParseRequest,
+        PlainReason, SemanticRequest, SemanticStatus,
+    },
+    view_state::view_state_key,
+};
+
+mod anchor;
+mod availability;
+mod comment_levels;
+mod comments;
+mod complete;
+mod document;
+mod documents;
+mod editor;
+mod evolution;
+mod folders;
+mod folds;
+mod graph;
+mod layout;
+mod lists;
+mod marks;
+mod mouse;
+mod notice;
+mod open;
+mod panes;
+mod pickers;
+mod progress;
+mod pulse;
+mod reviewing;
+mod search;
+mod selection;
+mod stack;
+mod syntax;
+mod undo;
+mod view_state;
+
+/// The app's state.
+pub(crate) struct App {
+    workspace: WorkspaceState,
+
+    /// What is under review, which the pickers change.
+    reviewing: Reviewing,
+
+    /// What the shown stack reviews, which a failed load of another range goes back to.
+    shown_stack_review: Option<Reviewing>,
+
+    limits: SizeLimits,
+
+    /// Whether the terminal draws 24-bit colours, which the pulses of changes fade through.
+    truecolor: bool,
+
+    /// The pulses of the nodes that a reload changed, while they fade.
+    pulses: pulse::Pulses,
+
+    /// The directory under which the database of the review is.
+    state_dir: PathBuf,
+
+    /// Generates the IDs of new comments.
+    new_comment_id: fn() -> CommentId,
+
+    /// The stack under review, and what the app made of it.
+    stack: Option<stack::StackModel>,
+
+    /// The number of the stack under review, which grows with each new stack, so that results for an older stack can
+    /// be told apart.
+    generation: u64,
+
+    /// The error of the last load of the stack, while no load succeeded after it.
+    load_error: Option<LoadError>,
+
+    /// The message of a task of the runtime that panicked.
+    task_failure: Option<String>,
+
+    /// The one selection, which the keys, the lists and the mouse move, and which the panes show.
+    selection: Selection,
+
+    /// The stack's document, which the files and diff panes show for one commit.
+    stack_document: Document,
+
+    /// The documents that a worker lists, of ranges of several commits and of versions of a commit, which the files
+    /// and diff panes show instead of the stack's document.
+    documents: documents::Documents,
+
+    /// The evolutions of the commits whose versions the app shows or may show next.
+    evolutions: evolution::Evolutions,
+
+    requests: RequestIds,
+
+    /// The syntax trees and highlights around the visible rows.
+    highlighting: syntax::Highlighting,
+
+    /// The last search, whose matches the search list shows.
+    search: Option<search::Search>,
+
+    /// The queries that the user searched, which the search prompt steps through.
+    search_history: SearchHistory,
+
+    /// Whether a search waits for the document of what it looks through, or for its tree, to search it once it is
+    /// ready.
+    search_waits: bool,
+
+    /// The texts of the rows of the list that a search looked through last, with the fingerprint of what the rows
+    /// showed, so that a search of the same rows, such as of each query that the user types, doesn't format them again.
+    list_sources: Option<(u64, Arc<[search::Source]>)>,
+
+    /// The restore of the view state of the last run, and its saves.
+    view_state: view_state::ViewStateSync,
+
+    store: StoreState,
+    marks: Marks,
+
+    /// The changes whose marks the app asked the store for, which it doesn't ask for again. Their marks are loaded
+    /// once [`Marks::of`] has them.
+    mark_requests: HashSet<ChangeId>,
+
+    comments: Comments,
+
+    /// The changes that the review names, whose marks or comments count for the commits that jj rewrote them into
+    /// when the stack lacks them: those of the comments and those with marks.
+    named_changes: Arc<HashSet<ChangeId>>,
+
+    /// The changes that jj rewrote into the commits of the stack, as `jj squash` does, each with the changes of the
+    /// commits that it went into, of the changes that the review names. It stays as it was for an older stack until
+    /// a worker found it for the current one.
+    rewritten: HashMap<ChangeId, Vec<ChangeId>>,
+
+    /// Whether a worker looks for the changes that jj rewrote into the current stack.
+    awaits_rewrites: bool,
+
+    /// The carried files of the commits of the stack that `rewritten` names, which the app found or looks for, by
+    /// change.
+    folds: HashMap<ChangeId, folds::Fold>,
+
+    /// The review actions that `u` undoes, the last one last.
+    undo: undo::UndoStack,
+
+    /// The comments that the host is putting on the clipboard, which are sent once it did, with the place of the yank.
+    yanking: Option<(Vec<CommentId>, undo::UserPlace)>,
+
+    /// The progress of the review, per commit.
+    progress: ReviewProgress,
+
+    /// The changes whose marks changed or loaded since the progress was computed.
+    marks_changed: HashSet<ChangeId>,
+
+    /// The open modes, with the open lists, the state of the open text input, and the pane, or the list panel, that
+    /// had the focus when extend mode opened. Extend mode closes once the focus moves to another pane, because each
+    /// pane holds a range of its own. The mode stack closes it itself when the focus moves between the lists.
+    modes: ModeStack<lists::OpenList, OverlayState, Pane>,
+
+    /// The keys that the user pressed while a worker listed the files of the document whose rows the keys move, which
+    /// act once it has them, in order, so that a key such as `%` in the files pane acts on all of them.
+    held_keys: VecDeque<KeyEvent>,
+
+    /// The comment that the next `cd` deletes, which the panes highlight, as the app last found it.
+    next_deleted: Option<comment_levels::NextDeleted>,
+
+    /// The place of each kind of list, and what the list panel shows.
+    lists: lists::Lists,
+
+    /// The descriptions and hunks of the stack that aren't reviewed, in review order, which the unreviewed list shows.
+    unreviewed: lists::Unreviewed,
+
+    list_panel_rows: lists::ListPanelRows,
+
+    view_options: ViewOptions,
+
+    /// The first line of each pane.
+    scrolls: Scrolls,
+
+    stack_pane: StackPaneCache,
+    files_pane: FilesPaneCache,
+
+    /// A message for the user, which the statusline shows for a few seconds.
+    notice: Option<ShownNotice>,
+
+    /// The size of the terminal in the last frame.
+    size: Size,
+
+    /// Whether the state changed since the last frame.
+    needs_redraw: bool,
+
+    /// The time of the last frame, which tells what changed with the time since.
+    drawn_at: Instant,
+
+    /// The effects that the event being handled, or the frame being prepared, asks for.
+    effects: Vec<Effect>,
+
+    /// The time of the event that the app handles, or of the frame that it prepares.
+    now: Now,
+
+    /// What was under review when the app last highlighted the revsets of the range, which the stack pane's
+    /// header names, and their spans with the syntax highlighted.
+    range_spans: Option<(Reviewing, Vec<(String, ratatui::style::Style)>)>,
+}
+
+impl App {
+    /// Returns the app, started at `now`, and the effects that start loading the stack of `review_range`.
+    /// `new_comment_id` generates the IDs of new comments, `truecolor` says whether the terminal draws 24-bit colours,
+    /// and `unreviewed_at_first_start` whether the app selects the commit of the first unreviewed item when it has no
+    /// view state to restore.
+    pub(crate) fn new(
+        review_range: ReviewRange,
+        limits: SizeLimits,
+        truecolor: bool,
+        unreviewed_at_first_start: bool,
+        state_dir: PathBuf,
+        new_comment_id: fn() -> CommentId,
+        now: Now,
+    ) -> (Self, Vec<Effect>) {
+        let (reviewing, restores_reviewing) = match review_range {
+            ReviewRange::Range { base, head } => {
+                let restores = base.is_none() && head.is_none();
+                (Reviewing::new(base, head), restores)
+            }
+            ReviewRange::Branch(name) => (Reviewing::branch(&name), false),
+        };
+        let range = reviewing.range();
+        let app = Self {
+            workspace: WorkspaceState::Opening,
+            reviewing,
+            shown_stack_review: None,
+            view_state: view_state::ViewStateSync::new(restores_reviewing, unreviewed_at_first_start),
+            limits,
+            truecolor,
+            pulses: pulse::Pulses::default(),
+            state_dir,
+            new_comment_id,
+            stack: None,
+            generation: 0,
+            load_error: None,
+            task_failure: None,
+            selection: Selection::Empty,
+            stack_document: Document::default(),
+            documents: documents::Documents::default(),
+            evolutions: evolution::Evolutions::default(),
+            requests: RequestIds::default(),
+            highlighting: syntax::Highlighting::default(),
+            search: None,
+            search_history: SearchHistory::default(),
+            search_waits: false,
+            list_sources: None,
+            store: StoreState::Opening,
+            marks: Marks::default(),
+            mark_requests: HashSet::new(),
+            comments: Comments::default(),
+            named_changes: Arc::default(),
+            rewritten: HashMap::new(),
+            awaits_rewrites: false,
+            folds: HashMap::new(),
+            undo: undo::UndoStack::default(),
+            yanking: None,
+            progress: ReviewProgress::default(),
+            marks_changed: HashSet::new(),
+            modes: ModeStack::default(),
+            held_keys: VecDeque::new(),
+            next_deleted: None,
+            lists: lists::Lists::default(),
+            unreviewed: lists::Unreviewed::default(),
+            list_panel_rows: lists::ListPanelRows::default(),
+            view_options: ViewOptions {
+                stack_pane: true,
+                files_pane: true,
+                split: true,
+                folds: outline::Folds::default(),
+                diff_mode: DiffMode::default(),
+            },
+            scrolls: Scrolls::default(),
+            stack_pane: StackPaneCache::default(),
+            files_pane: FilesPaneCache::default(),
+            notice: None,
+            size: Size::default(),
+            needs_redraw: true,
+            drawn_at: now.instant,
+            effects: Vec::new(),
+            now,
+            range_spans: None,
+        };
+
+        (app, vec![Effect::Review(range)])
+    }
+
+    /// Updates the state with `event`, which happened at `now`, and returns the effects that it asks for.
+    pub(crate) fn update(&mut self, event: Event, now: Now) -> Vec<Effect> {
+        self.now = now;
+        let is_key = matches!(event, Event::Terminal(TerminalEvent::Key(_)));
+        let is_input = matches!(event, Event::Terminal(_));
+        let is_new_stack = matches!(event, Event::StackLoaded(_));
+        let is_wake = matches!(event, Event::Wake);
+        // The texts that a search looks through change with a new stack and a new listing of a document's files.
+        let changes_sources = matches!(event, Event::StackLoaded(_) | Event::FilesListed { .. });
+        let selection_before = is_input.then(|| self.selection.clone());
+        // A wake does the work that waited for the time, but asks for a frame only if what it shows changed with the
+        // time, and a listing asks for one only if what it listed shows.
+        let mut redraws = true;
+        // An event that changes nothing, such as a mouse move or the result of a request that a newer one replaced,
+        // asks for no frame and no work.
+        let changed = match event {
+            Event::Wake => {
+                redraws = self.woken();
+                true
+            }
+            Event::Terminal(TerminalEvent::Key(key)) => {
+                self.key(key);
+                true
+            }
+            Event::Terminal(TerminalEvent::Paste(text)) => {
+                self.begin_input();
+                self.paste(&text);
+                true
+            }
+            Event::Terminal(TerminalEvent::Mouse(event)) => self.mouse(event),
+            Event::Terminal(TerminalEvent::Resize(..)) => true,
+            Event::Terminal(TerminalEvent::FocusGained | TerminalEvent::FocusLost) => false,
+            Event::Terminate => {
+                self.quit();
+                true
+            }
+
+            Event::WorkspaceOpened(Ok(workspace)) => {
+                // All workspaces of a repository share its review. The directory per repository mirrors jj's
+                // `repos/<config ID>/` beside its user config.
+                let database = self
+                    .state_dir
+                    .join("jujuba")
+                    .join("repos")
+                    .join(workspace.config_id.to_string())
+                    .join("review.db");
+                self.effects.push(Effect::OpenStore {
+                    database,
+                    workspace: workspace.name.clone(),
+                });
+                self.workspace = WorkspaceState::Open {
+                    workspace: workspace.name,
+                };
+                true
+            }
+            Event::WorkspaceOpened(Err(error)) => {
+                self.workspace = WorkspaceState::Unavailable(error);
+                true
+            }
+
+            Event::StackLoaded(result) => {
+                match *result {
+                    // A stack of another range is stale: the worker loaded it before the range changed.
+                    Ok(stack) if *stack.range() != self.reviewing.range() => {}
+                    Ok(stack) => {
+                        self.set_stack(stack);
+                        self.shown_stack_review = Some(self.reviewing.clone());
+                        self.load_error = None;
+                    }
+                    Err(LoadFailure {
+                        error,
+                        still_under_review,
+                    }) => self.load_failed(error, still_under_review.as_ref()),
+                }
+                true
+            }
+            Event::WatchFailed(error) => {
+                self.report(&error);
+                true
+            }
+            Event::Diffed(diffs) => {
+                self.set_diffs(diffs);
+                true
+            }
+            Event::HunksTraced { path, versions, hunks } => self.hunks_traced(&path, &versions, hunks),
+            Event::Parsed { key, id, result } => self.parsed(key, id, result),
+            Event::SemanticDiffed { key, id, result } => self.semantic_diffed(&key, id, result),
+            Event::Highlighted { chunk, spans } => self.highlighted(chunk, spans),
+            Event::Searched { id, results, done } => self.searched(id, results, done),
+            Event::Resolved { id, purpose, result } => self.resolved(id, purpose, result),
+            Event::FilesListed { id, result } => {
+                let taken = self.files_listed(id, result);
+                redraws = taken == Taken::Seen;
+                taken != Taken::Dropped
+            }
+            Event::EvolutionListed { id, result } => {
+                let taken = self.evolution_listed(id, result);
+                redraws = taken == Taken::Seen;
+                taken != Taken::Dropped
+            }
+            Event::WorkspacesListed(result) => {
+                self.workspaces_listed(*result);
+                true
+            }
+            Event::BranchesListed(result) => {
+                self.branches_listed(*result);
+                true
+            }
+            Event::Switched(Ok(workspace)) => {
+                self.notify(Info::Switched(workspace.name.clone()));
+                self.switch_view_state(&workspace.name);
+                self.workspace = WorkspaceState::Open {
+                    workspace: workspace.name,
+                };
+                true
+            }
+            Event::Switched(Err(error)) => {
+                self.report(&error);
+                true
+            }
+
+            Event::ReviewLoaded(result) => {
+                self.review_loaded(*result);
+                true
+            }
+            Event::ViewStateRead(result) => {
+                let encoded = (*result).unwrap_or_else(|error| {
+                    self.report(&error);
+                    None
+                });
+                self.view_state_loaded(encoded.as_deref());
+                true
+            }
+            Event::ChangesLoaded(result) => {
+                self.changes_loaded(*result);
+                true
+            }
+            Event::StoreFailed(error) => {
+                self.report(&error);
+                true
+            }
+            Event::Located { version, located } => {
+                self.located(version, located);
+                true
+            }
+            Event::RewritesFound { generation, result } => {
+                self.rewrites_found(generation, result);
+                true
+            }
+            Event::MovedFilesFound { commits, result } => {
+                self.moved_files_found(commits, result);
+                true
+            }
+            Event::FoldsFound(found) => {
+                self.folds_found(found);
+                true
+            }
+            Event::CommentEdited(result) => {
+                self.edited(result);
+                true
+            }
+            // The host cleared the terminal that the editor had, so the next frame draws all of it again.
+            Event::FileEditorExited(Ok(())) => true,
+            Event::FileEditorExited(Err(error)) => {
+                self.report(&error);
+                true
+            }
+            Event::Yanked(result) => {
+                self.yanked(result);
+                true
+            }
+            Event::OpenChecked(result) => {
+                self.open_checked(result);
+                true
+            }
+            Event::TaskPanicked(message) => {
+                self.task_failure = Some(message);
+                true
+            }
+        };
+        if !changed {
+            return Vec::new();
+        }
+        let released_keys = self.release_held_keys();
+
+        // The tree must hold the commits of a new stack before anything is derived from the selection, since the new
+        // stack may have fewer commits than the indices in the old tree. Other events leave the commits where they
+        // are, so their changes wait for the frame, which rebuilds the tree once for a burst of diffs.
+        if is_new_stack {
+            self.refresh();
+        }
+        self.search_waits |= changes_sources;
+        self.derive();
+        self.needs_redraw |= redraws || released_keys;
+        if !is_key {
+            self.highlighting.is_stale = true;
+        }
+        // After the user's input, the highlights of the rows that the next frame shows are asked for now rather than
+        // when the frame is prepared, so that they can arrive before the frame after it, and the rows show highlighted
+        // while the user holds a key down.
+        if is_input || released_keys {
+            self.refresh();
+            // A change of the selection scrolls the panes that view mode scrolled away back to it. A move of the focus
+            // to another pane isn't such a change, because it changes no part of the selection.
+            let changed = |before: &Selection| {
+                before.commits() != self.selection.commits() || before.inside() != self.selection.inside()
+            };
+            if released_keys || selection_before.as_ref().is_some_and(changed) {
+                self.scrolls.free = false;
+            }
+            self.place_panes();
+            self.request_highlights();
+        }
+        self.animate_pulses(is_wake);
+        self.highlight_range();
+
+        mem::take(&mut self.effects)
+    }
+
+    /// Brings the derived state up to date before the frame of `area` is drawn at `now`, and asks for the work that it
+    /// needs, which [`take_effects`](Self::take_effects) returns.
+    pub(crate) fn prepare_frame(&mut self, area: Rect, now: Now) {
+        self.now = now;
+        self.drawn_at = now.instant;
+        self.size = area.as_size();
+        self.refresh();
+        self.derive();
+        self.place_panes();
+        self.request_highlights();
+        self.measure_list_panel_columns();
+        // The view state is saved once for each frame rather than after each event of a burst.
+        self.save_view_state(DraftSave::Debounced);
+    }
+
+    /// The effects that preparing the frame asked for, such as the highlights of the rows that came into view.
+    pub(crate) fn take_effects(&mut self) -> Vec<Effect> {
+        mem::take(&mut self.effects)
+    }
+
+    /// Whether the state changed since the last frame.
+    pub(crate) fn needs_redraw(&self) -> bool {
+        self.needs_redraw
+    }
+
+    /// Asks for a frame, because what it shows changed outside the state, such as a pane that an earlier frame kept.
+    pub(crate) fn redraw(&mut self) {
+        self.needs_redraw = true;
+    }
+
+    /// Records that a frame showed the current state.
+    pub(crate) fn frame_drawn(&mut self) {
+        self.needs_redraw = false;
+    }
+
+    /// The rows that the diff pane shows of its document for the selection.
+    pub(crate) fn diff_window(&self) -> Window {
+        match self.scope(&self.selection) {
+            Some(scope) => self.window(&self.selection, scope),
+            None => self.stack_document.window_of(self.stack_document.tree.root()),
+        }
+    }
+
+    /// What has the focus border: the overlay that takes the keys, the list panel while a list has them, or else the
+    /// pane whose part of the selection the keys move. Every element that draws a border asks it, so exactly one has
+    /// the focus.
+    pub(crate) fn focused(&self) -> Focused {
+        match self.modes.focus() {
+            Focus::Overlay(overlay) => Focused::Overlay(overlay),
+            Focus::List(_) => Focused::Pane(Pane::List),
+            Focus::Tree => Focused::Pane(self.focus_pane()),
+        }
+    }
+
+    /// The pane whose part of the selection the keys move: the stack pane for the commits, the files pane for the
+    /// entries, and the diff pane for the nodes under them.
+    pub(crate) fn focus_pane(&self) -> Pane {
+        match self.selection.depth() {
+            Depth::Stack => Pane::Stack,
+            Depth::Files => Pane::Files,
+            Depth::Diff => Pane::Diff,
+        }
+    }
+
+    /// The document that the files and diff panes show: the one that the selection names, or else the stack's.
+    pub(crate) fn document(&self) -> &Document {
+        self.scope(&self.selection)
+            .map_or(&self.stack_document, |scope| scope.document)
+    }
+
+    /// Which document the files and diff panes show, as [`document`](Self::document) finds it.
+    pub(crate) fn document_key(&self) -> &DocumentKey {
+        self.scope(&self.selection)
+            .map_or(&DocumentKey::Stack, |scope| scope.key())
+    }
+
+    /// Whether the diff pane shows the hunks side by side: when the user chose it and the pane is wide enough.
+    pub(crate) fn splits(&self) -> bool {
+        self.view_options.split && Panes::new(self.area(), self).body(Pane::Diff).width >= MIN_SPLIT_WIDTH
+    }
+
+    /// The stack's document, whose commits the stack and files panes, the marks, the comments and the lists refer to.
+    pub(crate) fn stack_document(&self) -> &Document {
+        &self.stack_document
+    }
+
+    /// The commits of the stack under review, newest first.
+    pub(crate) fn commits(&self) -> &[CommitModel] {
+        &self.stack_document.commits
+    }
+
+    /// The commit of the stack whose change is `change`, if the stack has it.
+    pub(crate) fn stack_commit(&self, change: &ChangeId) -> Option<&CommitModel> {
+        self.stack_document.commits.get(self.stack.as_ref()?.index_of(change)?)
+    }
+
+    /// The range under review as the stack pane's header names it, with its revsets highlighted.
+    pub(crate) fn range_spans(&self) -> &[(String, ratatui::style::Style)] {
+        self.range_spans.as_ref().map_or(&[], |(_, spans)| spans)
+    }
+
+    /// The time of the event that the app handled last, or of the frame that it prepares.
+    pub(crate) fn now(&self) -> Now {
+        self.now
+    }
+
+    pub(crate) fn limits(&self) -> SizeLimits {
+        self.limits
+    }
+
+    pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState, Pane> {
+        &self.modes
+    }
+
+    pub(crate) fn comments(&self) -> &Comments {
+        &self.comments
+    }
+
+    /// The diff mode that the user chose.
+    pub(crate) fn diff_mode(&self) -> DiffMode {
+        self.view_options.diff_mode
+    }
+
+    /// The layout of the document that the diff pane shows.
+    pub(crate) fn layout(&self) -> &Layout {
+        &self.document().layout
+    }
+
+    pub(crate) fn progress(&self) -> &ReviewProgress {
+        &self.progress
+    }
+
+    /// The progress of the commit at `commit` of the document that the files and diff panes show: of a commit of
+    /// the stack or of a selection of several commits, or none for an interdiff, whose files belong to no commit of the
+    /// stack.
+    pub(crate) fn document_progress(&self, commit: usize) -> Option<&progress::CommitProgress> {
+        match self.scope(&self.selection).and_then(|scope| scope.listed) {
+            None => self.progress.commit(commit),
+            Some(listed) => listed.progress(),
+        }
+    }
+
+    pub(crate) fn view_options(&self) -> &ViewOptions {
+        &self.view_options
+    }
+
+    /// The height of the diff pane's body.
+    pub(super) fn diff_body_height(&self) -> u32 {
+        u32::from(Panes::new(self.area(), self).body(Pane::Diff).height)
+    }
+
+    pub(crate) fn area(&self) -> Rect {
+        Rect::from((Position::ORIGIN, self.size))
+    }
+
+    /// The cells of the graph of the stack pane on the row of the commit at `commit`, of the commits followed by the
+    /// base, with the commit's own cell as [`graph::COMMIT`].
+    pub(crate) fn graph_line(&self, commit: usize) -> &str {
+        self.stack.as_ref().map_or("", |stack| stack.graph.line(commit))
+    }
+
+    /// The cells of the graph's edges that go on below the row of the commit at `commit`.
+    pub(crate) fn graph_continuation(&self, commit: usize) -> &str {
+        self.stack.as_ref().map_or("", |stack| stack.graph.continuation(commit))
+    }
+
+    /// The base commits of the range, below its commits.
+    pub(crate) fn base(&self) -> &[repo::CommitMetadata] {
+        self.stack.as_ref().map_or(&[], |stack| stack.stack.base())
+    }
+
+    /// The error of the last load of the stack, while the panes show the stack of an earlier load.
+    pub(crate) fn reload_error(&self) -> Option<ErrorChain<'_>> {
+        self.load_error
+            .as_ref()
+            .filter(|_| self.stack.is_some())
+            .map(|error| ErrorChain(error))
+    }
+
+    /// The errors that last until their cause goes away: a store that failed to open, or a task that stopped.
+    pub(crate) fn lasting_errors(&self) -> impl Iterator<Item = String> + '_ {
+        let store = (self.store == StoreState::Unavailable).then(|| "The review isn't saved".to_owned());
+        let task = self
+            .task_failure
+            .as_ref()
+            .map(|message| format!("A background task stopped: {message}"));
+
+        store.into_iter().chain(task)
+    }
+
+    /// The error to show instead of the review, if the review can't be shown.
+    pub(crate) fn blocking_error(&self) -> Option<&dyn std::error::Error> {
+        match &self.workspace {
+            WorkspaceState::Unavailable(error) => Some(error),
+            WorkspaceState::Opening | WorkspaceState::Open { .. } if self.stack.is_none() => {
+                self.load_error.as_ref().map(|error| error as &dyn std::error::Error)
+            }
+            WorkspaceState::Opening | WorkspaceState::Open { .. } => None,
+        }
+    }
+
+    /// The name of the workspace under review, once it is open.
+    pub(crate) fn workspace_name(&self) -> Option<&str> {
+        match &self.workspace {
+            WorkspaceState::Open { workspace } => Some(workspace),
+            WorkspaceState::Opening | WorkspaceState::Unavailable(_) => None,
+        }
+    }
+
+    pub(crate) fn is_loading(&self) -> bool {
+        self.stack.is_none() && self.blocking_error().is_none() && self.task_failure.is_none()
+    }
+
+    /// Presses `key`, or holds it after the keys held before it while a worker lists the files of the selection's
+    /// document, because the key may move through those files. `esc` and the keys that quit act at once and drop the
+    /// held keys, so that the user can always leave a listing that takes long.
+    fn key(&mut self, key: KeyEvent) {
+        let is_waiting = !self.held_keys.is_empty() || self.is_listing_selection();
+        let leaves = key.kind != KeyEventKind::Release
+            && (key.code == KeyCode::Esc
+                || self
+                    .modes
+                    .action(keymap::Key::from(key), |action| self.availability(action).is_ok())
+                    == Some(Action::Quit));
+        if is_waiting && !leaves {
+            self.held_keys.push_back(key);
+        } else {
+            self.held_keys.clear();
+            self.press(key);
+        }
+    }
+
+    /// Whether a worker lists the files of the document whose rows the keys move: that of a range of several commits
+    /// or of a version of a commit.
+    fn is_listing_selection(&self) -> bool {
+        self.selection.depth() > Depth::Stack && self.scope(&self.selection).is_some_and(|scope| scope.is_listing())
+    }
+
+    /// Presses the held keys, once the document whose rows they move has its files, and returns whether it pressed any.
+    fn release_held_keys(&mut self) -> bool {
+        if self.held_keys.is_empty() || self.is_listing_selection() {
+            return false;
+        }
+        // The tree takes the files that the worker listed.
+        self.refresh();
+        while !self.is_listing_selection()
+            && let Some(key) = self.held_keys.pop_front()
+        {
+            self.press(key);
+        }
+
+        true
+    }
+
+    fn press(&mut self, key: KeyEvent) {
+        let Some(pressed) = self.modes.press(key, |action| self.availability(action).is_ok()) else {
+            return;
+        };
+        let warning = match pressed {
+            Pressed::Action(_) => None,
+            Pressed::Unavailable { key, ref actions } => {
+                let mut reasons = actions.iter().filter_map(|&action| self.availability(action).err());
+                // A key whose actions work in different places, such as `enter`, works in any of them.
+                let places = reasons
+                    .clone()
+                    .map(|reason| match reason {
+                        Unavailability::Only(place) => Some(place),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>();
+                match places {
+                    Some(places) if places.len() > 1 => Some(Warning::OnlyIn(key, places)),
+                    _ => reasons.next().map(|reason| Warning::Unavailable(key, reason)),
+                }
+            }
+            // A text input takes every key that it doesn't map, so the overlay that doesn't map the key shows a panel.
+            Pressed::Unmapped(key) if self.modes.overlay().is_some() => Some(Warning::UnmappedInPanel(key)),
+            Pressed::Unmapped(key) => Some(Warning::Unmapped(key)),
+        };
+        self.modes.close_menus_after(&pressed);
+        if let Pressed::Action(action) = pressed {
+            self.perform(action);
+        }
+        if let Some(warning) = warning {
+            self.notify(warning);
+        }
+    }
+
+    /// Carries out `action` of the user's input, as a key or the wheel gives it.
+    fn perform(&mut self, action: Action) {
+        self.begin_input();
+        self.act(action);
+        self.close_extend_mode_if_focus_moved();
+        self.finish_recording();
+    }
+
+    /// Inserts the pasted `text` in the open text input, if any.
+    fn paste(&mut self, text: &str) {
+        match self.modes.input_mut() {
+            Some(OverlayState::Editor(editor)) => {
+                // Terminals send a carriage return for each line break of a paste, as the enter key does.
+                editor
+                    .textarea
+                    .insert_str(text.replace("\r\n", "\n").replace('\r', "\n"));
+            }
+            // A query is one line.
+            Some(OverlayState::Search(prompt)) => {
+                prompt.query.insert_str(text.replace(['\r', '\n'], " "));
+                self.preview_search();
+            }
+            Some(OverlayState::Picker(_)) => self.paste_in_picker(text),
+            None => {}
+        }
+    }
+
+    /// Ends the startup, before the app handles the user's input: a key, a click or a paste.
+    fn begin_input(&mut self) {
+        self.end_startup();
+        self.refresh();
+    }
+
+    /// The pane that has the focus under the overlays: the list panel while a list is open, or else the pane whose part
+    /// of the selection the keys move.
+    fn pane_under_overlays(&self) -> Pane {
+        match self.modes.list() {
+            Some(_) => Pane::List,
+            None => self.focus_pane(),
+        }
+    }
+
+    /// Closes extend mode once the focus moved away from the pane where it opened, and keeps the range selected. Each
+    /// action and each event calls it, because keys, clicks, reloads and the steps of the start can all move the focus.
+    fn close_extend_mode_if_focus_moved(&mut self) {
+        if self
+            .modes
+            .extending()
+            .is_some_and(|&pane| pane != self.pane_under_overlays())
+        {
+            self.modes.stop_extending();
+        }
+    }
+
+    /// Carries out `action`, as a key mapped to it does, with its mode change. The user's input and the steps of the
+    /// app, such as one that restores a mode, both act through it.
+    fn act(&mut self, action: Action) {
+        // Until the store read the review, a change to it would be lost when the review arrives.
+        let changes_review = matches!(
+            action,
+            Action::ToggleReviewed
+                | Action::Comment
+                | Action::YankComments
+                | Action::YankCommentsOfSelection
+                | Action::DeleteComments
+                | Action::DeleteNearestComment
+                | Action::Undo
+                | Action::Redo
+                | Action::OpenMenu(Menu::Comments)
+        );
+        if changes_review && self.is_store_opening() {
+            self.notify(Warning::ReviewLoading);
+            return;
+        }
+
+        match action {
+            Action::Next => self.move_selection(Movement::Next),
+            Action::Previous => self.move_selection(Movement::Previous),
+            Action::Parent => self.move_selection(Movement::Parent),
+            Action::Child => self.move_selection(Movement::Child),
+            Action::Root => {
+                self.go_to_depth(Depth::Stack);
+            }
+            Action::Position => self.move_selection(Movement::Position),
+            Action::First => self.move_selection(Movement::First),
+            Action::Last => self.move_selection(Movement::Last),
+
+            Action::SelectLevel => {
+                if self.list().is_some() {
+                    self.select_all_in_list();
+                } else {
+                    self.select_level();
+                }
+            }
+            Action::ScrollDown => self.scroll(1),
+            Action::ScrollUp => self.scroll(-1),
+            Action::PageDown => self.scroll_page(true),
+            Action::PageUp => self.scroll_page(false),
+            Action::HalfPageDown => self.move_half_page(true),
+            Action::HalfPageUp => self.move_half_page(false),
+
+            Action::OpenFolder => self.open_folder(),
+            Action::CloseFolder => self.close_folder(),
+
+            Action::ToggleReviewed => self.toggle_reviewed(),
+            Action::CycleDiffMode => self.cycle_diff_mode(),
+            Action::Comment => self.open_editor(),
+            Action::SaveComment => self.save_comment(),
+            Action::AlignTop => self.align(Alignment::Top),
+            Action::AlignMiddle => self.align(Alignment::Middle),
+            Action::AlignBottom => self.align(Alignment::Bottom),
+            Action::InsertNewline => {
+                if let Some(OverlayState::Editor(editor)) = self.modes.input_mut() {
+                    editor.textarea.insert_newline();
+                }
+            }
+            Action::EditExternally => {
+                if let Some(OverlayState::Editor(editor)) = self.modes.input() {
+                    self.effects
+                        .push(Effect::EditComment(editor.textarea.lines().join("\n")));
+                }
+            }
+            Action::Input(key) => match self.modes.input_mut() {
+                Some(OverlayState::Editor(editor)) => {
+                    editor.textarea.input(key);
+                }
+                Some(OverlayState::Search(_)) => self.input_in_prompt(key),
+                Some(OverlayState::Picker(_)) => self.input_in_picker(key),
+                None => {}
+            },
+            Action::OpenPicker(Picker::Base) => self.open_range_picker(RangeEnd::Base),
+            Action::OpenPicker(Picker::Head) => self.open_range_picker(RangeEnd::Head),
+            Action::OpenPicker(Picker::Workspace) => self.open_workspace_picker(),
+            Action::OpenPicker(Picker::Branch) => self.open_branch_picker(),
+            Action::Pick => self.pick(),
+            Action::OpenSearchPrompt => self.open_search_prompt(),
+            Action::RunSearch => self.run_search(),
+            Action::ToggleSearchKind => self.toggle_search_kind(),
+            Action::OpenList(ListKind::Search) => self.open_search_list(),
+            Action::YankComments => {
+                let ids = self
+                    .list()
+                    .map_or_else(Vec::new, |list| list.selected_comments().to_vec());
+                self.yank_comments(ids);
+            }
+            Action::YankCommentsOfSelection => {
+                let ids = self.comments_of_selection();
+                self.yank_comments(ids);
+            }
+            Action::DeleteComments => {
+                let ids = self
+                    .list()
+                    .map_or_else(Vec::new, |list| list.selected_comments().to_vec());
+                // The deleted comments can't stay a range of items.
+                if self.delete_comments(&ids) {
+                    self.modes.stop_extending();
+                }
+            }
+            Action::DeleteNearestComment => {
+                let ids = Vec::from_iter(self.comment_to_delete());
+                self.delete_comments(&ids);
+            }
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+
+            Action::OpenList(ListKind::Comments) => {
+                self.open_list(ListKind::Comments, self.under_list(ListKind::Comments));
+            }
+            Action::GoToItems => {
+                // The unreviewed list's items are hunks and descriptions of the full commit.
+                if self.list().is_some_and(|list| list.kind() == ListKind::Unreviewed) {
+                    self.show_full_commit();
+                }
+                self.modes.close_lists();
+            }
+            Action::OpenList(ListKind::Unreviewed) => {
+                self.open_list(ListKind::Unreviewed, self.under_list(ListKind::Unreviewed));
+            }
+
+            Action::ToggleSplit => {
+                self.view_options.split = !self.view_options.split;
+                if self.view_options.split && !self.splits() {
+                    self.notify(Warning::TooNarrowToSplit);
+                }
+            }
+            Action::ToggleFileTree => {
+                let folds = &mut self.view_options.folds;
+                folds.show_directories(!folds.shows_directories());
+            }
+            Action::ToggleFilesPane => self.view_options.files_pane = !self.view_options.files_pane,
+            Action::ToggleStackPane => self.view_options.stack_pane = !self.view_options.stack_pane,
+
+            Action::Extend => self.modes.extend(self.pane_under_overlays()),
+            Action::OpenMenu(menu) => self.modes.open_menu(menu),
+            Action::OpenView => self.modes.open_view(),
+            // The comment editor drops the changes to the comment, and the search prompt drops its query.
+            Action::Close => drop(self.modes.close()),
+            Action::StopExtending => self.modes.stop_extending(),
+            Action::Leave => {
+                if self.list().is_some() {
+                    self.leave_list();
+                } else {
+                    self.show_full_commit();
+                }
+            }
+            Action::OlderVersion => self.walk_entries(self.older_entry()),
+            Action::NewerVersion => self.walk_entries(self.newer_entry()),
+            Action::ReviewedVersion => self.walk_entries(self.reviewed_version()),
+            Action::FullCommit => self.show_full_commit(),
+
+            Action::Suspend => self.effects.push(Effect::Suspend),
+            Action::Quit => self.quit(),
+
+            Action::OpenList(ListKind::Evolution) => self.open_evolution_list(),
+
+            Action::OpenInEditor => self.open_in_editor(),
+        }
+    }
+
+    /// Moves by `movement` what the keys move: the open picker's row, or else the innermost open list's cursor, which
+    /// moves the selection, or else the selection.
+    fn move_selection(&mut self, movement: Movement) {
+        if let Some(OverlayState::Picker(_)) = self.modes.input() {
+            return self.move_in_picker(movement == Movement::Next);
+        }
+        if self.list().is_some() {
+            if self.go_in_list(movement, true) == Some(Moved::Wrapped) {
+                self.notify(Info::Wrapped("list"));
+            }
+            return;
+        }
+
+        if self.go(movement, self.modes.extending().is_some()) == Moved::Wrapped {
+            let head = self
+                .scope(&self.selection)
+                .map(|scope| self.selection.head_in(scope).node());
+            // What the movement went around: the rows of a pane at its top level, or else the node that holds the
+            // head. At the top level of the diff pane, the movements go through the hunks of all the selected entries.
+            // The lines of a description's hunk are the description's.
+            let parent = head.filter(|head| head.level() > Level::Hunk).and_then(Node::parent);
+            let around = match self.selection.depth() {
+                Depth::Stack => "stack",
+                Depth::Files => "files",
+                Depth::Diff => match parent.map(|parent| (parent.key(), parent.parent().map(Node::key))) {
+                    Some((outline::Key::Hunk(_), Some(outline::Key::Entry(EntryKey::Description(_))))) => "description",
+                    Some((outline::Key::Hunk(_), _)) => "hunk",
+                    Some((outline::Key::Line(_) | outline::Key::Token(_), _)) => "line",
+                    _ => "diff",
+                },
+            };
+            self.notify(Info::Wrapped(around));
+        }
+    }
+
+    /// Scrolls the pane with the focus by its height, down if `down`.
+    fn scroll_page(&mut self, down: bool) {
+        let page = i32::from(Panes::new(self.area(), self).body(self.scrolled_pane()).height).max(1);
+        self.scroll(if down { page } else { -page });
+    }
+
+    /// Does the work that waited for the time, and returns whether what the frame shows changed with the time since
+    /// the last frame: a pulse faded, a notice expired, or a search or the listing of an evolution started to take long
+    /// enough that the statusline says so.
+    fn woken(&mut self) -> bool {
+        // The view state is saved with each frame, so a draft that waited for a pause is saved here.
+        self.save_view_state(DraftSave::Debounced);
+        let notice_expired = self.drop_expired_notice();
+        let since = self.drawn_at;
+
+        notice_expired || self.pulses_fade() || self.search_turned_slow(since) || self.evolution_turned_loading(since)
+    }
+
+    /// Saves the view state, and asks the host to quit.
+    fn quit(&mut self) {
+        self.save_view_state(DraftSave::Now);
+        self.effects.push(Effect::Quit);
+    }
+
+    /// Brings the trees, the layouts of the documents, the selection and the progress up to date with the stack, the
+    /// diffs, the comments and the marks, rebuilding only what changed.
+    fn refresh(&mut self) {
+        // What the panes show keeps its rows when the tree or the layouts change below it.
+        let anchor = self.anchor();
+        let tree_rebuilt = self.stack_document.rebuild_tree();
+
+        let split = self.splits();
+        let layout_changed = self.stack_document.update_layout(Some(&self.comments), split);
+        let commits = &self.stack_document.commits;
+        if layout_changed || self.comments.order_is_stale() {
+            self.comments.refresh_order(commits, &self.stack_document.layout);
+        }
+        let marks_changed = mem::take(&mut self.marks_changed);
+        self.progress.update(commits, &self.marks, &marks_changed);
+        (self.unreviewed).update(
+            &self.stack_document.tree,
+            commits,
+            &self.marks,
+            &self.progress,
+            &marks_changed,
+        );
+        self.carry_lists();
+        let documents_rebuilt = self.refresh_documents();
+        // A file's hunks can be traced once its diff and those of its commit files are ready, which rebuilds the trees.
+        if tree_rebuilt || documents_rebuilt {
+            self.trace_hunks();
+        }
+        self.resolve_insides();
+        self.open_folders_around_selection();
+        self.keep_anchor(anchor);
+    }
+
+    /// Brings the state that follows from the stack's tree, the selection and the workers' results up to date, and asks
+    /// the workers for what it needs: the next steps of the start, the searches, the comments' places, the full diffs
+    /// around the selected commit and the documents, and closes extend mode if the focus moved. Both `update` and
+    /// `prepare_frame` call it, `update` so that the next event finds the state that this one led to, and
+    /// `prepare_frame` after it rebuilt the tree.
+    fn derive(&mut self) {
+        self.advance_startup();
+        if self.search_waits {
+            self.search_again();
+        }
+        self.place_comments();
+        self.find_next_deleted();
+        self.update_full_diffs();
+        self.update_documents();
+        self.close_extend_mode_if_focus_moved();
+    }
+
+    /// Highlights the revsets of the range under review once it changed, so that a frame doesn't parse them.
+    fn highlight_range(&mut self) {
+        if self
+            .range_spans
+            .as_ref()
+            .is_some_and(|(reviewing, _)| *reviewing == self.reviewing)
+        {
+            return;
+        }
+        let revsets = format!(
+            "{}..{}",
+            self.reviewing.end(RangeEnd::Base),
+            self.reviewing.end(RangeEnd::Head)
+        );
+        let spans = view::revset_spans(&revsets, self.now.instant + pickers::REVSET_DEADLINE);
+        self.range_spans = Some((self.reviewing.clone(), spans));
+    }
+}
+
+/// The time of an event or a frame, which the host reads from the clock once and passes in, so that the app and the
+/// view never read the clock themselves.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Now {
+    /// The time for durations, such as how long the diff pane has waited.
+    pub(crate) instant: Instant,
+
+    /// The time of day, for the dates that the panes show relative to it.
+    pub(crate) timestamp: jiff::Timestamp,
+}
+
+impl Now {
+    /// Reads the system's clock.
+    pub(crate) fn read() -> Self {
+        Self {
+            instant: Instant::now(),
+            timestamp: jiff::Timestamp::now(),
+        }
+    }
+}
+
+/// Work that [`App::update`] and [`App::prepare_frame`] ask the runtime to do. The runtime sends the results back as
+/// [`Event`]s.
+#[derive(Debug)]
+pub(crate) enum Effect {
+    /// Review the commits of this range: load its stack, and keep it up to date.
+    Review(repo::Range),
+
+    /// Send [`Event::Wake`] after this long, so that the app does what waits for the time, such as saving a draft after
+    /// a pause, or saying that a search is still running. The app isn't idle until the timer fires.
+    WakeAfter(Duration),
+
+    /// Send [`Event::Wake`] after this long, as [`WakeAfter`](Self::WakeAfter) does, but the app counts as idle while
+    /// the timer waits, because the frame that it asks for only takes something off the screen, such as a notice that
+    /// expired. So a host that drives the app until it is idle, such as a test, still finds the notice on the screen.
+    RedrawAfter(Duration),
+
+    /// Prepare the diffs that these requests ask for, of a new stack or of a document whose files a worker listed.
+    Diffs(Vec<DiffRequest>),
+
+    TraceHunks(Box<TraceRequest>),
+
+    /// Diff the files of the commit at this index of the stack first, and then those of the commits nearest to it.
+    DiffFirst(u32),
+
+    /// Drop the requests of diffs of these versions that no worker took yet.
+    ForgetDiffs(HashSet<DiffKey>),
+
+    /// Find comments in a new version of their text.
+    Locate(Box<LocateRequest>),
+
+    /// Find the changes that jj rewrote into the commits of a stack.
+    FindRewrites(Box<RewritesRequest>),
+
+    /// Find the files that moved from one commit to a commit of a stack.
+    FindMovedFiles(Box<MovedFilesRequest>),
+
+    /// Find the carried files of commits of a stack that jj folded other changes into.
+    FindFolds(Box<FoldsRequest>),
+
+    Parse(Box<ParseRequest>),
+    SemanticDiff(Box<SemanticRequest>),
+    Search(Box<SearchRequest>),
+    Resolve(Box<ResolveRequest>),
+    ListWorkspaces(Box<Stack>),
+    ListBranches(Box<Stack>),
+    ListFiles(Box<FilesRequest>),
+    ListEvolution(Box<EvolutionRequest>),
+
+    /// Review `range` in the workspace at `path` instead.
+    Switch {
+        path: PathBuf,
+        range: repo::Range,
+    },
+
+    Highlight(Box<HighlightRequest>),
+
+    /// Drop these trees on a worker, because dropping a large tree takes milliseconds.
+    DropTrees(Vec<Arc<FileTrees>>),
+
+    /// Open the database at `database`, and read the review of the repository and the view state of `workspace`.
+    OpenStore {
+        database: PathBuf,
+        workspace: String,
+    },
+
+    /// Read the view state of this workspace.
+    ReadViewState(String),
+
+    /// Read the marks of these changes.
+    LoadChanges(Vec<ChangeId>),
+
+    Write(store::Write),
+
+    /// Put this text on the clipboard.
+    Yank(String),
+
+    /// Let the user edit this text in `$EDITOR`.
+    EditComment(String),
+
+    /// Check that the working copy has the version of the file that the request opens.
+    CheckOpen(Box<open::OpenRequest>),
+
+    /// Open the file at `path` in `$EDITOR`, at the line `line`, counted from 1.
+    OpenFile {
+        path: PathBuf,
+        line: u32,
+    },
+
+    /// Stop the process until the shell continues it.
+    Suspend,
+
+    Quit,
+}
+
+/// A request to prepare the diff of the versions `key` of the file at `path`, in the commit at index `commit` of the
+/// stack, which decides when the workers get to it.
+#[derive(Debug)]
+pub(crate) struct DiffRequest {
+    pub(crate) key: DiffKey,
+    pub(crate) path: RepoPath,
+    pub(crate) commit: u32,
+}
+
+/// A request to find the comments with `anchors` in the version `version` of their text, which the worker reads.
+#[derive(Debug)]
+pub(crate) struct LocateRequest {
+    pub(crate) kind: TextKind,
+    pub(crate) version: TextVersion,
+    pub(crate) anchors: Vec<(CommentId, Anchor)>,
+}
+
+/// What a text is, which tells where the text of an anchor's version is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TextKind {
+    /// A commit's description, whose version is its text.
+    Description,
+
+    /// A version of the file at this path, whose version is its content ID.
+    File(RepoPath),
+}
+
+/// A request to find which of the changes `changes` jj rewrote into the commits of `stack`, the stack of
+/// `generation`.
+#[derive(Debug)]
+pub(crate) struct RewritesRequest {
+    pub(crate) generation: u64,
+    pub(crate) stack: Stack,
+    pub(crate) changes: Arc<HashSet<ChangeId>>,
+}
+
+/// A request to find the files that moved between the commits of `commits`, the second of which is at `index` of
+/// `stack`.
+#[derive(Debug)]
+pub(crate) struct MovedFilesRequest {
+    pub(crate) stack: Stack,
+    pub(crate) commits: CommitPair,
+    pub(crate) index: usize,
+}
+
+/// A commit that comments were written on, `from`, and a commit of a stack, `to`, between which files may have moved.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CommitPair {
+    pub from: CommitId,
+    pub to: CommitId,
+
+    /// The generation of the stack, if `to` shows a snapshot of the working copy, or a rebase onto one, rather than
+    /// the files that jj recorded: such a commit's files change without its ID, so each stack has its own pair.
+    pub snapshot: Option<u64>,
+}
+
+/// What the app changed with a worker's result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// Nothing, because the app dropped the result's request.
+    Dropped,
+
+    /// What no frame shows yet, such as the evolution of a commit that the app lists before the user asks for it.
+    Unseen,
+
+    /// What the next frame shows.
+    Seen,
+}
+
+/// Something that happened, which the app reacts to.
+#[derive(Debug)]
+pub enum Event {
+    /// The time that the app asked to wait for passed. The app draws a frame only if what it shows changed with the
+    /// time.
+    Wake,
+
+    /// The terminal reported a key, a mouse event, a resize or a paste.
+    Terminal(TerminalEvent),
+
+    /// The host was asked to end the app, for example by a signal.
+    Terminate,
+
+    /// The workspace opened, or failed to.
+    WorkspaceOpened(Result<WorkspaceInfo, OpenError>),
+
+    /// A stack of the range under review was loaded, or failed to load. Each new stack replaces the one before, and
+    /// the stacks arrive in the order in which the repository changed.
+    StackLoaded(Box<Result<Stack, LoadFailure>>),
+
+    /// The watcher of the workspace failed, so the app may miss changes until the next reload.
+    WatchFailed(repo::WatchError),
+
+    /// Workers prepared the diffs of two versions of files, by their versions, or failed to, or the cache had them.
+    /// The runtime sends the diffs that the cache has for one request together, and joins those of a burst, so that
+    /// the app derives its state once for all of them.
+    Diffed(Vec<(DiffKey, Result<Arc<PreparedDiff>, DiffError>)>),
+
+    /// A worker traced the commits that changed each hunk of the file at `path` of a range of several commits, by their
+    /// indices among the file's commit files, through the diffs of `versions`: those of the file in the range, then
+    /// those of its commit files.
+    HunksTraced {
+        path: RepoPath,
+        versions: Vec<DiffKey>,
+        hunks: Vec<Vec<usize>>,
+    },
+
+    /// A worker parsed the versions of a file for the parse request `id`, or found why the file shows as plain text.
+    Parsed {
+        key: FileKey,
+        id: u64,
+        result: Result<Arc<FileTrees>, PlainReason>,
+    },
+
+    /// A worker computed the semantic diff of the file `key` for the request `id`, or found why it can't.
+    SemanticDiffed {
+        key: FileKey,
+        id: u64,
+        result: Result<Arc<semantic::SemanticHighlights>, NoSemantic>,
+    },
+
+    /// A worker highlighted the rows of a chunk.
+    Highlighted { chunk: ChunkKey, spans: Arc<ChunkSpans> },
+
+    /// A worker found these matches of the search request `id` so far.
+    Searched {
+        id: u64,
+        results: SearchResults,
+
+        /// Whether the worker scanned every source that can add to the first `MAX_MATCHES` matches.
+        done: bool,
+    },
+
+    /// The jj task opened another workspace to review, or failed to.
+    Switched(Result<WorkspaceInfo, OpenError>),
+
+    /// A worker listed the workspaces of the repository, or failed to.
+    WorkspacesListed(Box<Result<Vec<repo::WorkspaceSummary>, repo::WorkspacesError>>),
+
+    /// A worker listed the branches of the local bookmarks, or failed to.
+    BranchesListed(Box<Result<Vec<repo::Branch>, repo::ResolveError>>),
+
+    /// A worker listed the files of the document of the request `id`, or failed to.
+    FilesListed {
+        id: u64,
+        result: Result<ListedFiles, repo::BackendError>,
+    },
+
+    /// A worker listed the evolution entries of a commit for the request `id`, or failed to.
+    EvolutionListed {
+        id: u64,
+        result: Result<Vec<repo::EvolutionEntry>, repo::EvolutionError>,
+    },
+
+    /// A worker resolved the revset of the request `id` for a picker of the range, or failed to.
+    Resolved {
+        id: u64,
+        purpose: Resolving,
+        result: Result<Vec<repo::CommitMetadata>, repo::ResolveError>,
+    },
+
+    /// The store opened and read the review of the repository and the view state of the workspace, or failed to.
+    ReviewLoaded(Box<Result<StoredReview, store::Error>>),
+
+    /// The store read the view state of the workspace that the app switched to, as the app encoded it, if it saved
+    /// one.
+    ViewStateRead(Box<Result<Option<Vec<u8>>, store::Error>>),
+
+    /// The store read the marks of the changes that the app asked for.
+    ChangesLoaded(Box<Result<ChangesReview, store::Error>>),
+
+    /// The store failed to apply a write.
+    StoreFailed(store::Error),
+
+    /// A worker located comments in `version` of their text. A comment without a location is one whose search failed.
+    Located {
+        version: TextVersion,
+        located: Vec<(CommentId, Option<Location>)>,
+    },
+
+    /// A worker found the changes that jj rewrote into the commits of the stack of `generation`, each with the change
+    /// of a commit that it went into, or failed to.
+    RewritesFound {
+        generation: u64,
+        result: Result<Vec<(ChangeId, ChangeId)>, repo::RewritesError>,
+    },
+
+    /// A worker found the files that moved between the commits of `commits`, as their paths in the two commits, or
+    /// failed to.
+    MovedFilesFound {
+        commits: CommitPair,
+        result: Result<Vec<(RepoPath, RepoPath)>, repo::BackendError>,
+    },
+
+    /// A worker found the carried files of commits of the stack that jj folded other changes into, or failed to.
+    FoldsFound(Vec<FoundFold>),
+
+    /// The external editor closed, with the new text of the comment.
+    CommentEdited(Result<String, EditorError>),
+
+    /// The editor that opened a file of the workspace exited, or failed to start.
+    FileEditorExited(Result<(), EditorError>),
+
+    /// The host put the text of [`HostRequest::Yank`](crate::HostRequest::Yank) on the system's clipboard, or failed
+    /// to.
+    Yanked(Result<(), YankError>),
+
+    /// A worker checked that the working copy has the version of a file that `o` opens, with the file and the line
+    /// to open, or found why it can't open.
+    OpenChecked(Result<(PathBuf, model::LineNumber), open::OpenInEditorError>),
+
+    /// A task of the runtime panicked, with this message, so the work that it did stopped.
+    TaskPanicked(String),
+}
+
+/// The workspace that the app reviews.
+#[derive(Clone, Debug)]
+pub struct WorkspaceInfo {
+    /// The name of the workspace, such as `default`.
+    pub name: String,
+
+    /// The config ID of the repository, which all workspaces of the repository share.
+    pub config_id: repo::ConfigId,
+}
+
+/// A load of a stack that failed, and the range that the jj task still reviews: that of the stack before, or none if no
+/// stack loaded yet.
+#[derive(Debug)]
+pub struct LoadFailure {
+    pub error: LoadError,
+    pub still_under_review: Option<repo::Range>,
+}
+
+/// The review that the store holds for the whole repository.
+#[derive(Debug)]
+pub struct StoredReview {
+    pub comments: Vec<review::Comment>,
+
+    /// The changes that have marks.
+    pub marked: Vec<ChangeId>,
+
+    /// The history of the search, as the app encoded it, if it saved one.
+    pub search_history: Option<Vec<u8>>,
+
+    /// The view state of the workspace at the end of the last run, as the app encoded it, if it saved one.
+    pub view_state: Option<Vec<u8>>,
+}
+
+/// The review that the store holds for some changes.
+#[derive(Debug)]
+pub struct ChangesReview {
+    pub changes: Vec<ChangeId>,
+    pub marks: store::StoredMarks,
+}
+
+/// Why the external editor failed.
+#[derive(Debug, thiserror::Error)]
+pub enum EditorError {
+    #[error("Failed to run the editor")]
+    Run(#[from] io::Error),
+
+    #[error("The editor failed with {0}")]
+    Failed(ExitStatus),
+}
+
+/// Why yanked text didn't reach the system's clipboard.
+#[derive(Debug, thiserror::Error)]
+pub enum YankError {
+    /// The system's clipboard failed, so only the terminal's clipboard has the text, which it gets through OSC 52.
+    #[error("The system's clipboard failed, so only the terminal's has the text, if the terminal supports OSC 52")]
+    TerminalOnly(#[source] arboard::Error),
+
+    /// Neither clipboard took the text: writing OSC 52 to the terminal failed with `terminal`, and the system's
+    /// clipboard failed too.
+    #[error("Failed to put the text on a clipboard: {terminal}")]
+    Failed {
+        terminal: io::Error,
+
+        #[source]
+        system: arboard::Error,
+    },
+}
+
+/// What has the focus border.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Focused {
+    Pane(Pane),
+    Overlay(Overlay),
+}
+
+/// A pane of the screen. The panes that show the levels of the review tree stand in the order of the levels, from the
+/// outermost on the left, so that the focus moves the way `h` and `l` point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    /// The commits of the stack.
+    Stack,
+
+    /// The list panel, under the stack pane.
+    List,
+
+    /// The description of the selected commit, and the files of the selected commits.
+    Files,
+
+    /// The diff of the selected entries, or of the whole range while the keys move the commits.
+    Diff,
+}
+
+/// The state of an open text input, which the mode stack holds.
+pub(crate) enum OverlayState {
+    Editor(Box<CommentEditor>),
+
+    Search(Box<SearchPrompt>),
+
+    Picker(Box<PickerState>),
+}
+
+impl keymap::TextInput for OverlayState {
+    fn kind(&self) -> Input {
+        match self {
+            Self::Editor(_) => Input::CommentEditor,
+            Self::Search(_) => Input::SearchPrompt,
+            Self::Picker(picker) => Input::Picker(picker.kind()),
+        }
+    }
+}
+
+/// How the user arranged the panes.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ViewOptions {
+    /// Whether the stack pane shows, with the list panel under it.
+    pub(crate) stack_pane: bool,
+
+    pub(crate) files_pane: bool,
+
+    /// Whether the diff pane shows the hunks side by side rather than inline, where it is wide enough.
+    pub(crate) split: bool,
+
+    /// Which folders the files pane shows as rows, which of them are closed, and whether it shows a tree of
+    /// directories rather than a flat list of paths.
+    pub(crate) folds: outline::Folds,
+
+    /// What the diff pane highlights within the changed lines of every file.
+    pub(crate) diff_mode: DiffMode,
+}
+
+/// Displays an error with its chain of causes, as `error: cause: cause`.
+pub struct ErrorChain<'a>(pub &'a dyn std::error::Error);
+
+impl fmt::Display for ErrorChain<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)?;
+        let mut source = self.0.source();
+        while let Some(error) = source {
+            write!(f, ": {error}")?;
+            source = error.source();
+        }
+
+        Ok(())
+    }
+}
+
+/// The IDs of the requests to the workers, by which the app tells the result of a request from those of earlier ones.
+#[derive(Default)]
+pub(crate) struct RequestIds(u64);
+
+impl RequestIds {
+    /// Returns the ID of a new request.
+    pub(crate) fn next(&mut self) -> u64 {
+        let id = self.0;
+        self.0 += 1;
+
+        id
+    }
+}
+
+/// Whether the store holds the review.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StoreState {
+    /// The store is opening, so the review isn't loaded yet.
+    Opening,
+
+    Open,
+
+    /// The store failed to open, so the review only lives in memory.
+    Unavailable,
+}
+
+/// The narrowest diff pane, in columns, that shows the hunks side by side, with two sides of a gutter and 40 columns
+/// of text each.
+pub(crate) const MIN_SPLIT_WIDTH: u16 = 100;
+
+/// Whether the workspace is still opening, failed to open, or is open.
+enum WorkspaceState {
+    Opening,
+
+    /// The workspace failed to open, so the app has nothing to show but the error.
+    Unavailable(OpenError),
+
+    /// The workspace is open, and has this name.
+    Open {
+        workspace: String,
+    },
+}

@@ -1,0 +1,16 @@
+[package]
+name = "repo-fixture"
+version.workspace = true
+edition.workspace = true
+description = "Builds jj repositories in temporary directories for the tests of jujuba's crates."
+publish.workspace = true
+
+[dependencies]
+itertools.workspace = true
+jj-lib.workspace = true
+model.workspace = true
+pollster.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

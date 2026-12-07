@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_id, path, group_concat(hex(hunk), '') AS \"hunks!: String\" FROM hunk_marks\n            WHERE change_id IN (SELECT value FROM json_each(?)) GROUP BY change_id, path",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hunk_marks",
+            "name": "change_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hunk_marks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "hunks!: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "00c002aba9713b25764c554b115b926183a648c99510150ec8acf65da2a344ff"
+}

@@ -1,0 +1,24 @@
+[package]
+name = "store"
+version.workspace = true
+edition.workspace = true
+description = "Persists jujuba's review in SQLite: marks, comments, the version of each change that the user last reviewed, and the state of the interface."
+publish.workspace = true
+
+[dependencies]
+itertools.workspace = true
+model.workspace = true
+review.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+uuid.workspace = true
+
+[dev-dependencies]
+futures.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

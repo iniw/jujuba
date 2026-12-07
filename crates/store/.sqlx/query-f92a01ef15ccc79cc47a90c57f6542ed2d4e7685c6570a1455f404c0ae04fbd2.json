@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO reviewed_versions (change_id, version) VALUES (?, ?) ON CONFLICT (change_id) DO UPDATE SET version = excluded.version",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f92a01ef15ccc79cc47a90c57f6542ed2d4e7685c6570a1455f404c0ae04fbd2"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM hunk_marks WHERE change_id = ?1 AND path = ?2 AND hunk IN (SELECT unhex(value) FROM json_each(?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "aab24a3395d8297bbc7f7d6feed06601a4fd6f00d8be8369be5d3271b185290e"
+}

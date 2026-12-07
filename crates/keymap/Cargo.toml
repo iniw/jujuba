@@ -1,0 +1,18 @@
+[package]
+name = "keymap"
+version.workspace = true
+edition.workspace = true
+description = "jujuba's modes and keymaps: which action each key means in each mode."
+publish.workspace = true
+
+[dependencies]
+crossterm.workspace = true
+itertools.workspace = true
+serde.workspace = true
+strum.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,42 @@
+[package]
+name = "jujuba-harness"
+version.workspace = true
+edition.workspace = true
+description = "Runs jujuba on a test backend, so that tests can drive it with keys and read its screen."
+publish.workspace = true
+
+[dependencies]
+crossterm.workspace = true
+derive_more.workspace = true
+futures.workspace = true
+itertools.workspace = true
+ratatui.workspace = true
+repo.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+jujuba.workspace = true
+
+[dev-dependencies]
+arboard.workspace = true
+divan.workspace = true
+indoc.workspace = true
+repo-fixture.workspace = true
+review.workspace = true
+rstest.workspace = true
+store.workspace = true
+syntax.workspace = true
+
+[[bench]]
+name = "frame"
+harness = false
+
+[[bench]]
+name = "large_commits"
+harness = false
+
+[[bench]]
+name = "stack"
+harness = false
+
+[lints]
+workspace = true

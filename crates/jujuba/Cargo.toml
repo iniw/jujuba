@@ -1,0 +1,56 @@
+[package]
+name = "jujuba"
+version.workspace = true
+edition.workspace = true
+description = "A terminal app for reviewing what AI agents write in a jj repository."
+publish.workspace = true
+
+[[bin]]
+name = "jjb"
+path = "src/main.rs"
+
+[dependencies]
+arboard.workspace = true
+clap.workspace = true
+crossterm = { workspace = true, features = ["event-stream", "osc52"] }
+derive_more.workspace = true
+diff.workspace = true
+etcetera.workspace = true
+futures.workspace = true
+hashbrown.workspace = true
+itertools.workspace = true
+jiff.workspace = true
+keymap.workspace = true
+memchr.workspace = true
+model.workspace = true
+nucleo-matcher.workspace = true
+outline.workspace = true
+postcard.workspace = true
+quick_cache.workspace = true
+ratatui.workspace = true
+ratatui-textarea.workspace = true
+rayon.workspace = true
+regex.workspace = true
+regex-syntax.workspace = true
+repo.workspace = true
+review.workspace = true
+rustix.workspace = true
+semantic.workspace = true
+serde.workspace = true
+shlex.workspace = true
+store.workspace = true
+strum.workspace = true
+syntax.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "process", "signal"] }
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+rstest.workspace = true
+
+[lints]
+workspace = true

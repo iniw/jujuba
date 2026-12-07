@@ -1,0 +1,27 @@
+[package]
+name = "diff"
+version.workspace = true
+edition.workspace = true
+description = "Line and word diffs of text files, split into hunks whose IDs stay the same when other lines change."
+publish.workspace = true
+
+[dependencies]
+gix-imara-diff.workspace = true
+itertools.workspace = true
+memchr.workspace = true
+model.workspace = true
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+xxhash-rust.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+rstest.workspace = true
+strum.workspace = true
+
+[[bench]]
+name = "large_file"
+harness = false
+
+[lints]
+workspace = true

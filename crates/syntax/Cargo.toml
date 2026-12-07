@@ -1,0 +1,38 @@
+[package]
+name = "syntax"
+version.workspace = true
+edition.workspace = true
+description = "Parses files with tree-sitter grammars and highlights them with the queries of mitos, a fork of helix."
+publish.workspace = true
+
+[dependencies]
+itertools.workspace = true
+ropey.workspace = true
+strum.workspace = true
+thiserror.workspace = true
+tree-house.workspace = true
+tree-house-bindings.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-javascript.workspace = true
+tree-sitter-jjrevset.workspace = true
+tree-sitter-json.workspace = true
+tree-sitter-md.workspace = true
+tree-sitter-nix.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-toml-ng.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-yaml.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+gix-imara-diff.workspace = true
+indoc.workspace = true
+proptest.workspace = true
+rstest.workspace = true
+
+[[bench]]
+name = "large_file"
+harness = false
+
+[lints]
+workspace = true

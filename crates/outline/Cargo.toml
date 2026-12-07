@@ -1,0 +1,24 @@
+[package]
+name = "outline"
+version.workspace = true
+edition.workspace = true
+description = "The review tree of jujuba, the selection and the movements over it."
+publish.workspace = true
+
+[dependencies]
+itertools.workspace = true
+model.workspace = true
+serde.workspace = true
+strum.workspace = true
+
+[dev-dependencies]
+postcard.workspace = true
+divan.workspace = true
+rstest.workspace = true
+
+[[bench]]
+name = "tree"
+harness = false
+
+[lints]
+workspace = true

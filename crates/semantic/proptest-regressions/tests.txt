@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d129cc476e88e548b42f466ee8ba2f48f6113b7256c106105f31b83ee780419a # shrinks to json = Object([("x", Null), ("x", Null), ("alpha", Number(0))]), old_layout = [0, 0, 2, 1, 2, 0], new_layout = [2, 1]
+cc de60459efe71f46ad23772f961ae76617cd41910a6719467972b0ff66b0913e5 # shrinks to old = Array([Array([])]), new = Object([("alpha", Object([("alpha", Number(0)), ("alpha", Number(0)), ("alpha", Array([]))])), ("alpha", Array([Number(0)]))]), old_layout = [2, 2], new_layout = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0]
+cc cf761beba0d89368589ecdee625d57637489dd57155ed2e84a351a0ed4794c48 # shrinks to old = Object([("alpha", Number(0)), ("alpha", Object([]))]), new = Object([("alpha", Object([])), ("alpha", Object([("alpha", Number(0))]))]), old_layout = [0, 0, 0, 2, 2, 2], new_layout = [2]
+cc 4d08fca10d5269e8164b3ffa044e500211d2479dda65fda8c4baf6f63d030a54 # shrinks to json = Array([Array([Number(0), Number(0), Object([("alpha", Number(0)), ("alpha", Number(0))]), Number(0)])]), old_layout = [0, 2, 2, 1, 0, 2, 2], new_layout = [0, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 1]

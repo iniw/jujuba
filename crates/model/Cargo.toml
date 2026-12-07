@@ -1,0 +1,19 @@
+[package]
+name = "model"
+version.workspace = true
+edition.workspace = true
+description = "The identifiers and values that jujuba's crates share, independent of jj."
+publish.workspace = true
+
+[dependencies]
+derive_more.workspace = true
+serde.workspace = true
+strum.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+postcard.workspace = true
+rstest.workspace = true
+
+[lints]
+workspace = true

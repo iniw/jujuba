@@ -1,0 +1,156 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+diff = { path = "crates/diff" }
+jujuba = { path = "crates/jujuba" }
+jujuba-harness = { path = "crates/jujuba-harness" }
+keymap = { path = "crates/keymap" }
+model = { path = "crates/model" }
+outline = { path = "crates/outline" }
+repo = { path = "crates/repo" }
+repo-fixture = { path = "crates/repo-fixture" }
+review = { path = "crates/review" }
+semantic = { path = "crates/semantic" }
+store = { path = "crates/store" }
+syntax = { path = "crates/syntax" }
+
+arboard = "3"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+derive_more = { version = "2", features = ["as_ref", "deref", "display", "from", "into"] }
+divan = "0.1"
+etcetera = "0.11"
+foldhash = "0.2"
+futures = "0.3"
+gix = { version = "0.90", default-features = false }
+gix-imara-diff = "0.3"
+hashbrown = "0.17"
+indoc = "2"
+itertools = "0.15"
+jiff = "0.2"
+# Must match the version provided by the devshell.
+jj-cli = { version = "=0.47.1", default-features = false, features = ["git"] }
+jj-frontend = { version = "=0.47.1", features = ["git"] }
+jj-lib = { version = "=0.47.1", default-features = false, features = ["git"] }
+memchr = "2"
+notify-debouncer-mini = "0.8"
+nucleo-matcher = "0.3"
+pollster = "1"
+postcard = { version = "1", default-features = false, features = ["alloc", "use-std"] }
+proptest = "1"
+quick_cache = "0.7"
+rand = "0.10"
+rand_chacha = "0.10"
+ratatui = "0.30"
+ratatui-textarea = "0.9"
+rayon = "1"
+regex = "1"
+regex-syntax = "0.8"
+ropey = { version = "1", default-features = false }
+rstest = "0.29"
+rustc-hash = "2"
+rustix = { version = "1", default-features = false, features = ["process", "std", "stdio"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+shlex = "2"
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite"] }
+strum = { version = "0.28", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tree-house = { path = "vendor/tree-house/highlighter", default-features = false }
+tree-house-bindings = { path = "vendor/tree-house/bindings", features = ["tree-sitter-language"] }
+tree-sitter-bash = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-jjrevset = { git = "https://github.com/bryceberger/tree-sitter-jjrevset", rev = "d9af23944b884ec528b505f41d81923bb3136a51" }
+tree-sitter-json = { git = "https://github.com/tree-sitter/tree-sitter-json", rev = "254c42a6476413b776221e03982ac8ae159eeb72" }
+tree-sitter-md = "0.5"
+tree-sitter-nix = { git = "https://github.com/numtide/tree-sitter-nix", rev = "381ec8d119d9d24fd345174e2dc7b2e90f5d2b05" }
+tree-sitter-rust = "0.24"
+tree-sitter-toml-ng = "0.7"
+tree-sitter-typescript = "0.23"
+tree-sitter-yaml = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "a1c4812a73ec5e089de8e441fdea3a921e8d5079" }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+uuid = { version = "1", features = ["v7"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[workspace.lints.clippy]
+all = "deny"  # includes lintgroups: correctness, suspicious, style, complexity, perf
+# The other lints come from clippy::pedantic, except `redundant_clone`, which comes from clippy::nursery.
+borrow_as_ptr = "deny"
+elidable_lifetime_names = "deny"
+explicit_iter_loop = "deny"
+manual_assert = "deny"
+manual_let_else = "deny"
+redundant_clone = "deny"
+ref_option = "deny"
+semicolon_if_nothing_returned = "deny"
+uninlined_format_args = "deny"
+unnecessary_wraps = "deny"
+unnested_or_patterns = "deny"
+
+[profile.dev]
+# Full debug info makes linking slow, and line tables are enough for backtraces.
+debug = "line-tables-only"
+
+# Dependencies change rarely, so they are worth optimizing once. jj-lib and the diff algorithms are slow without it.
+[profile.dev.package."*"]
+opt-level = 2
+
+# A development build of the app diffs files all the time, and the diffs are several times slower without
+# optimizations.
+[profile.dev.package.diff]
+opt-level = 2
+
+# Under debug assertions, jj-lib's snapshot of the working copy checks its result by walking the whole tree, which took
+# 1.7 s in a repository of 50,000 files, so jujuba's snapshot of a few changed files would be as slow as a full scan.
+[profile.dev.package.jj-lib]
+debug-assertions = false
+
+# Like the diffs, the semantic diff runs all the time in a development build of the app, and its search is many times
+# slower without optimizations.
+[profile.dev.package.semantic]
+opt-level = 2
+
+# The cc crate gives the C objects of every grammar the same names, such as `e3b1d530bc9cf22b-parser.o`, so the debug
+# map of a linked binary can't tell the grammars' archives apart, and dsymutil warns about each symbol that it looks for
+# in the wrong archive. Without debug info, the objects stay out of the debug map. Only the C code of these crates loses
+# its debug info, because their Rust code holds nothing but constants.
+[profile.dev.package.tree-sitter-bash]
+debug = false
+
+[profile.dev.package.tree-sitter-javascript]
+debug = false
+
+[profile.dev.package.tree-sitter-jjrevset]
+debug = false
+
+[profile.dev.package.tree-sitter-json]
+debug = false
+
+[profile.dev.package.tree-sitter-md]
+debug = false
+
+[profile.dev.package.tree-sitter-nix]
+debug = false
+
+[profile.dev.package.tree-sitter-rust]
+debug = false
+
+[profile.dev.package.tree-sitter-toml-ng]
+debug = false
+
+[profile.dev.package.tree-sitter-typescript]
+debug = false
+
+[profile.dev.package.tree-sitter-yaml]
+debug = false

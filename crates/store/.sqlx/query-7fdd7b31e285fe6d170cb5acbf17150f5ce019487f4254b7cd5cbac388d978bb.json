@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_id AS \"change_id!: String\" FROM description_marks UNION SELECT change_id FROM hunk_marks",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "description_marks",
+            "name": "change_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7fdd7b31e285fe6d170cb5acbf17150f5ce019487f4254b7cd5cbac388d978bb"
+}
