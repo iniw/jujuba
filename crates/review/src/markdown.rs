@@ -22,8 +22,7 @@ mod tests;
 /// A comment on text also shows the text as it was when the comment was written: the text of a description as a quote,
 /// and the text of a file as a code block whose language comes from the file's extension. The heading of an outdated
 /// comment says that its lines changed, and gives the place that the comment was written on, because the comment has
-/// no current place. A comment that the user sent before ends with a note that says so. The comments come in the order
-/// of [`in_stack_order`]. For example:
+/// no current place. The comments come in the order of [`in_stack_order`].
 ///
 /// ````markdown
 /// # Review of kxqzvrmn "wip: fix cursor"
@@ -173,9 +172,6 @@ impl fmt::Display for Markdown<'_> {
                 }
 
                 writeln!(f, "{}", comment.body)?;
-                if comment.sent {
-                    writeln!(f, "\n(Sent in an earlier review.)")?;
-                }
             }
         }
 

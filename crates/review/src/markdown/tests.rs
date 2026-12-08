@@ -130,7 +130,7 @@ fn comments_on_lines_quote_the_description_and_show_code_in_a_code_block() {
 }
 
 #[test]
-fn each_range_and_comment_has_a_heading_that_says_what_it_refers_to_and_a_sent_one_a_note() {
+fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones() {
     let titled = ChangeId::new("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy").unwrap();
     let untitled = ChangeId::new("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx").unwrap();
     let gone = ChangeId::new("ppppppppqqqqqqqqppppppppqqqqqqqq").unwrap();
@@ -208,8 +208,6 @@ fn each_range_and_comment_has_a_heading_that_says_what_it_refers_to_and_a_sent_o
             ## Commit
 
             And test it.
-
-            (Sent in an earlier review.)
 
             ## README:1 (removed text)
 
