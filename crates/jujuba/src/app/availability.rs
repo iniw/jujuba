@@ -100,6 +100,10 @@ impl App {
             Action::CycleDiffMode | Action::CycleSplitMode => {
                 require(depth == Depth::Diff, Unavailability::Only(Place::DiffPane))
             }
+            Action::ScrollLeft | Action::ScrollRight => require(
+                list.is_none() && depth == Depth::Diff,
+                Unavailability::Only(Place::DiffPane),
+            ),
         }
     }
 }

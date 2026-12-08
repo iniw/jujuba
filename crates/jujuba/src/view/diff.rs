@@ -162,11 +162,11 @@ enum SelectedTokens {
 impl SelectedTokens {
     /// The byte ranges of the selected tokens of `text`, as far as `width` cells can show it, so that a long line
     /// costs no more than a short one.
-    fn bytes(&self, text: &str, width: u16) -> Vec<Range<usize>> {
+    fn bytes(&self, text: &str, columns: usize) -> Vec<Range<usize>> {
         let SelectedTokens::Some(selected) = self else {
             return Vec::new();
         };
-        let drawable = &text[..text.floor_char_boundary(usize::from(width) * text::BYTES_PER_CELL)];
+        let drawable = &text[..text.floor_char_boundary(columns * text::BYTES_PER_CELL)];
 
         diff::words(drawable)
             .enumerate()
@@ -249,6 +249,9 @@ struct RowStyling<'a> {
 
     /// The tokens of the row's line that the selection holds.
     selected: &'a SelectedTokens,
+
+    /// The first column of text that the pane shows.
+    column: u16,
 }
 
 /// The fields of the pane's header: the entries that the pane shows, or the version with its place in the evolution,
@@ -454,6 +457,7 @@ fn draw_item<'a>(
             };
             fill(buffer, node);
             let selected = tokens.of(node);
+            let column = app.scrolls().diff_column;
             // An interdiff shows the change of the description as a diff, which is drawn as a file's hunk is.
             if let DescriptionLines::Diff(diff) = &model.lines {
                 if let Some(row) = diff.hunk().row(line as usize) {
@@ -464,6 +468,7 @@ fn draw_item<'a>(
                         matches: &[],
                         commented: &[],
                         selected: &selected,
+                        column,
                     };
                     draw_diff_row(buffer, area, &diff.text, row, false, None, styling);
                 }
@@ -471,14 +476,14 @@ fn draw_item<'a>(
             }
             let text = model.line(line as usize);
             let indented = text::from_column(area, area.x + 2);
-            let bytes = selected.bytes(text, indented.width);
+            let bytes = selected.bytes(text, usize::from(column) + usize::from(indented.width));
             let matches = app.matches_on(
                 app.document_key(),
                 NodeRef::line(index32(commit), 0, 0, line),
                 MatchText::Description(&model.text),
             );
             let commented = app.commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text);
-            text::write(buffer, indented, text, |byte| {
+            text::write_scrolled(buffer, indented, text, column, |byte| {
                 let style = commented_style(search_match(Style::new(), matches, byte), &commented, byte);
                 selected.style(style, &bytes, byte)
             });
@@ -804,6 +809,7 @@ fn draw_row(
         matches: app.matches_on(app.document_key(), line, MatchText::File(file.shown_key())),
         commented: &commented,
         selected,
+        column: app.scrolls().diff_column,
     };
     let x = draw_diff_row(
         buffer,
@@ -839,6 +845,7 @@ fn draw_diff_row(
         matches,
         commented,
         selected,
+        column,
     }: RowStyling<'_>,
 ) -> u16 {
     let width = gutter_width(text);
@@ -885,12 +892,12 @@ fn draw_diff_row(
         Some(highlights) => highlights.row(&row),
         None => RowHighlight::WholeLine,
     };
-    let bytes = selected.bytes(row.text, area.width);
+    let bytes = selected.bytes(row.text, usize::from(column) + usize::from(area.width));
     let start = row.byte_range().start;
     // The bytes come in order, so the span of each byte is the next one that doesn't end before it.
     let mut spans = spans.map(|spans| &spans[spans.partition_point(|span| (span.range.end as usize) <= start)..]);
 
-    text::write(buffer, area, row.text, |byte| {
+    text::write_scrolled(buffer, area, row.text, column, |byte| {
         let is_changed = match highlight {
             RowHighlight::WholeLine => true,
             RowHighlight::Ranges(ranges) => ranges

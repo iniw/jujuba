@@ -227,6 +227,8 @@ static MENUS: &[Binding] = &[Binding::new(Key::plain(KeyCode::Esc), &[Action::Cl
 static VIEW: &[Binding] = &[
     Binding::new(Key::char('j'), &[Action::ScrollDown]),
     Binding::new(Key::char('k'), &[Action::ScrollUp]),
+    Binding::new(Key::char('h'), &[Action::ScrollLeft]),
+    Binding::new(Key::char('l'), &[Action::ScrollRight]),
     Binding::new(Key::char('d'), &[Action::HalfPageDown]),
     Binding::new(Key::char('u'), &[Action::HalfPageUp]),
     Binding::new(Key::plain(KeyCode::PageDown), &[Action::PageDown]),

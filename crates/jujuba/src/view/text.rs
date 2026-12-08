@@ -14,60 +14,77 @@ mod tests;
 /// gives its first byte, and returns the column after the text. The text stays within `area` and the buffer, and where
 /// it doesn't fit, it ends with a marker. Control characters show as `^X` or `<XX>`, and characters that reorder text,
 /// such as a right-to-left override, as their code point, so that they can't garble the screen.
-pub(crate) fn write(buffer: &mut Buffer, area: Rect, text: &str, mut style_at: impl FnMut(usize) -> Style) -> u16 {
-    /// The width of a tab stop.
-    const TAB_WIDTH: u16 = 4;
+pub(crate) fn write(buffer: &mut Buffer, area: Rect, text: &str, style_at: impl FnMut(usize) -> Style) -> u16 {
+    write_scrolled(buffer, area, text, 0, style_at)
+}
+
+/// Writes the part of `text` from `column` on, keeping tab stops relative to the start of the text.
+pub(crate) fn write_scrolled(
+    buffer: &mut Buffer,
+    area: Rect,
+    text: &str,
+    column: u16,
+    mut style_at: impl FnMut(usize) -> Style,
+) -> u16 {
+    const TAB_WIDTH: usize = 4;
 
     let area = area.intersection(buffer.area);
     if area.is_empty() {
         return area.x;
     }
-    let right = area.right();
+
+    let column = usize::from(column);
+    let limit = text.floor_char_boundary((column + usize::from(area.width)) * BYTES_PER_CELL);
+    let mut position = 0;
     let mut x = area.x;
-    // The first column of the last cluster that the text drew.
-    let mut last = area.x;
-    let limit = text.floor_char_boundary(usize::from(area.width) * BYTES_PER_CELL);
+    // The cut marker may replace the last grapheme, including all its cells if it is wide.
+    let mut last = x;
     let mut escaped = [0u8; 16];
 
-    for (start, cluster) in text[..limit].grapheme_indices(true) {
-        let style = style_at(start);
+    for (byte, cluster) in text[..limit].grapheme_indices(true) {
         let first = cluster.chars().next().unwrap_or_default();
+        let (cells, replacement) = if first == '\t' {
+            let cells = TAB_WIDTH - position % TAB_WIDTH;
+            (cells, Some(&"    "[..cells]))
+        } else if let Some(escaped) = escape(first, &mut escaped) {
+            (escaped.len(), Some(escaped))
+        } else {
+            (cluster.width(), None)
+        };
+        let hidden = column.saturating_sub(position);
+        position += cells;
+        if cells <= hidden {
+            continue;
+        }
+        let shown = cells - hidden;
+        if shown > usize::from(area.right() - x) {
+            return cut(buffer, area, x, last);
+        }
 
-        if first == '\t' {
-            let cells = TAB_WIDTH - (x - area.x) % TAB_WIDTH;
-            if x + cells > right {
-                return cut(buffer, area, x, last);
-            }
-            last = x;
-            for _ in 0..cells {
-                buffer[(x, area.y)].set_symbol(" ").set_style(style);
-                x += 1;
-            }
-        } else if let Some(escape) = escape(first, &mut escaped) {
-            if x + u16::try_from(escape.len()).unwrap_or(u16::MAX) > right {
-                return cut(buffer, area, x, last);
-            }
-            last = x;
-            for index in 0..escape.len() {
+        let shown = shown as u16;
+        let style = style_at(byte);
+        last = x;
+        if let Some(replacement) = replacement {
+            let style = if first == '\t' {
+                style
+            } else {
+                style.patch(theme::ESCAPED)
+            };
+            for index in hidden..replacement.len() {
                 buffer[(x, area.y)]
-                    .set_symbol(&escape[index..=index])
-                    .set_style(style.patch(theme::ESCAPED));
+                    .set_symbol(&replacement[index..=index])
+                    .set_style(style);
                 x += 1;
             }
         } else {
-            let cells = u16::try_from(cluster.width()).unwrap_or(u16::MAX);
-            if cells == 0 {
-                continue;
+            // The terminal can't draw just the part of a wide character that remains after scrolling.
+            if hidden == 0 {
+                buffer[(x, area.y)].set_symbol(cluster).set_style(style);
+                for skipped in 1..shown {
+                    buffer[(x + skipped, area.y)].reset();
+                }
             }
-            if x.saturating_add(cells) > right {
-                return cut(buffer, area, x, last);
-            }
-            last = x;
-            buffer[(x, area.y)].set_symbol(cluster).set_style(style);
-            for skipped in 1..cells {
-                buffer[(x + skipped, area.y)].reset();
-            }
-            x += cells;
+            x += shown;
         }
     }
 

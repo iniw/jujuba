@@ -69,6 +69,14 @@ pub enum Action {
     #[strum(message = "Scroll up")]
     ScrollUp,
 
+    /// Scrolls the text of the Diff pane one column to the left.
+    #[strum(message = "Scroll left")]
+    ScrollLeft,
+
+    /// Scrolls the text of the Diff pane one column to the right.
+    #[strum(message = "Scroll right")]
+    ScrollRight,
+
     /// Scrolls the pane with the focus down by half its height, and moves the selection's head down as many lines, so
     /// that it stays on its screen row and lands on what the pane shows there, at the selection's level. Where the pane
     /// can't scroll further, the head still moves, as far as the last item. In extend mode, the move extends the
@@ -354,6 +362,8 @@ impl Action {
             | Self::FullCommit
             | Self::ScrollDown
             | Self::ScrollUp
+            | Self::ScrollLeft
+            | Self::ScrollRight
             | Self::PageDown
             | Self::PageUp
             | Self::AlignTop

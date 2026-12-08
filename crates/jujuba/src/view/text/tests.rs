@@ -1,7 +1,7 @@
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use rstest::rstest;
 
-use crate::view::text::write;
+use crate::view::text::{write, write_scrolled};
 
 /// The text of the first row of `buffer`, without trailing spaces.
 fn row(buffer: &Buffer) -> String {
@@ -43,6 +43,19 @@ fn text_stays_inside_the_buffer(#[case] area: Rect, #[case] shown: &str) {
     let mut buffer = Buffer::empty(Rect::new(0, 0, 10, 1));
 
     write(&mut buffer, area, "a long line that doesn't fit", |_| Style::new());
+
+    assert_eq!(row(&buffer), shown);
+}
+
+#[rstest]
+#[case::tab("a\tb", 2, "  b")]
+#[case::wide_character("日abc", 1, " abc")]
+#[case::control_character("a\u{7}b", 2, "Gb")]
+fn horizontal_scrolling_counts_display_columns(#[case] text: &str, #[case] column: u16, #[case] shown: &str) {
+    let area = Rect::new(0, 0, 10, 1);
+    let mut buffer = Buffer::empty(area);
+
+    write_scrolled(&mut buffer, area, text, column, |_| Style::new());
 
     assert_eq!(row(&buffer), shown);
 }

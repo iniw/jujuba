@@ -544,6 +544,16 @@ impl App {
             if released_keys || selection_before.as_ref().is_some_and(changed) {
                 self.scrolls.free = false;
             }
+            // A scroll offset from the previous entries can leave the new entries' text out of view.
+            if self.scrolls.diff_column != 0
+                && selection_before.as_ref().is_some_and(|before| {
+                    before.commits() != self.selection.commits()
+                        || before.entry() != self.selection.entry()
+                        || before.entries() != self.selection.entries()
+                })
+            {
+                self.scrolls.diff_column = 0;
+            }
             self.place_panes();
             self.request_highlights();
         }
@@ -942,6 +952,8 @@ impl App {
             }
             Action::ScrollDown => self.scroll(1),
             Action::ScrollUp => self.scroll(-1),
+            Action::ScrollLeft => self.scrolls.diff_column = self.scrolls.diff_column.saturating_sub(1),
+            Action::ScrollRight => self.scrolls.diff_column = self.scrolls.diff_column.saturating_add(1),
             Action::PageDown => self.scroll_page(true),
             Action::PageUp => self.scroll_page(false),
             Action::HalfPageDown => self.move_half_page(true),

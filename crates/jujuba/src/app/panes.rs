@@ -24,14 +24,17 @@ pub(crate) enum Alignment {
     Bottom,
 }
 
-/// The first line that each pane shows, counted from the pane's first line, or for the diff pane from the first
-/// row of its window.
+/// The first line of each pane and the first column of diff text. The Diff pane counts its lines from the
+/// start of its window.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Scrolls {
     stack: u32,
     list: u32,
     files: u32,
     diff: u32,
+
+    /// The first column of text in the Diff pane, excluding its gutters.
+    pub(crate) diff_column: u16,
 
     /// Whether view mode scrolled a pane since the selection last changed, so that the panes keep their scrolls
     /// wherever the selection is.
@@ -556,7 +559,7 @@ impl App {
         }
     }
 
-    /// The first line of each pane.
+    /// The current scroll positions.
     pub(crate) fn scrolls(&self) -> Scrolls {
         self.scrolls
     }

@@ -1,6 +1,7 @@
 use crossterm::event::KeyCode;
 use indoc::indoc;
 use repo_fixture::TestRepo;
+use rstest::rstest;
 use tempfile::TempDir;
 
 use crate::Harness;
@@ -102,6 +103,32 @@ async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
         "{screen}"
     );
     assert!(!screen.contains("inline: too narrow"), "{screen}");
+}
+
+#[rstest]
+#[case::inline(120, "1   -")]
+#[case::split(200, "1 -")]
+#[tokio::test(flavor = "multi_thread")]
+async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(
+    #[case] width: u16,
+    #[case] removed_gutter: &str,
+) {
+    let rest = "abcdefghijklmnopqrstuvwxyz".repeat(4);
+    let repo = rust_change(&format!("old_{rest}\n"), &format!("new_{rest}\n"));
+    let mut app = Harness::launch(repo.root()).await;
+    app.resize(width, 30);
+    app.keys("ljl").await;
+    let before = app.screen().pane("Diff").rows;
+    let path = focus_path(&mut app);
+
+    press(&mut app, "zllll\x1b").await;
+    let screen = app.screen();
+    assert!(screen.contains(&format!("{removed_gutter}abcdefghijkl")), "{screen}");
+    assert!(screen.contains("1 +abcdefghijkl"), "{screen}");
+    assert_eq!(focus_path(&mut app), path);
+
+    press(&mut app, "zhhhh\x1b").await;
+    assert_eq!(app.screen().pane("Diff").rows, before);
 }
 
 #[tokio::test(flavor = "multi_thread")]
