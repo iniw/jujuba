@@ -182,13 +182,13 @@ async fn the_comment_editor_opens_under_the_one_file_that_a_click_selects_from_s
     app.resize(160, 26);
     // The files from `a.rs` to `c.rs`, with the position on `a.rs`.
     press(&mut app, "ljjjvkk\x1b").await;
-    app.click_on("0/1 a.rs").await;
+    app.click_on("0/1┊ a.rs").await;
     app.keys("cc").await;
 
     let screen = app.screen().to_string();
     let rows = screen.lines().collect_vec();
     let editor = rows.iter().position(|row| row.contains("┌ Comment"));
-    let file = rows.iter().position(|row| row.contains("0/1 a.rs"));
+    let file = rows.iter().position(|row| row.contains("0/1┊ a.rs"));
     let (Some(editor), Some(file)) = (editor, file) else {
         panic!("the editor and the file both show:\n{screen}");
     };

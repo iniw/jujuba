@@ -10,6 +10,50 @@ use crate::view::theme;
 #[cfg(test)]
 mod tests;
 
+/// A window onto the scrollable columns of a row.
+#[derive(Clone, Copy)]
+pub(crate) struct Viewport {
+    pub(crate) area: Rect,
+    pub(crate) column: u16,
+}
+
+impl Viewport {
+    /// Splits a row into a fixed gutter and a scrollable viewport, and draws the separator between them.
+    pub(crate) fn with_gutter(buffer: &mut Buffer, row: Rect, width: u16, column: u16) -> (Rect, Self) {
+        let fixed = Rect {
+            width: width.min(row.width.saturating_sub(1)),
+            ..row
+        };
+        if !row.is_empty()
+            && let Some(cell) = buffer.cell_mut((fixed.right(), row.y))
+        {
+            cell.set_symbol("┊").set_style(theme::DIM);
+        }
+        let area = from_column(row, fixed.right().saturating_add(1));
+
+        (fixed, Self { area, column })
+    }
+
+    /// The visible part of a segment starting at column `left` of the scrollable row, with an offset into the segment.
+    pub(crate) fn segment(self, left: usize, width: usize) -> Option<Self> {
+        let column = usize::from(self.column);
+        let start = left.max(column);
+        let end = left.saturating_add(width).min(column + usize::from(self.area.width));
+        if start >= end {
+            return None;
+        }
+
+        Some(Self {
+            area: Rect {
+                x: self.area.x + (start - column) as u16,
+                width: (end - start) as u16,
+                ..self.area
+            },
+            column: (start - left) as u16,
+        })
+    }
+}
+
 /// Writes `text` on the row `area.y` from `area.x`, styling each grapheme cluster with the style that `style_at`
 /// gives its first byte, and returns the column after the text. The text stays within `area` and the buffer, and where
 /// it doesn't fit, it ends with a marker. Control characters show as `^X` or `<XX>`, and characters that reorder text,

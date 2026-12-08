@@ -106,13 +106,10 @@ async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
 }
 
 #[rstest]
-#[case::inline(120, "1   -")]
-#[case::split(200, "1 -")]
+#[case::inline(120)]
+#[case::split(200)]
 #[tokio::test(flavor = "multi_thread")]
-async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(
-    #[case] width: u16,
-    #[case] removed_gutter: &str,
-) {
+async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[case] width: u16) {
     let rest = "abcdefghijklmnopqrstuvwxyz".repeat(4);
     let repo = rust_change(&format!("old_{rest}\n"), &format!("new_{rest}\n"));
     let mut app = Harness::launch(repo.root()).await;
@@ -123,8 +120,13 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(
 
     press(&mut app, "zllll\x1b").await;
     let screen = app.screen();
-    assert!(screen.contains(&format!("{removed_gutter}abcdefghijkl")), "{screen}");
-    assert!(screen.contains("1 +abcdefghijkl"), "{screen}");
+    let rows = screen.pane("Diff").rows;
+    assert!(rows.iter().any(|row| row.starts_with("1  ┊-abcdefghijkl")), "{screen}");
+    assert!(
+        rows.iter()
+            .any(|row| row.starts_with("  1┊") && row.contains("+abcdefghijkl")),
+        "{screen}"
+    );
     assert_eq!(focus_path(&mut app), path);
 
     press(&mut app, "zhhhh\x1b").await;
@@ -132,7 +134,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(
 
     press(&mut app, "zL\x1b").await;
     let screen = app.screen();
-    assert!(screen.contains("1 +efghijkl"), "{screen}");
+    assert!(screen.contains("+efghijkl"), "{screen}");
     assert_eq!(focus_path(&mut app), path);
 
     press(&mut app, "zH\x1b").await;
@@ -187,6 +189,14 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
     assert!(
         screen
+            .pane("Diff")
+            .rows
+            .iter()
+            .any(|row| row.starts_with("2 2┊") && row.contains("fn b() {}")),
+        "{screen}"
+    );
+    assert!(
+        screen
             .line_with("+fn inserted")
             .is_some_and(|line| !line.contains("-fn")),
         "{screen}"
@@ -232,4 +242,25 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
             .is_some_and(|line| !line.contains("+fn a() -> u32 { 2 }")),
         "{screen}"
     );
+}
+
+/// Side by side, a selected hunk highlights the whole gutter of its rows, including the space between the line numbers
+/// and the gutter separator.
+#[tokio::test(flavor = "multi_thread")]
+async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
+    let repo = paired_lines();
+    let mut app = Harness::launch(repo.root()).await;
+    app.resize(200, 30);
+
+    app.keys("ljl").await;
+    let screen = app.screen();
+    let gutter = app.position_of("1 1┊ one").expect("the context row shows");
+    let cells = &app.cells()[usize::from(gutter.y)];
+    for offset in 0..4 {
+        assert_eq!(
+            cells[usize::from(gutter.x) + offset].1.bg,
+            Some(jujuba::SELECTION_BACKGROUND),
+            "gutter cell {offset} is not highlighted:\n{screen}"
+        );
+    }
 }

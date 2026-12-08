@@ -160,9 +160,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
         ("j", "Diff · Version 2 of 3"),
         ("k", "Diff · Version 3 of 3"),
         ("\r", "Diff · Version 3 of 3"),
-        // The diff pane indents a description's lines by two columns.
-        ("\x1bj", "│  older"),
-        ("k", "│  newer"),
+        // The description starts after its line number and separator.
+        ("\x1bj", "1┊older"),
+        ("k", "1┊newer"),
     ],
     None,
 )]

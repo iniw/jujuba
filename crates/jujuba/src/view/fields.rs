@@ -399,14 +399,14 @@ impl Columns {
         Self(columns)
     }
 
-    /// The widths of the columns in `width` columns, apart by two spaces, as [`fit`] decides with each column less
-    /// important than the one on its left. A column that drops has no width.
-    pub(crate) fn widths(&self, width: usize) -> Vec<Option<usize>> {
+    /// The widths of the scrollable columns after the gutter, with two spaces between them. A column that
+    /// [`fit`] drops has no width.
+    pub(crate) fn widths_after_gutter(&self, width: usize) -> Vec<Option<usize>> {
         let priority = |index: usize| u8::try_from(self.0.len() - index).unwrap_or(u8::MAX);
 
         fit(
             (0..)
-                .zip(&self.0)
+                .zip(self.0.iter().skip(1))
                 .map(|(index, &(widest, cuts))| (widest, priority(index), cuts.then_some(Cut::End))),
             2,
             width,

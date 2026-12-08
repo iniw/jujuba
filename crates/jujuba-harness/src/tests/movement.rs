@@ -28,7 +28,7 @@ async fn opening_a_repository_shows_its_stack() {
     assert!(
         screen
             .line_with("+fn c() {}")
-            .is_some_and(|line| line.contains("1 +fn c")),
+            .is_some_and(|line| line.contains("1┊+fn c")),
         "{screen}"
     );
 }
@@ -602,8 +602,13 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     let screen = app.screen();
     let rows = screen.pane(pane).rows;
     assert!(
-        rows.iter().any(|row| {
-            row.contains(tail) && count.is_none_or(|count| row.split_whitespace().next() == Some(count))
+        rows.iter().zip(&before).any(|(after, before)| {
+            let Some((fixed, text)) = after.split_once('┊') else {
+                return false;
+            };
+            text.contains(tail)
+                && before.split_once('┊').is_some_and(|(previous, _)| previous == fixed)
+                && count.is_none_or(|count| fixed.trim() == count)
         }),
         "{screen}"
     );
@@ -645,6 +650,60 @@ async fn changing_the_active_list_resets_its_horizontal_scroll() {
     assert_eq!(app.screen().pane("Unreviewed").rows, before, "{}", app.screen());
 }
 
+/// The review counter column of the Stack and Files panes is at least 5 columns wide and sizes the Stack pane to its
+/// largest commit rather than the stack's combined total.
+#[tokio::test(flavor = "multi_thread")]
+async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_commits() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    // Six commits of 18 items each (description + 17 files) give a 3-digit stack total (108) with 2-digit commits,
+    // plus one small commit with 2 items (1 digit).
+    let mut parent = trunk;
+    for commit_index in 0..6 {
+        let names = (0..17)
+            .map(|file| format!("c{commit_index}_f{file:02}.rs"))
+            .collect_vec();
+        let files = names.iter().map(|name| (name.as_str(), Some("fn x() {}\n"))).collect_vec();
+        parent = repo.commit(&[&parent], &format!("big {commit_index}"), &files);
+    }
+    let small = repo.commit(&[&parent], "small", &[("only.rs", Some("fn only() {}\n"))]);
+    repo.edit(&small);
+    let mut app = Harness::launch(repo.root()).await;
+    app.resize(160, 30);
+
+    let gutter_width = |app: &mut Harness, pane: &str| {
+        app.screen()
+            .pane(pane)
+            .rows
+            .first()
+            .and_then(|row| row.split_once('┊'))
+            .map(|(gutter, _)| gutter.chars().count())
+    };
+    assert_eq!(gutter_width(&mut app, "Stack"), Some(5), "{}", app.screen());
+    assert_eq!(gutter_width(&mut app, "Files"), Some(5), "{}", app.screen());
+
+    // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator in the same column.
+    app.keys("j").await;
+    assert_eq!(gutter_width(&mut app, "Files"), Some(5), "{}", app.screen());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth() {
+    let repo = folders();
+    let mut app = Harness::launch(repo.root()).await;
+    app.keys("l").await;
+    let before = app.screen().pane("Files").rows;
+    assert!(before.iter().any(|row| row.ends_with("┊     x.rs")), "{}", app.screen());
+
+    press(&mut app, "zllll\x1b").await;
+
+    let screen = app.screen();
+    assert!(
+        screen.pane("Files").rows.iter().any(|row| row.ends_with("┊ x.rs")),
+        "{screen}"
+    );
+}
 /// `zd` scrolls the pane with the focus by half a page and moves the selection with it, so that the selection stays
 /// on its screen row, on the file that shows there now, and where the pane can't scroll further, moves the selection
 /// to the last file.

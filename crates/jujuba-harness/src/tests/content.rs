@@ -29,7 +29,7 @@ async fn adversarial_content_shows_escaped_or_summarized() {
     app.resize(260, 40);
     let screen = app.screen();
 
-    assert!(screen.contains("  evil ^[[31mred^@ and <U+202E>reversed"), "{screen}");
+    assert!(screen.contains("1┊evil ^[[31mred^@ and <U+202E>reversed"), "{screen}");
     assert!(
         screen.selected_lines().any(|line| line.contains("evil ^[[31m")),
         "the stack pane's row escapes the title too:\n{screen}"

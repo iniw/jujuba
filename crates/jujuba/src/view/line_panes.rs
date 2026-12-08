@@ -420,28 +420,30 @@ fn draw_lines(
             buffer.set_style(row, theme::SELECTED);
         }
 
+        let (fixed, viewport) = text::Viewport::with_gutter(buffer, row, count_width, column);
         if let Some(progress) = line.progress {
             let count = progress.to_string();
-            let width = u16::try_from(count.len()).unwrap_or(u16::MAX).min(count_width);
+            let width = u16::try_from(count.len()).unwrap_or(u16::MAX).min(fixed.width);
             let counter = Rect {
-                x: row.x + count_width - width,
+                x: fixed.right() - width,
                 width,
-                ..row
+                ..fixed
             };
             text::write(buffer, counter, &count, |_| theme::progress(progress, theme::DIM));
         }
-        // The indentation stops at a third of the row, so the names in deep directories stay visible.
-        let label = text::from_column(
-            row,
-            row.x + count_width + 1 + line.depth.saturating_mul(2).min(row.width / 3),
-        );
         if line.separator {
+            let label = text::from_column(viewport.area, viewport.area.x.saturating_add(1));
             text::write(buffer, label, &"─".repeat(usize::from(label.width)), |_| theme::DIM);
             continue;
         }
+        // The indentation and label occupy the same scrollable row. Cap the indentation so that deep trees
+        // still show their names at the left edge.
+        let indent = 1 + line.depth.saturating_mul(2).min(row.width / 3);
+        let Some(text::Viewport { area: label, column }) = viewport.segment(usize::from(indent), usize::MAX) else {
+            continue;
+        };
         if let Some(id) = line.comment {
-            let x = text::write(buffer, label, &line.label, |_| line.style);
-            comments::draw_line(app, buffer, text::from_column(label, x), id, 0, "", column);
+            comments::draw_line(app, buffer, label, id, 0, &line.label, column);
             continue;
         }
         text::write_scrolled(buffer, label, &line.label, column, |byte| {

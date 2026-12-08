@@ -214,7 +214,7 @@ fn gutter_line(cells: &[(String, Style)], width: usize) -> Option<(&str, usize, 
             .then(|| digits.parse().ok())
     };
     let (old, new) = (number(0)?, number(width + 1)?);
-    if symbol(width)? != " " || symbol(2 * width + 1)? != " " {
+    if symbol(width)? != " " || symbol(2 * width + 1)? != "┊" {
         return None;
     }
     let sign = symbol(2 * width + 2)?;

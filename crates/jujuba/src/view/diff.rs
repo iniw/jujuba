@@ -451,7 +451,8 @@ fn draw_item<'a>(
 
         Item::DescriptionLines { start, .. } => {
             let line = start + offset;
-            let node = child(child(commit_node.child(0), 0), line);
+            let hunk = child(commit_node.child(0), 0);
+            let node = child(hunk, line);
             let Some(model) = model.description() else {
                 return;
             };
@@ -475,15 +476,19 @@ fn draw_item<'a>(
                 return;
             }
             let text = model.line(line as usize);
-            let indented = text::from_column(area, area.x + 2);
-            let bytes = selected.bytes(text, usize::from(column) + usize::from(indented.width));
+            let lines = hunk.map_or(1, |hunk| hunk.children().len().max(1));
+            let width = lines.ilog10() as usize + 1;
+            let (fixed, viewport) = text::Viewport::with_gutter(buffer, area, width as u16, column);
+            let number = line + 1;
+            text::write(buffer, fixed, &format!("{number:>width$}"), |_| theme::DIM);
+            let bytes = selected.bytes(text, usize::from(column) + usize::from(viewport.area.width));
             let matches = app.matches_on(
                 app.document_key(),
                 NodeRef::line(index32(commit), 0, 0, line),
                 MatchText::Description(&model.text),
             );
             let commented = app.commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text);
-            text::write_scrolled(buffer, indented, text, column, |byte| {
+            text::write_scrolled(buffer, viewport.area, text, viewport.column, |byte| {
                 let style = commented_style(search_match(Style::new(), matches, byte), &commented, byte);
                 selected.style(style, &bytes, byte)
             });
@@ -581,22 +586,55 @@ fn draw_item<'a>(
             };
             let node = |line: Option<u32>| line.and_then(|line| hunk_node?.child(line as usize));
 
-            // A half without a line, where the other side has more lines, has the background of its hunk.
+            let split_gutter = halves.as_ref().and_then(|halves| {
+                let text = file_model.full.as_ref()?.text.as_ref()?;
+                let width = gutter_width(text) as u16;
+                let (fixed, viewport) = text::Viewport::with_gutter(
+                    buffer,
+                    area,
+                    (2 * width + 1).min(halves.left.width.saturating_sub(1)),
+                    app.scrolls().column(Pane::Diff),
+                );
+                Some((fixed, viewport.area, width))
+            });
             let mut selected_halves = 0;
-            for (line, area, _) in sides.into_iter().flatten() {
+            for (line, area, side) in sides.into_iter().flatten() {
+                let split = side.map(|side| {
+                    let number = split_gutter.map_or(Rect::default(), |(fixed, _, width)| {
+                        let start = if side == Side::Old { 0 } else { width + 1 };
+                        let area = text::from_column(fixed, fixed.x + start);
+                        Rect {
+                            width: width.min(area.width),
+                            ..area
+                        }
+                    });
+                    (side, number)
+                });
+                let area = split_gutter.map_or(area, |(_, content, _)| area.intersection(content));
+                // Where one side has no line, that side shows the selection of the hunk.
                 if tokens.ends.is_none() && node(line).or(hunk_node).is_some_and(|node| app.is_selected(node)) {
                     buffer.set_style(area, theme::SELECTED);
+                    if let Some((_, number)) = split {
+                        buffer.set_style(number, theme::SELECTED);
+                    }
                     selected_halves += 1;
                 }
-            }
-            if let Some(halves) = &halves {
-                halves.draw_separator(buffer, selected_halves == 2);
-            }
-            for (line, area, side) in sides.into_iter().flatten() {
                 let Some(line) = line else { continue };
                 let selected = tokens.of(node(Some(line)));
                 let line_ref = NodeRef::line(index32(commit), index32(model.file_entry(file as usize)), hunk, line);
-                draw_row(app, buffer, area, file_model, line_ref, side, &selected);
+                draw_row(app, buffer, area, file_model, line_ref, split, &selected);
+            }
+            if let Some(halves) = &halves {
+                if selected_halves == 2
+                    && let Some((fixed, _, _)) = split_gutter
+                {
+                    let gutter = Rect {
+                        width: (fixed.width + 1).min(area.width),
+                        ..fixed
+                    };
+                    buffer.set_style(gutter, theme::SELECTED);
+                }
+                halves.draw_separator(buffer, selected_halves == 2);
             }
         }
 
@@ -759,14 +797,14 @@ fn file_notes(app: &App, file: &FileModel) -> Vec<String> {
     notes
 }
 
-/// Draws the row `line` of `file`, with the line numbers of both sides inline, or of `side` side by side.
+/// Draws the row `line` of `file`, with both line numbers inline or its side's number in the shared split gutter.
 fn draw_row(
     app: &App,
     buffer: &mut Buffer,
     area: Rect,
     file: &FileModel,
     line: NodeRef,
-    side: Option<Side>,
+    split: Option<(Side, Rect)>,
     selected: &SelectedTokens,
 ) {
     let (hunk, row_index) = (line.hunk.unwrap_or_default(), line.line.unwrap_or_default());
@@ -798,6 +836,7 @@ fn draw_row(
             RowKind::Context { .. } | RowKind::Added { .. } => &spans.new[..],
         });
     let highlights = app.row_highlights(&file.path, file.shown_key(), text);
+    let side = split.map(|(side, _)| side);
     // A context row shows the new side's line, except on the old side of a split row.
     let (commented_side, number) = match (row.kind, side) {
         (RowKind::Removed { old }, _) | (RowKind::Context { old, .. }, Some(Side::Old)) => (Side::Old, old),
@@ -825,7 +864,7 @@ fn draw_row(
         text,
         row,
         file.status != FileStatus::Modified,
-        side,
+        split,
         styling,
     );
     if let Some(ending) = ending {
@@ -833,7 +872,7 @@ fn draw_row(
     }
 }
 
-/// Draws `row` of `text`: the line numbers of both sides inline, or of `side` side by side, the sign and the text in
+/// Draws `row` of `text`: its line numbers in the gutter, and the sign and the text in
 /// the styles of `styling`.
 ///
 /// The syntax gives the text its foreground. Without it, a removed or added row is red or green, and its changed words
@@ -846,7 +885,7 @@ fn draw_diff_row(
     text: &TextDiff,
     row: diff::Row<'_>,
     is_whole_file: bool,
-    side: Option<Side>,
+    split: Option<(Side, Rect)>,
     RowStyling {
         highlights,
         spans,
@@ -886,14 +925,23 @@ fn draw_diff_row(
             theme::ADDED_BACKGROUND,
         ),
     };
-    let gutter = match side {
-        None => format!("{} {} ", number(old), number(new)),
-        Some(Side::Old) => format!("{} ", number(old)),
-        Some(Side::New) => format!("{} ", number(new)),
+    let (fixed, viewport, gutter) = match split {
+        Some((side, fixed)) => {
+            let gutter = number(match side {
+                Side::Old => old,
+                Side::New => new,
+            });
+            (fixed, text::Viewport { area, column }, gutter)
+        }
+        None => {
+            let gutter = format!("{} {}", number(old), number(new));
+            let (fixed, viewport) = text::Viewport::with_gutter(buffer, area, gutter.len() as u16, column);
+            (fixed, viewport, gutter)
+        }
     };
-    let x = text::write(buffer, area, &gutter, |_| theme::DIM);
-    let x = text::write(buffer, text::from_column(area, x), sign, |_| sign_style);
-    let area = text::from_column(area, x);
+    text::write(buffer, fixed, &gutter, |_| theme::DIM);
+    let x = text::write(buffer, viewport.area, sign, |_| sign_style);
+    let area = text::from_column(viewport.area, x);
 
     let highlight = match highlights {
         _ if matches!(row.kind, RowKind::Context { .. }) => RowHighlight::Ranges(&[]),
@@ -905,7 +953,7 @@ fn draw_diff_row(
     // The bytes come in order, so the span of each byte is the next one that doesn't end before it.
     let mut spans = spans.map(|spans| &spans[spans.partition_point(|span| (span.range.end as usize) <= start)..]);
 
-    text::write_scrolled(buffer, area, row.text, column, |byte| {
+    text::write_scrolled(buffer, area, row.text, viewport.column, |byte| {
         let is_changed = match highlight {
             RowHighlight::WholeLine => true,
             RowHighlight::Ranges(ranges) => ranges

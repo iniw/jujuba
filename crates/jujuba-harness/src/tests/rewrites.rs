@@ -105,7 +105,7 @@ fn stack_row(screen: &Screen, description: &str) -> Option<String> {
         .rows
         .into_iter()
         .find(|row| row.contains(description))
-        .map(|row| row.split_whitespace().join(" "))
+        .map(|row| row.split('┊').flat_map(str::split_whitespace).join(" "))
 }
 
 /// A comment on a commit that the agent squashes into its parent shows on the parent, and the hunk that the user
@@ -194,7 +194,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
             .pane("Stack")
             .rows
             .iter()
-            .any(|row| row.contains("Y: add y") && row.trim_start().starts_with("0/3 "))
+            .any(|row| row.contains("Y: add y") && row.trim_start().starts_with("0/3┊"))
     })
     .await;
     let screen = app.screen();
@@ -289,11 +289,10 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
 
 /// Whether the files pane shows `progress` on the row of the file `path`.
 fn file_progress_is(screen: &Screen, path: &str, progress: &str) -> bool {
-    screen
-        .pane("Files")
-        .rows
-        .iter()
-        .any(|row| row.split_whitespace().collect_vec().starts_with(&[progress, path]))
+    screen.pane("Files").rows.iter().any(|row| {
+        row.split_once('┊')
+            .is_some_and(|(count, label)| count.trim() == progress && label.trim() == path)
+    })
 }
 
 /// A fold of a series that the user reviewed whole stays reviewed, whether one squash moves the second and the third

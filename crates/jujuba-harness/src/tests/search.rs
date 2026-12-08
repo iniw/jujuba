@@ -125,7 +125,7 @@ async fn a_search_in_the_evolution_list_finds_its_rows() {
     app.resize(160, 40);
     app.keys("se").await;
     // The rows' columns take the widths of each list's own rows.
-    let words = |row: &str| row.split_whitespace().join(" ");
+    let words = |row: &str| row.split('┊').flat_map(str::split_whitespace).join(" ");
     let oldest = words(&app.screen().pane("Evolution").rows.pop().unwrap_or_default());
     assert!(oldest.starts_with("1 "), "{}", app.screen());
 

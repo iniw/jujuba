@@ -639,13 +639,13 @@ pub(super) fn entry_fields(screen: &Screen, path: &str) -> Option<Vec<String>> {
         .find(|fields| fields.iter().any(|field| field == path))
 }
 
-/// The row of the files pane, each as its first two words.
+/// The rows of the files pane with their counts and labels.
 pub(super) fn files_rows(app: &mut Harness) -> Vec<String> {
     app.screen()
         .pane("Files")
         .rows
         .iter()
-        .map(|row| row.split_whitespace().join(" "))
+        .map(|row| row.split('┊').flat_map(str::split_whitespace).join(" "))
         .take_while(|row| !row.is_empty())
         .filter(|row| !row.starts_with('─'))
         .collect()

@@ -284,7 +284,8 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
         // The count on the row of the stack or files pane that shows `text`.
         let count = |text: &str| {
             let row = rows.iter().find(|row| row.contains(text)).map_or("", String::as_str);
-            row.split_whitespace()
+            row.split('┊')
+                .flat_map(str::split_whitespace)
                 .find(|word| word.contains('/') && word.chars().all(|char| char.is_ascii_digit() || char == '/'))
                 .unwrap_or_default()
                 .to_owned()
