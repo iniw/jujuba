@@ -70,14 +70,6 @@ impl Documents {
                 if other == change && version == entry)
         })
     }
-
-    /// The revisions of the commits of the documents, which change when a document or its diffs change.
-    pub(super) fn revisions(&self) -> impl Iterator<Item = Revision> {
-        self.listed
-            .iter()
-            .flat_map(|listed| &listed.document.commits)
-            .map(CommitModel::revision)
-    }
 }
 
 /// A document that a worker lists the files of.
@@ -549,11 +541,6 @@ impl App {
     /// Whether a worker listed the files of the document that the panes show, if a worker lists them.
     pub(crate) fn document_loading(&self) -> Option<&Loading> {
         Some(&self.scope(&self.selection)?.listed?.loading)
-    }
-
-    /// The document of the evolution entry `entry` of the commit of `change`, if the app holds it.
-    pub(crate) fn entry_document(&self, change: &ChangeId, entry: &EntryId) -> Option<&Document> {
-        Some(&self.documents.entry(change, entry)?.document)
     }
 
     /// The entries of the stack's document that the files selected inside a range of several commits stand for, which

@@ -350,17 +350,23 @@ async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on
     let rows = app.screen().pane("Unreviewed").rows;
     let places = rows
         .iter()
-        .map(|row| ["first: add b", "lib.rs", "second: add c", "c.rs"].map(|place| row.contains(place)))
+        .map(|row| ["description", "lib.rs", "c.rs"].map(|place| row.contains(place)))
         .collect_vec();
     assert_eq!(
         places,
         [
-            [true, false, false, false],
-            [false, true, false, false],
-            [false, false, true, false],
-            [false, false, false, true],
+            [true, false, false],
+            [false, true, false],
+            [true, false, false],
+            [false, false, true],
         ],
         "{}",
+        app.screen()
+    );
+    assert!(
+        rows.iter()
+            .all(|row| !row.contains("first: add b") && !row.contains("@@") && !row.contains('+')),
+        "unreviewed rows stop at the path:\n{}",
         app.screen()
     );
     assert!(

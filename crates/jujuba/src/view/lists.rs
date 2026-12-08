@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use diff::RowKind;
-use itertools::{Either, Itertools as _};
+use itertools::Itertools as _;
 use keymap::ListKind;
 use model::{ChangeId, RepoPath, Side};
 use ratatui::{
@@ -13,7 +13,7 @@ use ratatui::{
     layout::{Position, Rect},
     style::{Color, Modifier, Style},
 };
-use repo::{CopyKind, EvolutionEntry};
+use repo::EvolutionEntry;
 use review::{Comment, CommentTarget};
 
 use crate::{
@@ -22,9 +22,8 @@ use crate::{
         origin_label,
     },
     commits::{CommitModel, Entry, FileModel, index32},
-    content::{HunkShape, ShapeBody},
     view::{
-        CHANGE_ID_LEN, Scrollbar, display_title, draw_pane_border,
+        CHANGE_ID_LEN, Scrollbar, draw_pane_border,
         fields::{self, Cell, Field, Kind},
         file_name, folder_name, short, text, theme,
     },
@@ -141,17 +140,10 @@ pub(crate) fn description_columns(model: &CommitModel) -> fields::Columns {
     fields::Columns::of([description_row(&model.change, Some(model))])
 }
 
-/// The columns of the rows that the unreviewed list has for the hunks of `file`, a file of `model`, whether they are
+/// The columns of the row that the unreviewed list has for the hunks of `file`, a file of `model`, whether they are
 /// reviewed or not.
 pub(crate) fn hunks_columns(model: &CommitModel, file: &FileModel) -> fields::Columns {
-    let row = |shape| hunk_row(&model.change, Some(model), &file.path, Some(file), shape);
-    let rows = match file.diff.shape().map(|shape| &shape.body) {
-        Some(ShapeBody::Text(text)) => Either::Left(text.hunks.iter().map(|hunk| row(Some(hunk)))),
-        Some(ShapeBody::Whole { .. }) => Either::Right(Some(row(None)).into_iter()),
-        None => Either::Right(None.into_iter()),
-    };
-
-    fields::Columns::of(rows)
+    fields::Columns::of([hunk_row(&model.change, Some(model), &file.path)])
 }
 
 /// The text of the row of `item`, as the list panel shows it: the text of its cells, two spaces apart.
@@ -269,7 +261,7 @@ fn highlight_cells(cells: Vec<Cell>, matches: &[Range<u32>]) -> Vec<Cell> {
 }
 
 /// The cells of the entry at `index` of `entries`, the evolution of the commit of `change`: its version, with a mark
-/// on the reviewed one, its age, its origin and its line counts.
+/// on the reviewed one, its age and its origin.
 fn evolution_row(app: &App, change: &ChangeId, entries: &[EvolutionEntry], index: usize) -> Vec<Cell> {
     let entry = &entries[index];
     let (number, mark) = match app.evolution_place(change, Some(entries), Some(index)) {
@@ -277,15 +269,7 @@ fn evolution_row(app: &App, change: &ChangeId, entries: &[EvolutionEntry], index
         _ => (String::new(), ""),
     };
     let origin = origin_label(entry);
-    let counts = app.entry_document(change, entry.id()).map(|document| {
-        document
-            .commits
-            .iter()
-            .map(CommitModel::line_counts)
-            .fold((0, 0), |(added, removed), (more, fewer)| {
-                (added + more, removed + fewer)
-            })
-    });
+
     vec![
         Cell::new(vec![(number, Style::new()), (mark.to_owned(), theme::REVIEWED)]),
         Cell::new(vec![(
@@ -295,56 +279,30 @@ fn evolution_row(app: &App, change: &ChangeId, entries: &[EvolutionEntry], index
             theme::DIM,
         )]),
         Cell::new(vec![(origin.to_owned(), Style::new())]).cutting(),
-        Cell::new(counts.map(fields::line_counts).unwrap_or_default()),
     ]
 }
 
 /// The cells of an unreviewed description or hunk of the commit at `commit` of the stack, as [`description_row`] and
 /// [`hunk_row`] make them.
 fn unreviewed_row(app: &App, commit: usize, item: &ReviewTarget) -> Vec<Cell> {
+    let model = app.commits().get(commit);
     match item {
-        ReviewTarget::Description(change) => description_row(change, app.commits().get(commit)),
-        ReviewTarget::Hunk(hunk) => {
-            let found = app.hunk_file(commit, hunk);
-            hunk_row(
-                &hunk.change,
-                found.map(|(model, ..)| model),
-                &hunk.path,
-                found.map(|(_, file, _)| file),
-                found.and_then(|(.., shape)| shape),
-            )
-        }
+        ReviewTarget::Description(change) => description_row(change, model),
+        ReviewTarget::Hunk(hunk) => hunk_row(&hunk.change, model, &hunk.path),
     }
 }
 
-/// The cells of the description of the commit of `change`, whose model is `model` while the stack has it: its commit
-/// and its title.
+/// The cells of the description of the commit of `change`, whose model is `model` while the stack has it.
 fn description_row(change: &ChangeId, model: Option<&CommitModel>) -> Vec<Cell> {
-    let (title, title_style) = display_title(model.map_or("", CommitModel::title), theme::DESCRIPTION_PLACEHOLDER);
-
     vec![
         commit_cell(change, model),
         Cell::new(vec![("description".to_owned(), Style::new())]).cutting(),
-        Cell::new(vec![(title.to_owned(), theme::DIM.patch(title_style))]).cutting(),
-        Cell::new(Vec::new()),
     ]
 }
 
-/// The cells of a hunk of the file at `path` of the commit of `change`, whose models are `model` and `file` while the
-/// stack has them, and whose shape is `shape` while its diff is known: its commit, the file and its directory, and
-/// the hunk's header and its line counts.
-fn hunk_row(
-    change: &ChangeId,
-    model: Option<&CommitModel>,
-    path: &RepoPath,
-    file: Option<&FileModel>,
-    shape: Option<&HunkShape>,
-) -> Vec<Cell> {
-    // A file without hunks of text, which the review marks as a whole, says why in place of a header.
-    let header = match shape {
-        Some(shape) => shape.header(),
-        None => file.map_or_else(String::new, whole_file_label),
-    };
+/// The cells of a hunk of the file at `path` of the commit of `change`, whose model is `model` while the stack has it:
+/// its commit, and the file and its directory.
+fn hunk_row(change: &ChangeId, model: Option<&CommitModel>, path: &RepoPath) -> Vec<Cell> {
     // The file's name comes first, so that a narrow panel cuts its directory rather than its name.
     let directory = path.as_ref().rsplit_once('/').map_or("", |(directory, _)| directory);
     let mut path = vec![(file_name(path).to_owned(), Style::new())];
@@ -352,21 +310,7 @@ fn hunk_row(
         path.push((format!("  {directory}"), theme::DIM));
     }
 
-    vec![
-        commit_cell(change, model),
-        Cell::new(path).cutting(),
-        // The column holds the titles of descriptions too, which cut, and its first row decides whether it cuts.
-        Cell::new(vec![(header, theme::DIM)]).cutting(),
-        shape.map_or_else(
-            || Cell::new(Vec::new()),
-            |shape| {
-                Cell::new(fields::line_counts((
-                    shape.line_counts.added,
-                    shape.line_counts.removed,
-                )))
-            },
-        ),
-    ]
+    vec![commit_cell(change, model), Cell::new(path).cutting()]
 }
 
 /// The cells of a comment: its commits, its place, whether it is open or was sent, and its first line. A range of
@@ -509,22 +453,6 @@ fn commit_cell(change: &ChangeId, model: Option<&CommitModel>) -> Cell {
         model.map_or(0, |model| model.details.change_id_prefix_len),
         theme::CHANGE_PREFIX,
     ))
-}
-
-/// What `file` is, when its diff has no hunks of text: renamed or copied without changes, or the reason, such as
-/// `binary`.
-fn whole_file_label(file: &FileModel) -> String {
-    if let Some(source) = file.copy_source.as_ref().filter(|_| file.is_copy_without_changes()) {
-        return match source.kind {
-            CopyKind::Rename => "renamed".to_owned(),
-            CopyKind::Copy => "copied".to_owned(),
-        };
-    }
-
-    match file.diff.shape().map(|shape| &shape.body) {
-        Some(ShapeBody::Whole { reason, .. }) => reason.to_string(),
-        Some(ShapeBody::Text(_)) | None => String::new(),
-    }
 }
 
 /// The matched characters of a match of the search, which stand out from the text without the background that the

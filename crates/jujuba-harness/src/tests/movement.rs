@@ -574,7 +574,7 @@ fn files_pane_row(app: &mut Harness, path: &str) -> Option<usize> {
 #[rstest]
 #[case::stack("", "Stack", 4, "title-tail", Some("0/2"))]
 #[case::files("l tj", "Files", 4, "tail.rs", Some("0/1"))]
-#[case::list("su", "Unreviewed", 9, "title-tail", None)]
+#[case::list("su", "Unreviewed", 2, "path-tail.rs", None)]
 #[tokio::test(flavor = "multi_thread")]
 async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     #[case] keys: &str,

@@ -212,13 +212,18 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     assert!(!screen.contains("On the description."), "{screen}");
     app.keys("su").await;
     let rows = app.screen().pane("Unreviewed").rows;
-    for row in [
-        "description  X: add w",
-        "w.txt        @@",
-        "description  X: add x",
-        "x.txt        @@",
-    ] {
-        assert!(rows.iter().any(|shown| shown.contains(row)), "{row}:\n{}", app.screen());
+    assert_eq!(
+        rows.iter().filter(|shown| shown.contains("description")).count(),
+        3,
+        "{}",
+        app.screen()
+    );
+    for file in ["w.txt", "x.txt"] {
+        assert!(
+            rows.iter().any(|shown| shown.contains(file)),
+            "{file}:\n{}",
+            app.screen()
+        );
     }
 }
 

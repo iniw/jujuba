@@ -27,11 +27,20 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
     .await;
 
     // The newest evolution entry, numbered from the oldest, is the rewrite, which only added `b`.
+    app.resize(160, 30);
     app.keys("se").await;
     let screen = app.screen();
     assert!(
         evolution_place(&mut app) == "Version 2 of 2" && screen.contains("rewrite"),
         "{screen}"
+    );
+    assert!(
+        screen
+            .pane("Evolution")
+            .rows
+            .iter()
+            .all(|row| !row.contains('+') && !row.contains('−')),
+        "evolution rows stop at the operation description:\n{screen}"
     );
     assert!(shows_entry(&screen, "b") && !shows_entry(&screen, "a"), "{screen}");
 

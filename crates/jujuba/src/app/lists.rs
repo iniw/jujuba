@@ -39,8 +39,7 @@ use crate::{
         notice::{Emptied, Info},
         search::MatchPlace,
     },
-    commits::{CommitModel, DiffKey, FileModel, Revision},
-    content::{HunkShape, ShapeBody},
+    commits::{CommitModel, DiffKey, Revision},
     view::{self, Columns},
 };
 
@@ -745,11 +744,7 @@ impl App {
         // marks.
         self.progress.revision().hash(&mut hasher);
         if kind == ListKind::Evolution {
-            // The line counts of the interdiffs, and the dates of the entries relative to now, which change as the
-            // time passes.
-            for revision in self.documents.revisions() {
-                revision.hash(&mut hasher);
-            }
+            // The dates of the entries relative to now, which change as the time passes.
             let entries = self
                 .lists
                 .evolution
@@ -933,24 +928,6 @@ impl App {
         let index = *self.stack.as_ref()?.indices.get(change)?;
 
         self.stack_document.commits.get(index)
-    }
-
-    /// The commit at `commit` of the stack and its file of `hunk`, and the shape of the hunk in the diff of the file,
-    /// once the diff is known.
-    pub(crate) fn hunk_file(
-        &self,
-        commit: usize,
-        hunk: &HunkRef,
-    ) -> Option<(&CommitModel, &FileModel, Option<&HunkShape>)> {
-        let (file, index) = self.hunk_indices(commit, hunk)?;
-        let model = &self.stack_document.commits[commit];
-        let file = &model.files()[file];
-        let shape = index.and_then(|index| match &file.diff.shape()?.body {
-            ShapeBody::Text(text) => text.hunks.get(index),
-            ShapeBody::Whole { .. } => None,
-        });
-
-        Some((model, file, shape))
     }
 
     /// The node of the commit of `change`, if the tree has it.

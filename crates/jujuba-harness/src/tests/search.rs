@@ -201,11 +201,11 @@ fn marks() -> TestRepo {
 }
 
 /// The search looks through what the pane with the focus shows: the files pane of the newer commit lists only its own
-/// file, the diff pane of that file shows only its lines, and the rows of the unreviewed list name `remark` twice.
+/// file, the diff pane of that file shows only its lines, and the rows of the unreviewed list name `mark` twice.
 #[rstest]
 #[case::files_of_one_commit("l", "mark", "1/1")]
 #[case::lines_of_one_file("ljjl", "mark", "1/1")]
-#[case::rows_of_a_list("su", "remark", "1/2")]
+#[case::rows_of_a_list("su", "mark", "1/2")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_search_looks_through_what_the_focused_pane_shows(
     #[case] keys: &str,
@@ -248,15 +248,15 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
 }
 
 /// The search runs again when the agent changes a commit that it looks through: in the lines of the hunk of `src/c.rs`,
-/// a line that the agent writes adds a match, and in the rows of the unreviewed list, the new description of the commit
-/// drops the match of the old one.
+/// a line that the agent writes adds a match, and in the rows of the unreviewed list, removing `src/c.rs` drops its
+/// match.
 #[rstest]
 #[case::lines_of_a_hunk("ljl", "fn", |repo: &mut TestRepo| repo.write("src/c.rs", "fn c() {}\nfn zeta() {}\n"), 2)]
 #[case::rows_of_a_list(
     "su",
-    "add c",
+    "c\\.rs",
     |repo: &mut TestRepo| {
-        repo.describe(&repo.working_copy(), "second: add zeta");
+        std::fs::remove_file(repo.root().join("src/c.rs")).expect("src/c.rs can be removed");
     },
     0
 )]
