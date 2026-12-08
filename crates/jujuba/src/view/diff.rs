@@ -307,8 +307,7 @@ fn version(place: &EvolutionPlace) -> String {
 
 /// The fields that describe the entries of the focus's commit that the diff pane shows: the selected entries, or else
 /// all of them. The fields say what the entries are (the path of one file or folder, the description, or how many
-/// files show and whether the description does), the lines that they add and remove, their progress, and the notes of
-/// one file.
+/// files show), the lines that they add and remove, their progress, and the notes of one file.
 fn shown_entries_header(app: &App) -> Vec<Field> {
     let document = app.document();
     let Some(commit) = app.head_node().ancestor(Level::Commit) else {
@@ -365,14 +364,8 @@ fn shown_entries_header(app: &App) -> Vec<Field> {
                 .iter()
                 .map(|run| run.end.min(first_file).saturating_sub(run.start))
                 .sum();
-            [
-                (count - shown_descriptions, "file"),
-                (shown_descriptions, "description"),
-            ]
-            .into_iter()
-            .filter(|&(count, _)| count > 0)
-            .map(|(count, noun)| Field::count(count, noun))
-            .collect()
+            let files = count - shown_descriptions;
+            (files > 0).then(|| Field::count(files, "file")).into_iter().collect()
         }
     };
     let counts = runs

@@ -682,6 +682,8 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
     };
     assert_eq!(gutter_width(&mut app, "Stack"), Some(5), "{}", app.screen());
     assert_eq!(gutter_width(&mut app, "Files"), Some(5), "{}", app.screen());
+    let diff_header = app.screen().pane("Diff").header;
+    assert!(!diff_header.contains("description"), "{diff_header}");
 
     // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator in the same column.
     app.keys("j").await;
