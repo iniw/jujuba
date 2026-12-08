@@ -3,7 +3,7 @@
 //! fit, from the first line that the app scrolled it to.
 
 use model::{ChangeId, HunkId};
-use outline::{Folder, Node, Part};
+use outline::{FileLayout, Folder, Node, Part};
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -185,12 +185,12 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) {
     let file_line = |entry: Node<'_, HunkId>, file: usize| {
         let path: &str = model.files()[file].path.as_ref();
         // In a tree of directories, a file shows by its name, under the folders of its directories.
-        let (depth, label) = match folds.shows_directories() {
-            true => (
+        let (depth, label) = match folds.layout() {
+            FileLayout::Tree => (
                 u16::try_from(path.matches('/').count()).unwrap_or(u16::MAX),
                 file_name(&model.files()[file].path).to_owned(),
             ),
-            false => (0, path.to_owned()),
+            FileLayout::Flat => (0, path.to_owned()),
         };
         DrawnLine {
             depth,

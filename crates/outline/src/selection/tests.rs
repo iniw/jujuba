@@ -3,7 +3,8 @@ use model::{LineNumber, Side};
 use rstest::rstest;
 
 use crate::{
-    EntryKey, Folds, Level, LineKey, Moved, Movement, OwnedKey, Selection, SelectionKeys, Step, Tree, Within,
+    EntryKey, FileLayout, Folds, Level, LineKey, Moved, Movement, OwnedKey, Selection, SelectionKeys, Step, Tree,
+    Within,
     fixture::{
         Commit, FOLDERS, File, Hunk, Outline, STACK, build, change_id, describe, describe_part, find, folds,
         outline_at, repo_path,
@@ -1011,7 +1012,7 @@ fn a_movement_at_the_entry_level_goes_through_the_rows(
 fn a_flat_list_has_no_directories() {
     let tree = build(FOLDERS);
     let mut flat = folds(&["crates"]);
-    flat.show_directories(false);
+    flat.set_layout(FileLayout::Flat);
 
     let rows = flat.rows(find(&tree, "top")).map(describe_part).collect_vec();
 

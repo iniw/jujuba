@@ -1249,7 +1249,7 @@ impl App {
             SearchScope::Files { .. } => {
                 // Every row, also those inside closed folders, which open when a match leads into them.
                 let mut folds = Folds::default();
-                folds.show_directories(self.view_options.folds.shows_directories());
+                folds.set_layout(self.view_options.folds.layout());
                 for row in folds.rows(bound) {
                     match row {
                         Part::Folder(folder) => {

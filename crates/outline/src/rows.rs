@@ -14,17 +14,16 @@ use crate::{Folder, Level, Node, NodeId, Tree};
 pub struct Folds {
     closed: BTreeSet<RepoPath>,
 
-    /// Whether the directories are rows, as in a tree of directories, rather than a flat list of paths.
-    directories: bool,
+    layout: FileLayout,
 }
 
 impl Folds {
-    pub fn shows_directories(&self) -> bool {
-        self.directories
+    pub fn layout(&self) -> FileLayout {
+        self.layout
     }
 
-    pub fn show_directories(&mut self, directories: bool) {
-        self.directories = directories;
+    pub fn set_layout(&mut self, layout: FileLayout) {
+        self.layout = layout;
     }
 
     /// Whether the folder of `directory` is closed.
@@ -89,7 +88,7 @@ impl Folds {
         if let Part::Folder(folder) = row {
             starting.end = folder.index();
         }
-        if self.directories
+        if self.layout == FileLayout::Tree
             && let Some(innermost) = starting.next_back()
         {
             return Some(Part::Folder(tree.folder_at(innermost)));
@@ -109,7 +108,7 @@ impl Folds {
             Part::Node(entry) => entry.folder(),
         };
 
-        folder.filter(|_| self.directories)
+        folder.filter(|_| self.layout == FileLayout::Tree)
     }
 
     /// Returns the closed folders that are rows and hold `part`, from the innermost.
@@ -124,7 +123,7 @@ impl Folds {
 
     /// Whether `folder` is a row that hides the rows inside it. The folders are rows while the directories are.
     fn hides<H>(&self, folder: Folder<'_, H>) -> bool {
-        self.directories && self.is_closed(folder.key())
+        self.layout == FileLayout::Tree && self.is_closed(folder.key())
     }
 
     /// Returns the first row at the entry `entry` of `commit`: the outermost folder that is a row and starts there,
@@ -136,7 +135,7 @@ impl Folds {
             starting.start = after.index() + 1;
         }
 
-        match starting.next().filter(|_| self.directories) {
+        match starting.next().filter(|_| self.layout == FileLayout::Tree) {
             Some(outermost) => Part::Folder(tree.folder_at(outermost)),
             None => Part::Node(tree.node_at(Level::Entry, entry)),
         }
@@ -158,9 +157,20 @@ impl Default for Folds {
     fn default() -> Self {
         Self {
             closed: BTreeSet::new(),
-            directories: true,
+            layout: FileLayout::Tree,
         }
     }
+}
+
+/// How the files pane lists the paths of a commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+pub enum FileLayout {
+    // The order keeps the Postcard bytes of the saved boolean that controlled directory rows.
+    #[strum(serialize = "flat list")]
+    Flat,
+
+    #[strum(serialize = "tree")]
+    Tree,
 }
 
 /// A part of the tree that a selection can start or end at: a node, or a folder, which stands for its entries.

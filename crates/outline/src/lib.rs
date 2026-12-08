@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 use strum::{EnumCount, EnumIter, FromRepr};
 
-pub use rows::{Folds, Part, PartId};
+pub use rows::{FileLayout, Folds, Part, PartId};
 pub use selection::{Moved, Movement, OwnedKey, Restored, Selection, SelectionKeys, Step, Within};
 pub use tree::{
     CommitBuilder, EntryKey, FileBuilder, FilesBuilder, Folder, HunkBuilder, Key, LineBuilder, LineKey, Node, NodeId,

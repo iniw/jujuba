@@ -160,7 +160,7 @@ pub enum Action {
     Redo,
 
     /// Switches every file to the next diff mode: semantic, then word, then line.
-    #[strum(message = "Next diff mode")]
+    #[strum(message = "Diff mode")]
     CycleDiffMode,
 
     /// Opens extend mode, in which the selection is a range of nodes at the same level, and movements move its head.
@@ -287,15 +287,15 @@ pub enum Action {
     CycleSplitMode,
 
     /// Switches the files pane between a file tree and a flat list.
-    #[strum(message = "Tree ↔ flat list")]
+    #[strum(message = "File layout")]
     ToggleFileTree,
 
     /// Collapses or expands the files pane.
-    #[strum(message = "Show or hide Files")]
+    #[strum(message = "Files pane")]
     ToggleFilesPane,
 
     /// Collapses or expands the stack pane, with the list panel under it.
-    #[strum(message = "Show or hide Stack")]
+    #[strum(message = "Stack pane")]
     ToggleStackPane,
 
     /// Stops jujuba as ctrl-z stops a program in a shell, until the shell's `fg` continues it.

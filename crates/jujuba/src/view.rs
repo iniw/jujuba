@@ -26,7 +26,8 @@ use self::{
     panel::{Body, Panel, Placement},
 };
 use crate::app::{
-    App, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, SearchKind, SearchPrompt, TypedRevset,
+    App, ErrorChain, Focused, OverlayState, Pane, PaneVisibility, PickerRow, PickerState, SearchKind, SearchPrompt,
+    TypedRevset,
 };
 
 mod comments;
@@ -101,8 +102,9 @@ impl Panes {
         let [main, statusline] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 
         let options = app.view_options();
-        let width = |shown: bool, share: u16, min: u16, max: u16| {
-            if shown { (main.width / share).clamp(min, max) } else { 0 }
+        let width = |visibility, share: u16, min: u16, max: u16| match visibility {
+            PaneVisibility::Hidden => 0,
+            PaneVisibility::Shown => (main.width / share).clamp(min, max),
         };
         let (stack, files) = (
             width(options.stack_pane, 5, 28, 48),
@@ -428,9 +430,17 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
             }
             spans.push(Span::raw(" ".repeat(key_width - keys_width(row) + 2)));
             spans.push(Span::raw(row.label()));
-            // The diff mode shows nowhere else, because users rarely change it.
-            if row.action == Action::CycleDiffMode {
-                spans.push(Span::styled(format!(" · {}", app.diff_mode()), theme::DIM));
+            let options = app.view_options();
+            let value = match row.action {
+                Action::CycleDiffMode => Some(app.diff_mode().to_string()),
+                Action::CycleSplitMode => Some(options.split.to_string()),
+                Action::ToggleFileTree => Some(options.folds.layout().to_string()),
+                Action::ToggleFilesPane => Some(options.files_pane.to_string()),
+                Action::ToggleStackPane => Some(options.stack_pane.to_string()),
+                _ => None,
+            };
+            if let Some(value) = value {
+                spans.push(Span::styled(format!(" · {value}"), theme::DIM));
             }
             Line::from(spans)
         })

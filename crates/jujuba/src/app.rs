@@ -12,7 +12,7 @@ use std::{
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
 use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed};
 use model::{ChangeId, CommitId, DiffMode, RepoPath};
-use outline::{EntryKey, Level, Moved, Movement, Node};
+use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
 use ratatui::layout::{Position, Rect, Size};
 use repo::{LoadError, OpenError, RangeEnd, Stack};
 use review::{Anchor, CommentId, Location, Marks, TextVersion};
@@ -313,8 +313,8 @@ impl App {
             unreviewed: lists::Unreviewed::default(),
             list_panel_rows: lists::ListPanelRows::default(),
             view_options: ViewOptions {
-                stack_pane: true,
-                files_pane: true,
+                stack_pane: PaneVisibility::Shown,
+                files_pane: PaneVisibility::Shown,
                 split: SplitMode::Auto,
                 folds: outline::Folds::default(),
                 diff_mode: DiffMode::default(),
@@ -1034,10 +1034,13 @@ impl App {
             }
             Action::ToggleFileTree => {
                 let folds = &mut self.view_options.folds;
-                folds.show_directories(!folds.shows_directories());
+                folds.set_layout(match folds.layout() {
+                    FileLayout::Flat => FileLayout::Tree,
+                    FileLayout::Tree => FileLayout::Flat,
+                });
             }
-            Action::ToggleFilesPane => self.view_options.files_pane = !self.view_options.files_pane,
-            Action::ToggleStackPane => self.view_options.stack_pane = !self.view_options.stack_pane,
+            Action::ToggleFilesPane => self.view_options.files_pane.toggle(),
+            Action::ToggleStackPane => self.view_options.stack_pane.toggle(),
 
             Action::Extend => self.modes.extend(self.pane_under_overlays()),
             Action::OpenMenu(menu) => self.modes.open_menu(menu),
@@ -1638,9 +1641,9 @@ impl keymap::TextInput for OverlayState {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ViewOptions {
     /// Whether the stack pane shows, with the list panel under it.
-    pub(crate) stack_pane: bool,
+    pub(crate) stack_pane: PaneVisibility,
 
-    pub(crate) files_pane: bool,
+    pub(crate) files_pane: PaneVisibility,
 
     /// How the diff pane arranges the old and new lines.
     pub(crate) split: SplitMode,
@@ -1651,6 +1654,24 @@ pub(crate) struct ViewOptions {
 
     /// What the diff pane highlights within the changed lines of every file.
     pub(crate) diff_mode: DiffMode,
+}
+
+/// Whether a pane takes up space on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, serde::Serialize, serde::Deserialize)]
+#[strum(serialize_all = "lowercase")]
+pub(crate) enum PaneVisibility {
+    // The order keeps the Postcard bytes of the saved booleans that controlled pane visibility.
+    Hidden,
+    Shown,
+}
+
+impl PaneVisibility {
+    fn toggle(&mut self) {
+        *self = match self {
+            Self::Hidden => Self::Shown,
+            Self::Shown => Self::Hidden,
+        };
+    }
 }
 
 /// How the diff pane arranges the old and new lines.
