@@ -1,10 +1,19 @@
 use std::path::Path;
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use itertools::Itertools as _;
-use jujuba::{Event, Options};
+use jujuba::{
+    App, Event, Options,
+    models::{
+        DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, PaneModel, PathStep, RowSides, SelectionModel,
+        Shown, SideLine, StackLine, StackPane,
+    },
+};
+use keymap::Key;
+use model::{ChangeId, Side};
 use ratatui::style::{Color, Modifier, Style};
 use repo_fixture::TestRepo;
+use review::Progress;
 
 use crate::{Harness, Screen};
 
@@ -557,6 +566,130 @@ pub(super) async fn launch_in_order(options: Options, stack_first: bool) -> Harn
     app.settle().await;
 
     app
+}
+
+/// A step of a selection path after its commit, borrowing string slices so tests can compare paths without building
+/// `RepoPath` values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step<'a> {
+    Description,
+    File(&'a str),
+    Folder(&'a str),
+    Hunk(usize, usize),
+    Line(Side, u32),
+    Token(usize),
+}
+
+/// The steps of the selection's head after its commit.
+pub(super) fn head_after_commit(app: &App) -> Vec<Step<'_>> {
+    SelectionModel::new(app)
+        .head
+        .0
+        .into_iter()
+        .filter_map(|step| match step {
+            PathStep::Commit(_) => None,
+            PathStep::Description => Some(Step::Description),
+            PathStep::File(path) => Some(Step::File(path.as_ref())),
+            PathStep::Folder(path) => Some(Step::Folder(path.as_ref())),
+            PathStep::Hunk { index, count } => Some(Step::Hunk(index, count)),
+            PathStep::Line { side, number } => Some(Step::Line(side, number.get())),
+            PathStep::Token(index) => Some(Step::Token(index)),
+        })
+        .collect()
+}
+
+/// The change ID of the commit step of the selection's head.
+pub(super) fn head_commit(app: &App) -> Option<&ChangeId> {
+    SelectionModel::new(app).head.0.into_iter().find_map(|step| match step {
+        PathStep::Commit(label) => Some(label.id),
+        _ => None,
+    })
+}
+
+/// All lines of `pane`, from its first line to its last.
+pub(super) fn pane_lines<P: PaneModel>(pane: &P) -> impl Iterator<Item = P::Line> + '_ {
+    (0..pane.len()).filter_map(|index| pane.line(index))
+}
+
+/// The progress of the commit with `title` in the stack pane.
+pub(super) fn commit_progress(app: &App, title: &str) -> Option<Progress> {
+    let stack = StackPane::new(app);
+    pane_lines(&stack).find_map(|line| match line {
+        StackLine::Commit {
+            title: shown, progress, ..
+        } if shown == title => progress,
+        _ => None,
+    })
+}
+
+/// The progress of the file at `path` in the files pane.
+pub(super) fn file_progress(app: &App, path: &str) -> Option<Progress> {
+    let files = FilesPane::new(app);
+    pane_lines(&files).find_map(|line| match line {
+        FilesLine::File { path: shown, row, .. } if shown.as_ref() == path => row.progress,
+        _ => None,
+    })
+}
+
+/// The progress of the folder at `path` in the files pane.
+pub(super) fn folder_progress(app: &App, path: &str) -> Option<Progress> {
+    let files = FilesPane::new(app);
+    pane_lines(&files).find_map(|line| match line {
+        FilesLine::Folder { path: shown, row, .. } if shown.as_ref() == path => row.progress,
+        _ => None,
+    })
+}
+
+/// Whether the diff pane shows the file at `path`, either alone in its header or as a file header line.
+pub(super) fn diff_shows_file(app: &App, path: &str) -> bool {
+    let diff = DiffPane::new(app);
+    if matches!(diff.header().shown, Shown::File(file) if file.path.as_ref() == path) {
+        return true;
+    }
+
+    pane_lines(&diff).any(|line| {
+        matches!(
+            line.item,
+            DiffItem::FileHeader { file, .. } if file.path.as_ref() == path
+        )
+    })
+}
+
+/// A known [`Progress`] of `reviewed` out of `total` hunks.
+pub(super) fn progress(reviewed: usize, total: usize) -> Progress {
+    assert!(reviewed <= total, "reviewed ({reviewed}) must not exceed total ({total})");
+
+    (0..total).map(|index| Progress::of_hunk(index < reviewed)).sum()
+}
+
+/// A plain [`Key`] with no modifiers, for matching on [`jujuba::Warning`] notices.
+pub(super) fn key(code: KeyCode) -> Key {
+    Key::from(KeyEvent::from(code))
+}
+
+/// All diff text lines that the diff pane shows, from both inline and split rows.
+pub(super) fn diff_texts(app: &App) -> Vec<DiffText<'_>> {
+    fn side_text(side: DiffSide<'_>) -> Option<DiffText<'_>> {
+        match side.line {
+            SideLine::Text(text) => Some(text),
+            SideLine::Empty | SideLine::Loading => None,
+        }
+    }
+
+    let diff = DiffPane::new(app);
+    pane_lines(&diff)
+        .flat_map(|line| match line.item {
+            DiffItem::Rows {
+                sides: RowSides::Inline(side),
+                ..
+            } => side_text(side).into_iter().collect_vec(),
+            DiffItem::Rows {
+                sides: RowSides::Split { old, new },
+                ..
+            } => [side_text(old), side_text(new)].into_iter().flatten().collect_vec(),
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 /// The statusline, the screen's last row.

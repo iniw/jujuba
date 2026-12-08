@@ -1,4 +1,11 @@
+use std::assert_matches;
+
 use crossterm::event::KeyCode;
+use jujuba::{
+    Focused, Info, Notice, Pane, Place, Unavailability, Warning,
+    models::{ListPanel, PaneModel, SelectionModel},
+};
+use keymap::ListKind;
 
 use crate::Harness;
 
@@ -12,49 +19,59 @@ use super::support::*;
 async fn a_key_that_doesnt_apply_says_why() {
     let repo = added_then_removed();
     let mut app = Harness::launch(repo.root()).await;
-    app.resize(160, 40);
     app.keys("o").await;
-    let status = statusline(&mut app);
-    assert!(status.contains("`o` works only on files"), "{status}");
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::Only(Place::Files)
+        ))) if *pressed == key(KeyCode::Char('o'))
+    );
 
     // Both commits, then the first hunk of their file `f`.
     press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
     app.keys("ll").await;
-    assert!(focus_path(&mut app).ends_with("› f › hunk 1/2"), "{}", app.screen());
+    assert_eq!(head_after_commit(app.app()), [Step::File("f"), Step::Hunk(0, 2)]);
 
     app.keys("r").await;
-    let status = statusline(&mut app);
-    assert!(
-        status.contains("`r` works only on one commit in the Diff pane"),
-        "{status}"
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::Only(Place::OneCommitInDiffPane)
+        ))) if *pressed == key(KeyCode::Char('r'))
     );
-    assert!(!status.contains("press `?`"), "{status}");
-    assert!(app.screen().pane("Stack").header.contains("0/5"), "{}", app.screen());
+    assert_eq!(app.app().review_progress(), progress(0, 5));
 
     app.key(KeyCode::Backspace).await;
-    let status = statusline(&mut app);
-    assert!(status.contains("`backspace` works only in the Files pane"), "{status}");
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::Only(Place::FilesPane)
+        ))) if *pressed == key(KeyCode::Backspace)
+    );
     // `enter` opens a folder in the files pane and goes to the items in a list.
     app.key(KeyCode::Enter).await;
-    let status = statusline(&mut app);
-    assert!(
-        status.contains("`enter` works only in the Files pane or in a list"),
-        "{status}"
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::OnlyIn(pressed, places)))
+            if *pressed == key(KeyCode::Enter) && places == &[Place::FilesPane, Place::List]
     );
 
     app.keys("x").await;
-    let status = statusline(&mut app);
-    assert!(
-        status.contains("`x` isn't mapped · press `?` for the available mappings"),
-        "{status}"
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == key(KeyCode::Char('x'))
     );
     // The panel of a menu or of view mode lists its keys, which don't include `?`.
     for keys in ["s?", "z?"] {
         app.keys(keys).await;
-        let status = statusline(&mut app);
-        assert!(status.contains("`?` isn't mapped"), "{status}");
-        assert!(!status.contains("press `?`"), "{status}");
+        assert_matches!(
+            app.app().notice(),
+            Some(Notice::Warning(Warning::UnmappedInPanel(pressed))) if *pressed == key(KeyCode::Char('?'))
+        );
     }
     app.key(KeyCode::Esc).await;
 
@@ -62,13 +79,15 @@ async fn a_key_that_doesnt_apply_says_why() {
     app.type_text("l1").await;
     app.key(KeyCode::Enter).await;
     app.keys("/").await;
-    let status = statusline(&mut app);
-    assert!(status.contains("`/` doesn't work in the Search list"), "{status}");
-    assert_eq!(
-        focused_title(&mut app).as_deref(),
-        Some("Search"),
-        "no search prompt opens: {status}"
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::InSearchResults
+        ))) if *pressed == key(KeyCode::Char('/'))
     );
+    assert_eq!(SelectionModel::new(app.app()).focused, Focused::Pane(Pane::List));
+    assert_eq!(ListPanel::new(app.app()).header().kind, ListKind::Search);
 }
 
 /// A notice shows until a notice of its level or a higher one replaces it: a warning replaces an info, and an info
@@ -77,18 +96,19 @@ async fn a_key_that_doesnt_apply_says_why() {
 async fn a_notice_doesnt_replace_a_notice_of_a_higher_level() {
     let repo = two_files();
     let mut app = Harness::launch(repo.root()).await;
-    app.resize(160, 40);
 
     press(&mut app, "ze\x1bj").await;
-    assert!(
-        statusline(&mut app).contains("Wrapped around the stack"),
-        "{}",
-        app.screen()
-    );
+    assert_matches!(app.app().notice(), Some(Notice::Info(Info::Wrapped("stack"))));
     app.keys("x").await;
-    assert!(statusline(&mut app).contains("`x` isn't mapped"), "{}", app.screen());
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == key(KeyCode::Char('x'))
+    );
 
     app.keys("j").await;
 
-    assert!(statusline(&mut app).contains("`x` isn't mapped"), "{}", app.screen());
+    assert_matches!(
+        app.app().notice(),
+        Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == key(KeyCode::Char('x'))
+    );
 }

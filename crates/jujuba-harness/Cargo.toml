@@ -18,9 +18,13 @@ jujuba.workspace = true
 
 [dev-dependencies]
 arboard.workspace = true
+diff.workspace = true
 divan.workspace = true
 indoc.workspace = true
 insta.workspace = true
+keymap.workspace = true
+model.workspace = true
+outline.workspace = true
 repo-fixture.workspace = true
 review.workspace = true
 rstest.workspace = true

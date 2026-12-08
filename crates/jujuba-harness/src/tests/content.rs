@@ -1,5 +1,12 @@
+use std::assert_matches;
+
+use diff::{RowHighlight, RowKind};
 use indoc::indoc;
-use jujuba::{ADDED_CHANGE_BACKGROUND, Options, SizeLimits};
+use itertools::Itertools as _;
+use jujuba::{
+    Options, SizeLimits,
+    models::{DiffItem, DiffPane, FilesLine, FilesPane, PaneModel, Shown, StackLine, StackPane},
+};
 use repo_fixture::TestRepo;
 use tempfile::TempDir;
 
@@ -27,17 +34,27 @@ async fn adversarial_content_shows_escaped_or_summarized() {
 
     let mut app = Harness::launch(repo.root()).await;
     app.resize(260, 40);
-    let screen = app.screen();
 
+    // Binary detection is part of the app's diff model.
+    let diff = DiffPane::new(app.app());
+    let whole_notes = pane_lines(&diff)
+        .filter_map(|line| match line.item {
+            DiffItem::Whole { note, .. } => note,
+            _ => None,
+        })
+        .collect_vec();
+    assert!(whole_notes.iter().any(|note| note == "Binary · added, 3 B"), "{whole_notes:?}");
+    assert!(
+        whole_notes.iter().any(|note| note == "Binary · added, 5 B"),
+        "the Latin-1 file is binary: {whole_notes:?}"
+    );
+
+    // Escaping control characters and cutting long lines at the terminal edge are view behaviour.
+    let screen = app.screen();
     assert!(screen.contains("1┊evil ^[[31mred^@ and <U+202E>reversed"), "{screen}");
     assert!(
         screen.selected_lines().any(|line| line.contains("evil ^[[31m")),
         "the stack pane's row escapes the title too:\n{screen}"
-    );
-    assert!(screen.contains("Binary · added, 3 B"), "{screen}");
-    assert!(
-        screen.contains("Binary · added, 5 B"),
-        "the Latin-1 file is binary:\n{screen}"
     );
     assert!(screen.contains("+a^Gb    c"), "{screen}");
     assert!(
@@ -50,7 +67,7 @@ async fn adversarial_content_shows_escaped_or_summarized() {
 async fn a_file_above_the_diff_limit_shows_only_its_size() {
     let repo = one_file("f", "0123456789\n");
     let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = Harness::launch_with(Options {
+    let app = Harness::launch_with(Options {
         limits: SizeLimits {
             diff: 4,
             ..SizeLimits::default()
@@ -58,10 +75,15 @@ async fn a_file_above_the_diff_limit_shows_only_its_size() {
         ..Harness::options(repo.root(), state_dir.path())
     })
     .await;
-    let screen = app.screen();
 
-    assert!(screen.contains("Too large to diff · added, 11 B"), "{screen}");
-    assert!(!screen.contains("0123456789"), "{screen}");
+    let diff = DiffPane::new(app.app());
+    assert!(pane_lines(&diff).any(|line| {
+        matches!(
+            line.item,
+            DiffItem::Whole { note: Some(ref note), .. } if note == "Too large to diff · added, 11 B"
+        )
+    }));
+    assert!(diff_texts(app.app()).is_empty());
 }
 
 /// A file above the word diff's limit shows whole lines, so its header names the line mode and no other, even for a
@@ -79,15 +101,13 @@ async fn a_file_above_the_word_diff_limit_names_only_the_line_mode() {
     })
     .await;
 
-    // Wide enough for the header to show every note.
-    app.resize(200, 40);
     app.keys("lj").await;
 
-    let screen = app.screen();
-    let header = screen.pane("Diff").header;
+    let notes = DiffPane::new(app.app()).header().notes;
     assert!(
-        header.contains("line mode: larger than 4 B") && !header.contains("word mode"),
-        "{screen}"
+        notes.iter().any(|note| note == "line mode: larger than 4 B")
+            && notes.iter().all(|note| !note.contains("word mode")),
+        "{notes:?}"
     );
 }
 
@@ -101,20 +121,23 @@ async fn a_merge_commit_shows_its_diff_against_its_merged_parents() {
     let merge = repo.commit(&[&left, &right], "merge", &[("shared", Some("2\n"))]);
     repo.edit(&merge);
 
-    let mut app = Harness::launch(repo.root()).await;
-    let screen = app.screen();
+    let app = Harness::launch(repo.root()).await;
 
     // The merge is the selected commit, and only the file that it changes against the merge of its parents is in it.
-    assert!(focused_commit_row(&mut app).contains("merge"), "{screen}");
-    assert!(shows_entry(&screen, "shared"), "{screen}");
+    let stack = StackPane::new(app.app());
+    let titles = pane_lines(&stack)
+        .filter_map(|line| match line {
+            StackLine::Commit { title, state, .. } => Some((title, state.is_selected)),
+            _ => None,
+        })
+        .collect_vec();
+    assert!(titles.contains(&("merge", true)), "{titles:?}");
     assert!(
-        !shows_entry(&screen, "left") && !shows_entry(&screen, "right"),
-        "{screen}"
+        titles.iter().any(|(title, _)| *title == "left") && titles.iter().any(|(title, _)| *title == "right"),
+        "both parents are in the stack: {titles:?}"
     );
-    assert!(
-        screen.contains("left") && screen.contains("right"),
-        "both parents are in the stack:\n{screen}"
-    );
+    assert!(diff_shows_file(app.app(), "shared"));
+    assert!(!diff_shows_file(app.app(), "left") && !diff_shows_file(app.app(), "right"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -132,18 +155,26 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
     );
     let mut app = Harness::launch(repo.root()).await;
     app.keys("ljj").await;
-    let screen = app.screen();
 
-    let changed = Some(ADDED_CHANGE_BACKGROUND);
-    let background = |app: &mut Harness, text: &str| app.style_of(text).expect("the row shows").bg;
-    assert_eq!(background(&mut app, "u64"), changed, "{screen}");
-    assert_ne!(background(&mut app, "a + b"), changed, "{screen}");
-    assert_ne!(background(&mut app, "b: u32,"), changed, "{screen}");
+    let is_highlighted = |app: &Harness, snippet: &str| {
+        let line = diff_texts(app.app())
+            .into_iter()
+            .find(|line| line.text.contains(snippet))
+            .expect("the diff shows the line");
+        let start = line.text.find(snippet).expect("the line has the snippet");
+        let range = start..start + snippet.len();
+        match line.changed {
+            RowHighlight::WholeLine => true,
+            RowHighlight::Ranges(ranges) => ranges.iter().any(|changed| changed.start <= range.start && changed.end >= range.end),
+        }
+    };
+    assert!(is_highlighted(&app, "u64"));
+    assert!(!is_highlighted(&app, "a + b"));
+    assert!(!is_highlighted(&app, "b: u32,"));
 
     // The word mode highlights the lines that the reformat split.
     app.keys("l d").await;
-    let screen = app.screen();
-    assert_eq!(background(&mut app, "b: u32,"), changed, "{screen}");
+    assert!(is_highlighted(&app, "b: u32,"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -153,46 +184,51 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
     let mut app = Harness::launch(repo.root()).await;
 
     app.keys("lj").await;
-    let screen = app.screen();
-    assert!(
-        entry_fields(&screen, "old → new").is_some_and(|fields| fields.contains(&"renamed".to_owned())),
-        "{screen}"
+
+    let header = DiffPane::new(app.app()).header();
+    assert_matches!(
+        header.shown,
+        Shown::File(file) if file.path.as_ref() == "new" && file.copied_from.map(AsRef::as_ref) == Some("old")
     );
+    assert!(header.notes.iter().any(|note| note == "renamed"), "{header:?}");
+    let texts = diff_texts(app.app());
+    assert!(texts.iter().any(|line| matches!(line.kind, RowKind::Removed { .. }) && line.text == "line 5 of old"));
+    assert!(texts.iter().any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5, changed"));
     assert!(
-        screen.contains("-line 5 of old") && screen.contains("+line 5, changed"),
-        "{screen}"
-    );
-    assert!(
-        !screen.contains("+line 4 of old"),
-        "only the changed line differs:\n{screen}"
+        !texts.iter().any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 4 of old"),
+        "only the changed line differs"
     );
     // The files pane names the file by its new path.
-    let files = screen.pane("Files").rows;
-    assert!(files.iter().any(|row| row.ends_with(" new")), "{screen}");
-    assert!(files.iter().all(|row| !row.ends_with(" old")), "{screen}");
+    let files = FilesPane::new(app.app());
+    let paths = pane_lines(&files)
+        .filter_map(|line| match line {
+            FilesLine::File { path, .. } => Some(path.as_ref()),
+            _ => None,
+        })
+        .collect_vec();
+    assert!(paths.contains(&"new") && !paths.contains(&"old"), "{paths:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
     let repo = folders();
     let mut app = Harness::launch(repo.root()).await;
-    app.resize(160, 40);
 
     app.keys("ljjj").await;
 
-    let screen = app.screen();
-    assert!(focus_path(&mut app).ends_with("› src/a/"), "{screen}");
+    assert_eq!(head_after_commit(app.app()), [Step::Folder("src/a")]);
+    let added = diff_texts(app.app())
+        .into_iter()
+        .filter(|line| matches!(line.kind, RowKind::Added { .. }))
+        .map(|line| line.text)
+        .collect_vec();
     assert!(
-        screen.contains("+fn x() {}") && screen.contains("+fn y() {}") && !screen.contains("+fn b() {}"),
-        "{screen}"
+        added.contains(&"fn x() {}") && added.contains(&"fn y() {}") && !added.contains(&"fn b() {}"),
+        "{added:?}"
     );
 
     app.keys("r").await;
 
-    let screen = app.screen();
-    assert!(screen.pane("Stack").header.contains(" 2/5 "), "{screen}");
-    assert!(
-        screen.line_with(" a/").is_some_and(|line| line.contains("2/2")),
-        "{screen}"
-    );
+    assert_eq!(app.app().review_progress(), progress(2, 5));
+    assert_eq!(folder_progress(app.app(), "src/a"), Some(progress(2, 2)));
 }
