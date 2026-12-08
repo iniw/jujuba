@@ -1,7 +1,7 @@
-use std::{collections::HashMap, fmt, path::Path};
+use std::{collections::HashMap, fmt};
 
 use itertools::Itertools;
-use model::{ChangeId, RepoPath, Side};
+use model::{ChangeId, Side};
 
 use crate::{Anchor, Comment, CommentTarget, in_stack_order};
 
@@ -19,8 +19,7 @@ mod tests;
 /// - Text of a file, by its path and its place: whole lines, such as `src/x.rs:41-43`, or for text within lines, such
 ///   as a token, the line and the column where the text starts, counted in characters from 1, such as `src/x.rs:41:9`.
 ///
-/// A comment on text also shows the text as it was when the comment was written: the text of a description as a quote,
-/// and the text of a file as a code block whose language comes from the file's extension. The heading of an outdated
+/// A comment on a description also quotes the text as it was when the comment was written. The heading of an outdated
 /// comment says that its lines changed, and gives the place that the comment was written on, because the comment has
 /// no current place. The comments come in the order of [`in_stack_order`].
 ///
@@ -35,12 +34,6 @@ mod tests;
 /// Say why not by position.
 ///
 /// ## src/review/mark.rs:41-43
-///
-/// ```rust
-/// fn advance(&mut self) {
-///     self.cursor = self.next_unreviewed();
-/// }
-/// ```
 ///
 /// Shouldn't this wrap around at the end?
 /// ````
@@ -153,21 +146,6 @@ impl fmt::Display for Markdown<'_> {
                             }
                             writeln!(f, "\n")?;
                         }
-
-                        // The fence must be longer than any run of backticks in the snippet, or it would end there.
-                        let backticks = anchor
-                            .snippet()
-                            .flat_map(|line| line.split(|char| char != '`'))
-                            .map(str::len)
-                            .max()
-                            .unwrap_or(0);
-                        let fence_len = (backticks + 1).max(3);
-
-                        writeln!(f, "{:`<fence_len$}{}", "", language(path).unwrap_or_default())?;
-                        for line in anchor.snippet() {
-                            writeln!(f, "{line}")?;
-                        }
-                        writeln!(f, "{:`<fence_len$}\n", "")?;
                     }
                 }
 
@@ -249,37 +227,4 @@ fn short(change: &ChangeId) -> &str {
     let id: &str = change.as_ref();
 
     id.get(..8).unwrap_or(id)
-}
-
-/// The language of a code block that shows the file at `path`: the name that Markdown renderers know for the file's
-/// extension, or the extension itself if it is a single word, or `None` for a file without such an extension.
-fn language(path: &RepoPath) -> Option<&str> {
-    let extension = Path::new(path.as_ref()).extension()?.to_str()?;
-
-    Some(match extension {
-        "bash" | "sh" => "bash",
-        "c" | "h" => "c",
-        "cc" | "cpp" | "cxx" | "hh" | "hpp" => "cpp",
-        "cs" => "csharp",
-        "ex" | "exs" => "elixir",
-        "hs" => "haskell",
-        "js" | "cjs" | "mjs" => "javascript",
-        "kt" | "kts" => "kotlin",
-        "md" => "markdown",
-        "ml" | "mli" => "ocaml",
-        "py" => "python",
-        "rb" => "ruby",
-        "rs" => "rust",
-        "ts" | "cts" | "mts" => "typescript",
-        "yml" => "yaml",
-        // A language is one word for the renderers, so an extension with other characters would garble the fence.
-        extension
-            if extension
-                .chars()
-                .all(|char| char.is_ascii_alphanumeric() || matches!(char, '+' | '-' | '_')) =>
-        {
-            extension
-        }
-        _ => return None,
-    })
 }

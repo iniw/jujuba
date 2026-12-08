@@ -29,10 +29,6 @@ async fn s_c_percent_y_d_yanks_the_comments_as_markdown_and_clears_them() {
 
             ## a.rs:1
 
-            ```rust
-            fn a() {{}}
-            ```
-
             Why not a macro?
         "#, &id[..8]}]
     );
@@ -147,7 +143,7 @@ async fn a_comment_on_tokens_of_two_lines_shows_under_the_second_and_marks_the_t
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column_and_quotes_it() {
+async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column() {
     let repo = two_files();
     let change = repo.working_copy().change_id();
     let mut app = Harness::launch(repo.root()).await;
@@ -163,10 +159,6 @@ async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column_and_quot
             # Review of {} "two files"
 
             ## a.rs:1:4
-
-            ```rust
-            a
-            ```
 
             Name it after what it does.
         "#, &id[..8]}]

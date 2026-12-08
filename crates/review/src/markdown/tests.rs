@@ -66,7 +66,7 @@ fn markdown(stack: &[StackCommit<'_>], comments: &[Comment], outdated: &[&Commen
 
 /// The example in the documentation of `Markdown`.
 #[test]
-fn comments_on_lines_quote_the_description_and_show_code_in_a_code_block() {
+fn comments_on_lines_quote_the_description_and_name_the_file_lines() {
     let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
     let description = indoc! {"
         wip: fix cursor
@@ -117,12 +117,6 @@ fn comments_on_lines_quote_the_description_and_show_code_in_a_code_block() {
             Say why not by position.
 
             ## src/review/mark.rs:41-43
-
-            ```rust
-            fn advance(&mut self) {
-                self.cursor = self.next_unreviewed();
-            }
-            ```
 
             Shouldn't this wrap around at the end?
         "#}
@@ -211,10 +205,6 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
 
             ## README:1 (removed text)
 
-            ```
-            old
-            ```
-
             Why was this removed?
 
             ## src/
@@ -241,61 +231,14 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
 }
 
 #[rstest]
-#[case::text_within_a_line(
-    "src/x.rs",
-    "let é = f(a, b);\n",
-    at(1, 9)..at(1, 16),
-    indoc! {"
-        ## src/x.rs:1:9
-
-        ```rust
-        f(a, b)
-        ```
-    "}
-)]
-#[case::backticks(
-    "src/x.rs",
-    "/// Returns ```a```.\n",
-    lines(1, 1),
-    indoc! {"
-        ## src/x.rs:1
-
-        ````rust
-        /// Returns ```a```.
-        ````
-    "}
-)]
-#[case::blank_lines(
-    "src/x.rs",
-    "a\n\n  b\n",
-    lines(1, 3),
-    indoc! {"
-        ## src/x.rs:1-3
-
-        ```rust
-        a
-
-          b
-        ```
-    "}
-)]
-#[case::extension_that_is_not_a_word(
-    "notes.a b",
-    "a\n",
-    lines(1, 1),
-    indoc! {"
-        ## notes.a b:1
-
-        ```
-        a
-        ```
-    "}
-)]
-fn comments_on_a_files_text_show_the_text_in_a_code_block(
+#[case::text_within_a_line("src/x.rs", "let é = f(a, b);\n", at(1, 9)..at(1, 16), "## src/x.rs:1:9\n")]
+#[case::single_line("src/x.rs", "/// Returns ```a```.\n", lines(1, 1), "## src/x.rs:1\n")]
+#[case::line_range("src/x.rs", "a\n\n  b\n", lines(1, 3), "## src/x.rs:1-3\n")]
+fn comments_on_a_files_text_name_the_place_without_a_code_block(
     #[case] path: &str,
     #[case] text: &str,
     #[case] range: Range<TextPosition>,
-    #[case] section: &str,
+    #[case] heading: &str,
 ) {
     let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
     let comments = [comment(&change, file_text(path, Side::New, text, range), "Why?")];
@@ -309,7 +252,7 @@ fn comments_on_a_files_text_show_the_text_in_a_code_block(
         formatdoc! {r#"
             # Review of kxqzvrmn "wip"
 
-            {section}
+            {heading}
             Why?
         "#}
     );
@@ -361,26 +304,13 @@ fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
 
             ## a.rs (lines changed, was lines 2-3)
 
-            ```rust
-            two
-            three
-            ```
-
             Why?
 
             ## b.rs (removed text, lines changed, was line 1)
 
-            ```rust
-            one
-            ```
-
             Why not?
 
             ## c.rs (lines changed, was line 2, column 2)
-
-            ```rust
-            wo
-            ```
 
             Rename it.
         "#}
