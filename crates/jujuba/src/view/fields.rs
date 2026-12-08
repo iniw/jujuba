@@ -174,10 +174,10 @@ impl Field {
         Self::new(Kind::State, spans)
     }
 
-    /// A place of `text`, such as `2/5`, right-aligned in the width of the place of the last of `total` things.
+    /// A place of `text`, such as `12/34`, right-aligned in the width of the place of the last of `total` things.
     pub(crate) fn place(text: String, style: Style, total: usize) -> Self {
-        /// The fewest columns of a place, such as `3/12`, so that the places of most totals take the same width.
-        const MIN_PLACE: usize = 4;
+        /// The fewest columns of a place, such as `12/34`, so that 1- and 2-digit totals take the same width.
+        const MIN_PLACE: usize = 5;
 
         let width = (2 * total.to_string().len() + 1).max(MIN_PLACE);
         let padding = width.saturating_sub(text.width());

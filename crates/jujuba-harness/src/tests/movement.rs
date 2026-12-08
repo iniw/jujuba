@@ -684,10 +684,14 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
     assert_eq!(gutter_width(&mut app, "Files"), Some(5), "{}", app.screen());
     let diff_header = app.screen().pane("Diff").header;
     assert!(!diff_header.contains("description"), "{diff_header}");
+    let small_desc = app.position_of("small").expect("small description shows");
 
-    // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator in the same column.
+    // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator and the description header's
+    // review counter in the same column.
     app.keys("j").await;
     assert_eq!(gutter_width(&mut app, "Files"), Some(5), "{}", app.screen());
+    let big_desc = app.position_of("big 5").expect("big description shows");
+    assert_eq!(small_desc.x, big_desc.x, "{}", app.screen());
 }
 
 #[tokio::test(flavor = "multi_thread")]

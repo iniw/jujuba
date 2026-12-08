@@ -168,7 +168,7 @@ async fn u_after_d_brings_the_comment_back_into_the_list_and_the_store() {
     app.keys("ljll").await;
     write_comment(&mut app, "Keep me.").await;
     app.keys("scyd").await;
-    assert!(app.screen().contains("Comments ·  0/0"), "{}", app.screen());
+    assert_eq!(app.screen().pane("Comments").header, "Comments · 0/0", "{}", app.screen());
 
     // From the tree, `u` goes back to the comments list, on the comment.
     app.key(KeyCode::Esc).await;
@@ -179,7 +179,7 @@ async fn u_after_d_brings_the_comment_back_into_the_list_and_the_store() {
     assert!(statusline(&mut app).contains("Undid deleting 1 comment"), "{screen}");
     let mut app = restart(app, repo.root(), state_dir.path()).await;
     let screen = app.screen();
-    assert!(screen.contains("Comments ·  1/1"), "{screen}");
+    assert_eq!(screen.pane("Comments").header, "Comments · 1/1", "{screen}");
     assert!(screen.contains("Sent · Keep me."), "it comes back as it was:\n{screen}");
 }
 
@@ -327,7 +327,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     app.keys("ljll").await;
     write_comment(&mut app, "Name it better.").await;
     app.keys("scyd").await;
-    assert!(app.screen().contains("Comments ·  0/0"), "{}", app.screen());
+    assert_eq!(app.screen().pane("Comments").header, "Comments · 0/0", "{}", app.screen());
 
     // The agent adds a line above the line of the comment, which changes the hunk.
     let rewritten = repo.rewrite(&commit, &[("a.rs", Some("// The a.\nfn a() {}\n"))]);

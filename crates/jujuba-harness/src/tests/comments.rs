@@ -37,7 +37,7 @@ async fn s_c_percent_y_d_yanks_the_comments_as_markdown_and_clears_them() {
         "#, &id[..8]}]
     );
     assert!(!screen.contains("Why not a macro?"), "{screen}");
-    assert!(screen.contains("Comments ·  0/0"), "{screen}");
+    assert_eq!(screen.pane("Comments").header, "Comments · 0/0", "{screen}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

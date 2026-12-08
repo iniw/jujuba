@@ -22,7 +22,7 @@ fn text(row: Row, fields: Vec<Field>, width: usize) -> String {
 fn a_row_orders_its_fields_by_how_often_their_widths_change_and_pads_them() {
     assert_eq!(
         text(Row::Header, header(), 200),
-        " Files ·  0/7 · + 12 −  3 · 2 hours ago · src/review/cursor.rs "
+        " Files ·   0/7 · + 12 −  3 · 2 hours ago · src/review/cursor.rs "
     );
 }
 
@@ -92,12 +92,12 @@ fn a_narrow_statusline_keeps_the_notice_longer_than_the_path_and_the_innermost_m
 fn the_least_important_fields_drop_first_then_the_subject_is_cut() {
     // The age goes first, then the lines.
     assert_eq!(
-        text(Row::Header, header(), 50),
-        " Files ·  0/7 · + 12 −  3 · src/review/cursor.rs "
+        text(Row::Header, header(), 51),
+        " Files ·   0/7 · + 12 −  3 · src/review/cursor.rs "
     );
-    assert_eq!(text(Row::Header, header(), 38), " Files ·  0/7 · src/review/cursor.rs ");
-    assert_eq!(text(Row::Header, header(), 25), " Files ·  0/7 · src/rev… ");
-    assert_eq!(text(Row::Header, header(), 18), " Files ·  0/7 ");
+    assert_eq!(text(Row::Header, header(), 39), " Files ·   0/7 · src/review/cursor.rs ");
+    assert_eq!(text(Row::Header, header(), 26), " Files ·   0/7 · src/rev… ");
+    assert_eq!(text(Row::Header, header(), 19), " Files ·   0/7 ");
     assert_eq!(text(Row::Header, header(), 3), " Files ");
 }
 

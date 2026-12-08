@@ -294,7 +294,7 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
             count(" a.rs"),
             count(" b.rs"),
             count("@ lwrp"),
-            screen.contains("Comments ·  0/0"),
+            screen.pane("Comments").header == "Comments · 0/0",
         )
     };
     let before = reviewed(&mut app);
@@ -306,7 +306,12 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
     );
 
     app.keys("uuu").await;
-    assert!(app.screen().contains("Comments ·  1/1"), "{}", app.screen());
+    assert_eq!(
+        app.screen().pane("Comments").header,
+        "Comments · 1/1",
+        "{}",
+        app.screen()
+    );
     app.keys("jkhl").await;
     app.keys("UUU").await;
 

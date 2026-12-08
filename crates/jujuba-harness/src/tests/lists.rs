@@ -120,7 +120,7 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] name: &str) {
     app.keys(keys).await;
 
     let screen = app.screen();
-    assert!(screen.contains(&format!("{name} ·  0/0")), "{screen}");
+    assert_eq!(screen.pane(name).header, format!("{name} · 0/0"), "{screen}");
     assert_eq!(focused_title(&mut app).as_deref(), Some(name), "{screen}");
 }
 

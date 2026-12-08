@@ -461,7 +461,12 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     );
     app.keys("d").await;
     app.key(KeyCode::Enter).await;
-    assert!(app.screen().contains("Comments ·  0/0"), "{}", app.screen());
+    assert_eq!(
+        app.screen().pane("Comments").header,
+        "Comments · 0/0",
+        "{}",
+        app.screen()
+    );
     // `r` on the list's last hunk leaves the list without items.
     app.keys("sur").await;
     assert!(
