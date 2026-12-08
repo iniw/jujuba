@@ -603,9 +603,10 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Records that a frame showed the current state.
-    pub(crate) fn frame_drawn(&mut self) {
+    /// Records that a frame showed the current state, along with each drawn pane's horizontal scroll limit.
+    pub(crate) fn frame_drawn(&mut self, horizontal_limits: [Option<u16>; 4]) {
         self.needs_redraw = false;
+        self.scrolls.set_max_columns(horizontal_limits);
     }
 
     /// The rows that the diff pane shows of its document for the selection.
@@ -966,8 +967,9 @@ impl App {
             Action::ScrollRows(rows) => self.scroll(rows),
             Action::ScrollColumns(columns) => {
                 let pane = self.scrolled_pane();
+                let max = self.scrolls.max_column(pane);
                 let column = self.scrolls.column_mut(pane);
-                *column = column.saturating_add_signed(columns);
+                *column = column.saturating_add_signed(columns).min(max);
             }
             Action::ScrollPage(direction) => self.scroll_page(direction),
             Action::MoveHalfPage(direction) => self.move_half_page(direction),

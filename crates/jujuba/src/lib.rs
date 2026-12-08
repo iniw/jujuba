@@ -178,11 +178,12 @@ impl<B: Backend> Session<B> {
     pub fn draw(&mut self) -> Result<(), B::Error> {
         let (app, hold) = (&mut self.app, &mut self.hold);
         let now = self.runtime.now();
+        let mut horizontal_limits = [None; 4];
         self.terminal.draw(|frame| {
             app.prepare_frame(frame.area(), now);
-            view::draw(app, frame, hold);
+            horizontal_limits = view::draw(app, frame, hold);
         })?;
-        app.frame_drawn();
+        app.frame_drawn(horizontal_limits);
         // The frame at the end of the hold draws the state's panes, complete or not.
         let hold_end = hold.ends_in(now.instant).map(Effect::WakeAfter);
         for effect in app.take_effects().into_iter().chain(hold_end) {

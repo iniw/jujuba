@@ -29,6 +29,9 @@ pub(crate) struct Scrolls {
     /// The first column of each pane's scrollable text.
     columns: [u16; 4],
 
+    /// The furthest column each pane could scroll to on the last drawn frame.
+    max_columns: [u16; 4],
+
     /// Whether view mode scrolled a pane since the selection last changed, so that the panes keep their scrolls
     /// wherever the selection is.
     pub(super) free: bool,
@@ -42,6 +45,18 @@ impl Scrolls {
 
     pub(super) fn column_mut(&mut self, pane: Pane) -> &mut u16 {
         &mut self.columns[pane as usize]
+    }
+
+    pub(super) fn max_column(&self, pane: Pane) -> u16 {
+        self.max_columns[pane as usize]
+    }
+
+    pub(super) fn set_max_columns(&mut self, limits: [Option<u16>; 4]) {
+        for (slot, limit) in self.max_columns.iter_mut().zip(limits) {
+            if let Some(limit) = limit {
+                *slot = limit;
+            }
+        }
     }
 
     /// The first line that `pane` shows.

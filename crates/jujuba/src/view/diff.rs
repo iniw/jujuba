@@ -33,10 +33,10 @@ use crate::{
     },
 };
 
-/// Draws the diff pane in `area`.
-pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
+/// Draws the diff pane in `area`, and returns the furthest column it can scroll to horizontally.
+pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) -> u16 {
     if area.is_empty() {
-        return;
+        return 0;
     }
 
     let focused = app.focused() == Focused::Pane(Pane::Diff);
@@ -46,7 +46,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
     match app.document_loading() {
         Some(Loading::Listing { .. }) if !document.has_entries() => {
             text::write(frame.buffer_mut(), body, "  Diffing…", |_| theme::DIM);
-            return;
+            return 0;
         }
         Some(Loading::Failed(error)) => {
             text::write(
@@ -55,7 +55,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
                 &format!("  {}", ErrorChain(error.as_ref())),
                 |_| theme::ERROR,
             );
-            return;
+            return 0;
         }
         _ => {}
     }
@@ -75,16 +75,19 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
     }
     .draw(frame, area, focused);
     let tokens = TokenSelection::new(app);
+    let mut bound = text::ScrollBound::new(app.scrolls().column(Pane::Diff));
     let buffer = frame.buffer_mut();
     for (y, row) in (body.top()..body.bottom()).zip(window.rows(scroll..scroll + u32::from(body.height))) {
         if let Some(row @ Row { commit, item, .. }) = document.layout.row(row) {
             let line = Rect { y, height: 1, ..body };
-            draw_item(app, buffer, line, row, &tokens);
+            draw_item(app, buffer, line, row, &tokens, &mut bound);
             if let Some(pulse) = row_pulse(app, commit, item) {
                 pulse::draw(buffer, line, pulse.progress(), app.truecolor());
             }
         }
     }
+
+    bound.max()
 }
 
 /// The node that the row at `position` of the pane's body `body` shows: the line of a row, the hunk of a hunk's header,
@@ -403,6 +406,7 @@ fn draw_item<'a>(
     area: Rect,
     Row { commit, item, offset }: Row,
     tokens: &TokenSelection,
+    bound: &mut text::ScrollBound,
 ) {
     let document = app.document();
     let Some(commit_node) = document.tree.root().child(commit) else {
@@ -464,7 +468,7 @@ fn draw_item<'a>(
                         selected: &selected,
                         column,
                     };
-                    draw_diff_row(buffer, area, &diff.text, row, false, None, styling);
+                    draw_diff_row((buffer, bound), area, &diff.text, row, false, None, styling);
                 }
                 return;
             }
@@ -481,7 +485,7 @@ fn draw_item<'a>(
                 MatchText::Description(&model.text),
             );
             let commented = app.commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text);
-            text::write_scrolled(buffer, viewport.area, text, viewport.column, |byte| {
+            text::write_scrolled(buffer, viewport.area, text, viewport.column, Some(bound), |byte| {
                 let style = commented_style(search_match(Style::new(), matches, byte), &commented, byte);
                 selected.style(style, &bytes, byte)
             });
@@ -615,7 +619,7 @@ fn draw_item<'a>(
                 let Some(line) = line else { continue };
                 let selected = tokens.of(node(Some(line)));
                 let line_ref = NodeRef::line(index32(commit), index32(model.file_entry(file as usize)), hunk, line);
-                draw_row(app, buffer, area, file_model, line_ref, split, &selected);
+                draw_row(app, (buffer, bound), area, file_model, line_ref, split, &selected);
             }
             if let Some(halves) = &halves {
                 if selected_halves == 2
@@ -669,11 +673,14 @@ fn draw_item<'a>(
             comments::draw_line(
                 app,
                 buffer,
-                area,
+                text::Viewport {
+                    area,
+                    column: app.scrolls().column(Pane::Diff),
+                },
                 placed.id,
                 offset,
                 "    ",
-                app.scrolls().column(Pane::Diff),
+                bound,
             );
         }
     }
@@ -793,7 +800,7 @@ fn file_notes(app: &App, file: &FileModel) -> Vec<String> {
 /// Draws the row `line` of `file`, with both line numbers inline or its side's number in the shared split gutter.
 fn draw_row(
     app: &App,
-    buffer: &mut Buffer,
+    (buffer, bound): (&mut Buffer, &mut text::ScrollBound),
     area: Rect,
     file: &FileModel,
     line: NodeRef,
@@ -852,7 +859,7 @@ fn draw_row(
         column: app.scrolls().column(Pane::Diff),
     };
     let x = draw_diff_row(
-        buffer,
+        (buffer, bound),
         area,
         text,
         row,
@@ -873,7 +880,7 @@ fn draw_row(
 /// The rows of an added or deleted file, `is_whole_file`, are all changed, so they only have the sign's colour, and
 /// the text keeps the syntax's colours or the default foreground. Returns the column after the text.
 fn draw_diff_row(
-    buffer: &mut Buffer,
+    (buffer, bound): (&mut Buffer, &mut text::ScrollBound),
     area: Rect,
     text: &TextDiff,
     row: diff::Row<'_>,
@@ -946,7 +953,7 @@ fn draw_diff_row(
     // The bytes come in order, so the span of each byte is the next one that doesn't end before it.
     let mut spans = spans.map(|spans| &spans[spans.partition_point(|span| (span.range.end as usize) <= start)..]);
 
-    text::write_scrolled(buffer, area, row.text, viewport.column, |byte| {
+    text::write_scrolled(buffer, area, row.text, viewport.column, Some(bound), |byte| {
         let is_changed = match highlight {
             RowHighlight::WholeLine => true,
             RowHighlight::Ranges(ranges) => ranges

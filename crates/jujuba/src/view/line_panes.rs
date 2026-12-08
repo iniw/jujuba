@@ -25,10 +25,10 @@ use crate::{
     },
 };
 
-/// Draws the stack pane in `area`.
-pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) {
+/// Draws the stack pane in `area`, and returns the furthest column it can scroll to horizontally.
+pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) -> u16 {
     if area.is_empty() {
-        return;
+        return 0;
     }
 
     // A picked branch shows by its name, and a range by its revsets, the head as the user would type it.
@@ -149,20 +149,20 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) {
                 }
             }
         },
-    );
+    )
 }
 
-/// Draws the files pane in `area`.
-pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) {
+/// Draws the files pane in `area`, and returns the furthest column it can scroll to horizontally.
+pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) -> u16 {
     if area.is_empty() {
-        return;
+        return 0;
     }
 
     let focused = app.focused() == Focused::Pane(Pane::Files);
     let body = draw_pane_border(frame, area, files_header(app), focused);
 
     let Some(lines) = FilesPaneLines::new(app) else {
-        return;
+        return 0;
     };
     let first = app.scrolls().first(Pane::Files) as usize;
     Scrollbar {
@@ -297,7 +297,7 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) {
                 },
             }
         },
-    );
+    )
 }
 
 /// The row at `position` of the files pane's body `body`: an entry or a folder.
@@ -397,8 +397,8 @@ fn progress_width(body: Rect, max_total: usize) -> u16 {
     (2 * digits + 1).min(body.width / 2)
 }
 
-/// Draws the lines of `pane` that fit in `area`, from its scroll position. `line` builds the line at an
-/// index, and only the drawn lines are built.
+/// Draws the lines of `pane` that fit in `area`, from its scroll position, and returns the furthest column the pane can
+/// scroll to horizontally. `line` builds the line at an index, and only the drawn lines are built.
 fn draw_lines(
     app: &App,
     buffer: &mut Buffer,
@@ -407,10 +407,11 @@ fn draw_lines(
     pane: Pane,
     count_width: u16,
     line: impl Fn(usize) -> DrawnLine,
-) {
+) -> u16 {
     let scrolls = app.scrolls();
     let first = scrolls.first(pane) as usize;
     let column = scrolls.column(pane);
+    let mut bound = text::ScrollBound::new(column);
     for (index, y) in (first..count).zip(area.top()..area.bottom()) {
         let line = line(index);
         let row = Rect { y, height: 1, ..area };
@@ -439,14 +440,14 @@ fn draw_lines(
         // The indentation and label occupy the same scrollable row. Cap the indentation so that deep trees
         // still show their names at the left edge.
         let indent = 1 + line.depth.saturating_mul(2).min(row.width / 3);
-        let Some(text::Viewport { area: label, column }) = viewport.segment(usize::from(indent), usize::MAX) else {
+        let Some(label) = viewport.segment(usize::from(indent), usize::MAX) else {
             continue;
         };
         if let Some(id) = line.comment {
-            comments::draw_line(app, buffer, label, id, 0, &line.label, column);
+            comments::draw_line(app, buffer, label, id, 0, &line.label, &mut bound);
             continue;
         }
-        text::write_scrolled(buffer, label, &line.label, column, |byte| {
+        text::write_scrolled(buffer, label.area, &line.label, label.column, Some(&mut bound), |byte| {
             let style = line
                 .styles
                 .iter()
@@ -462,6 +463,8 @@ fn draw_lines(
             pulse::draw(buffer, row, pulse.progress(), app.truecolor());
         }
     }
+
+    bound.max()
 }
 
 /// Appends the graph's cells on the row of the commit at `commit` to the label of `drawn`, with `node`, the commit's

@@ -41,9 +41,11 @@ mod pulse;
 mod statusline;
 mod text;
 
-/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while `hold` keeps them.
-pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) {
+/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while `hold` keeps them, and
+/// returns the furthest horizontal scroll column of each pane that was drawn.
+pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) -> [Option<u16>; 4] {
     let panes = Panes::new(frame.area(), app);
+    let mut horizontal_limits = [None; 4];
 
     if let Some(error) = app.blocking_error() {
         let block = Block::bordered().title(" jujuba ");
@@ -57,16 +59,17 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) {
                 ..frame.area()
             },
         );
+        horizontal_limits = [Some(0); 4];
     } else {
         let areas = [Pane::Stack, Pane::Files, Pane::Diff].map(|pane| panes.area(pane));
         let complete = app.panes_draw_complete();
         if !hold.keeps(complete, areas, app.now().instant, frame.buffer_mut()) {
-            line_panes::draw_stack(app, frame, areas[0]);
-            line_panes::draw_files(app, frame, areas[1]);
-            diff::draw(app, frame, areas[2]);
+            horizontal_limits[Pane::Stack as usize] = Some(line_panes::draw_stack(app, frame, areas[0]));
+            horizontal_limits[Pane::Files as usize] = Some(line_panes::draw_files(app, frame, areas[1]));
+            horizontal_limits[Pane::Diff as usize] = Some(diff::draw(app, frame, areas[2]));
             hold.drew(complete, areas, frame.buffer_mut());
         }
-        lists::draw_list_panel(app, frame, panes.area(Pane::List));
+        horizontal_limits[Pane::List as usize] = Some(lists::draw_list_panel(app, frame, panes.area(Pane::List)));
     }
 
     statusline::draw(app, frame, panes.statusline);
@@ -82,6 +85,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) {
         Some(OverlayState::Picker(picker)) => draw_open_picker(app, picker, frame),
         None => {}
     }
+
+    horizontal_limits
 }
 
 /// The areas of the panes on the screen, which the drawing, the mouse and the keys that scroll a pane all take from

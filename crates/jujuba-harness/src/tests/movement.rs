@@ -696,7 +696,19 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
 
 #[tokio::test(flavor = "multi_thread")]
 async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth() {
-    let repo = folders();
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let commit = repo.commit(
+        &[&trunk],
+        "folders",
+        &[
+            ("Cargo.toml", Some("[package]\n")),
+            ("src/a/x.rs", Some("fn x() {}\n")),
+            ("src/a/very-long-filename-that-scrolls.rs", Some("fn y() {}\n")),
+        ],
+    );
+    repo.edit(&commit);
     let mut app = Harness::launch(repo.root()).await;
     app.keys("l").await;
     let before = app.screen().pane("Files").rows;
@@ -709,6 +721,30 @@ async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth()
         screen.pane("Files").rows.iter().any(|row| row.ends_with("┊ x.rs")),
         "{screen}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn horizontal_scrolling_stops_at_the_last_column() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let commit = repo.commit(
+        &[&trunk],
+        "review 12345678901234567890 title-tail",
+        &[("folder/12345678901234567890-path-tail.rs", Some("fn a() {}\n"))],
+    );
+    repo.edit(&commit);
+    let mut app = Harness::launch(repo.root()).await;
+
+    // Scrolling far right stops once the end of the longest row is at the right edge, and one `h` immediately scrolls
+    // back left rather than unwinding overshoot.
+    press(&mut app, "zLLLLLLLLLL\x1b").await;
+    let at_end = app.screen().pane("Stack").rows;
+    assert!(at_end.iter().any(|row| row.contains("title-tail")), "{}", app.screen());
+    press(&mut app, "zL\x1b").await;
+    assert_eq!(app.screen().pane("Stack").rows, at_end, "{}", app.screen());
+    press(&mut app, "zh\x1b").await;
+    assert_ne!(app.screen().pane("Stack").rows, at_end, "{}", app.screen());
 }
 /// `zd` scrolls the pane with the focus by half a page and moves the selection with it, so that the selection stays
 /// on its screen row, on the file that shows there now, and where the pane can't scroll further, moves the selection

@@ -1,6 +1,6 @@
 //! Draws the comments: their lines in the panes, and the comment editor.
 
-use ratatui::{Frame, buffer::Buffer, layout::Rect};
+use ratatui::{Frame, buffer::Buffer};
 use review::CommentId;
 
 use crate::{
@@ -13,23 +13,23 @@ use crate::{
     },
 };
 
-/// Draws the line `line` of the comment `id` in `area`, a line of a pane, after `indent`. The bar before the text is
-/// brighter on the comment that the next `cd` deletes.
+/// Draws the line `line` of the comment `id` in `viewport`, a line of a pane, after `indent`. The bar before the text
+/// is brighter on the comment that the next `cd` deletes.
 pub(super) fn draw_line(
     app: &App,
     buffer: &mut Buffer,
-    area: Rect,
+    viewport: text::Viewport,
     id: CommentId,
     line: u32,
     indent: &str,
-    column: u16,
+    bound: &mut text::ScrollBound,
 ) {
     let Some(comment) = app.comments().get(id) else {
         return;
     };
     let selected = app.list().is_some_and(|list| list.selected_comments().contains(&id));
     if selected {
-        buffer.set_style(area, theme::SELECTED);
+        buffer.set_style(viewport.area, theme::SELECTED);
     }
     let bar = |style| match app.next_deleted() == Some(id) {
         true => theme::NEXT_DELETED_COMMENT,
@@ -46,8 +46,9 @@ pub(super) fn draw_line(
         let changed = if outdated { "lines changed · " } else { "" };
         text::write_scrolled_spans(
             buffer,
-            area,
-            column,
+            viewport.area,
+            viewport.column,
+            Some(bound),
             [
                 (indent, theme::DIM),
                 ("┃ ", bar(theme::DIM)),
@@ -67,8 +68,9 @@ pub(super) fn draw_line(
 
     text::write_scrolled_spans(
         buffer,
-        area,
-        column,
+        viewport.area,
+        viewport.column,
+        Some(bound),
         [
             (indent, theme::COMMENT),
             ("┃ ", bar(theme::COMMENT)),

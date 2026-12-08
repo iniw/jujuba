@@ -29,13 +29,13 @@ use crate::{
     },
 };
 
-/// Draws the list panel in `area`.
-pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
+/// Draws the list panel in `area`, and returns the furthest column it can scroll to horizontally.
+pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) -> u16 {
     /// The background of the item that a closed list was left on.
     const REMEMBERED: Style = Style::new().bg(Color::Indexed(235));
 
     if area.is_empty() {
-        return;
+        return 0;
     }
 
     let list = app.panel_list();
@@ -52,7 +52,7 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
             ListKind::Evolution => "No evolution listed",
         };
         text::write(frame.buffer_mut(), body, empty, |_| theme::DIM);
-        return;
+        return 0;
     }
 
     let scrolls = app.scrolls();
@@ -101,6 +101,7 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
                         buffer,
                         segment.area,
                         segment.column,
+                        None,
                         cell.spans.iter().map(|(text, style)| (text.as_str(), *style)),
                     );
                 }
@@ -119,6 +120,18 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
             );
         }
     }
+
+    let viewport_width = body
+        .width
+        .saturating_sub(fixed_width.min(body.width.saturating_sub(1)).saturating_add(1));
+    let mut total = 0usize;
+    for width in columns.natural_widths().skip(1) {
+        total = if total == 0 { 1 + width } else { total + 2 + width };
+    }
+
+    u16::try_from(total)
+        .unwrap_or(u16::MAX)
+        .saturating_sub(viewport_width)
 }
 
 /// The index of the item at `position` of the panel's body `body`, if a row shows one there.

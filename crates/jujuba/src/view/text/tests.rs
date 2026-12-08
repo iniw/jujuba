@@ -55,7 +55,7 @@ fn horizontal_scrolling_counts_display_columns(#[case] text: &str, #[case] colum
     let area = Rect::new(0, 0, 10, 1);
     let mut buffer = Buffer::empty(area);
 
-    write_scrolled(&mut buffer, area, text, column, |_| Style::new());
+    write_scrolled(&mut buffer, area, text, column, None, |_| Style::new());
 
     assert_eq!(row(&buffer), shown);
 }

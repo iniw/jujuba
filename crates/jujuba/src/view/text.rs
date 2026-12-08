@@ -54,35 +54,66 @@ impl Viewport {
     }
 }
 
+/// Tracks the furthest column a pane's scrollable rows can scroll to horizontally during a draw.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ScrollBound {
+    column: u16,
+    max: u16,
+}
+
+impl ScrollBound {
+    pub(crate) fn new(column: u16) -> Self {
+        Self { column, max: 0 }
+    }
+
+    pub(crate) fn max(self) -> u16 {
+        self.max
+    }
+
+    fn record(&mut self, overflow: u16, unused: u16) {
+        let limit = if overflow > 0 {
+            self.column.saturating_add(overflow)
+        } else {
+            self.column.saturating_sub(unused)
+        };
+        self.max = self.max.max(limit);
+    }
+}
+
 /// Writes `text` on the row `area.y` from `area.x`, styling each grapheme cluster with the style that `style_at`
 /// gives its first byte, and returns the column after the text. The text stays within `area` and the buffer, and where
 /// it doesn't fit, it ends with a marker. Control characters show as `^X` or `<XX>`, and characters that reorder text,
 /// such as a right-to-left override, as their code point, so that they can't garble the screen.
 pub(crate) fn write(buffer: &mut Buffer, area: Rect, text: &str, style_at: impl FnMut(usize) -> Style) -> u16 {
-    write_scrolled(buffer, area, text, 0, style_at)
+    write_scrolled(buffer, area, text, 0, None, style_at)
 }
 
-/// Writes the part of `text` from `column` on, keeping tab stops relative to the start of the text.
+/// Writes the part of `text` from `column` on, keeping tab stops relative to the start of the text. When `bound` is
+/// given, measures up to [`SCROLL_LOOKAHEAD`] columns past the right edge of `area` to record the pane's horizontal
+/// scroll limit without scanning arbitrarily long lines.
 pub(crate) fn write_scrolled(
     buffer: &mut Buffer,
     area: Rect,
     text: &str,
     column: u16,
+    bound: Option<&mut ScrollBound>,
     mut style_at: impl FnMut(usize) -> Style,
 ) -> u16 {
-    const TAB_WIDTH: usize = 4;
-
     let area = area.intersection(buffer.area);
     if area.is_empty() {
         return area.x;
     }
 
     let column = usize::from(column);
-    let limit = text.floor_char_boundary((column + usize::from(area.width)) * BYTES_PER_CELL);
+    let end_col = column + usize::from(area.width);
+    let lookahead = if bound.is_some() { SCROLL_LOOKAHEAD } else { 0 };
+    let scan_end = end_col + lookahead;
+    let limit = text.floor_char_boundary(scan_end * BYTES_PER_CELL);
     let mut position = 0;
     let mut x = area.x;
     // The cut marker may replace the last grapheme, including all its cells if it is wide.
     let mut last = x;
+    let mut cut_at = None;
     let mut escaped = [0u8; 16];
 
     for (byte, cluster) in text[..limit].grapheme_indices(true) {
@@ -97,12 +128,22 @@ pub(crate) fn write_scrolled(
         };
         let hidden = column.saturating_sub(position);
         position += cells;
+        if cut_at.is_some() {
+            if position >= scan_end {
+                break;
+            }
+            continue;
+        }
         if cells <= hidden {
             continue;
         }
         let shown = cells - hidden;
         if shown > usize::from(area.right() - x) {
-            return cut(buffer, area, x, last);
+            cut_at = Some(cut(buffer, area, x, last));
+            if bound.is_none() || position >= scan_end {
+                break;
+            }
+            continue;
         }
 
         let shown = shown as u16;
@@ -133,10 +174,19 @@ pub(crate) fn write_scrolled(
     }
 
     if limit < text.len() {
-        return cut(buffer, area, x, last);
+        if cut_at.is_none() {
+            cut_at = Some(cut(buffer, area, x, last));
+        }
+        position = scan_end;
     }
 
-    x
+    if let Some(bound) = bound {
+        let overflow = position.saturating_sub(end_col).min(SCROLL_LOOKAHEAD) as u16;
+        let unused = end_col.saturating_sub(position) as u16;
+        bound.record(overflow, unused);
+    }
+
+    cut_at.unwrap_or(x)
 }
 
 /// Writes each text of `spans` with its style, one after the other, as [`write()`] does, and returns the column after
@@ -158,14 +208,16 @@ pub(crate) fn write_scrolled_spans<'a>(
     buffer: &mut Buffer,
     area: Rect,
     column: u16,
+    bound: Option<&mut ScrollBound>,
     spans: impl IntoIterator<Item = (&'a str, Style)>,
 ) {
-    if column == 0 {
+    if column == 0 && bound.is_none() {
         write_spans(buffer, area, spans);
         return;
     }
+    let lookahead = if bound.is_some() { SCROLL_LOOKAHEAD } else { 0 };
     // Keep enough extra bytes for the writer to tell that it cut the text at its scan limit.
-    let limit = (usize::from(area.width) + usize::from(column)) * BYTES_PER_CELL + 4;
+    let limit = (usize::from(area.width) + usize::from(column) + lookahead) * BYTES_PER_CELL + 4;
     let mut joined = String::new();
     let mut styles = Vec::new();
     for (text, style) in spans.into_iter().filter(|(text, _)| !text.is_empty()) {
@@ -177,7 +229,7 @@ pub(crate) fn write_scrolled_spans<'a>(
         }
     }
     let mut styles = styles.into_iter().peekable();
-    write_scrolled(buffer, area, &joined, column, |byte| {
+    write_scrolled(buffer, area, &joined, column, bound, |byte| {
         while styles.next_if(|&(end, _)| end <= byte).is_some() {}
         styles.peek().map_or_else(Style::new, |&(_, style)| style)
     });
@@ -197,6 +249,11 @@ pub(crate) fn from_column(area: Rect, x: u16) -> Rect {
 /// The most bytes per cell that a line may need: a grapheme cluster with combining marks takes several characters, and
 /// the text beyond this many bytes per cell can't fit, so it is never scanned.
 pub(crate) const BYTES_PER_CELL: usize = 32;
+
+const TAB_WIDTH: usize = 4;
+
+/// How many columns past the viewport [`write_scrolled`] measures to bound the next horizontal scroll step.
+const SCROLL_LOOKAHEAD: usize = 32;
 
 /// Puts the marker of a cut line at the last cell of `area`, or at `x` if the line ends before it. Where the marker
 /// takes a cell of the last cluster that the line drew, from the column `last`, the rest of the cluster goes too, so
