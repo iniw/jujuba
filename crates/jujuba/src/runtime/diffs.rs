@@ -119,7 +119,7 @@ impl Diffs {
 
     /// The IDs of the hunks of the diff of the versions `key` of the file at `path`, from the cache, or else from a
     /// worker, which takes the request in its turn among those of the commit at `commit`.
-    pub(super) async fn hunk_ids(&self, path: &RepoPath, key: &DiffKey, commit: u32) -> Result<Vec<HunkId>, DiffError> {
+    pub(super) async fn hunk_ids(&self, path: &RepoPath, key: &DiffKey, commit: usize) -> Result<Vec<HunkId>, DiffError> {
         let diff = match self.caches.diffs.get(key) {
             Some(diff) => diff,
             None => {
@@ -139,7 +139,7 @@ impl Diffs {
     }
 
     /// Makes the workers take the requests of the commit at `commit` first, then those of the commits nearest to it.
-    pub(super) fn diff_first(&self, commit: u32) {
+    pub(super) fn diff_first(&self, commit: usize) {
         self.lock_queue().selected_commit = commit;
     }
 
@@ -372,9 +372,9 @@ struct Caches {
 #[derive(Default)]
 struct Queue {
     /// The index of the commit that the user looks at.
-    selected_commit: u32,
+    selected_commit: usize,
 
-    requests: BTreeMap<u32, VecDeque<Queued>>,
+    requests: BTreeMap<usize, VecDeque<Queued>>,
 }
 
 impl Queue {

@@ -1290,7 +1290,7 @@ pub(crate) enum Effect {
     TraceHunks(Box<TraceRequest>),
 
     /// Diff the files of the commit at this index of the stack first, and then those of the commits nearest to it.
-    DiffFirst(u32),
+    DiffFirst(usize),
 
     /// Drop the requests of diffs of these versions that no worker took yet.
     ForgetDiffs(HashSet<DiffKey>),
@@ -1368,7 +1368,7 @@ pub(crate) enum Effect {
 pub(crate) struct DiffRequest {
     pub(crate) key: DiffKey,
     pub(crate) path: RepoPath,
-    pub(crate) commit: u32,
+    pub(crate) commit: usize,
 }
 
 /// A request to find the comments with `anchors` in the version `version` of their text, which the worker reads.

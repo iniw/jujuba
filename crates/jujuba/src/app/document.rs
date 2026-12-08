@@ -176,14 +176,14 @@ impl Document {
             | Item::Rows { file, .. }
             | Item::Whole { file } => layout.file_entry(file),
         };
-        let entry = commit_node.child(entry as usize)?;
+        let entry = commit_node.child(entry)?;
         if entry.children().len() == 0 {
             return Some(entry);
         }
 
         match item {
             Item::DescriptionLines { start, .. } => entry.child(0)?.child((start + offset) as usize),
-            Item::Hunk { hunk, .. } => entry.child(hunk as usize),
+            Item::Hunk { hunk, .. } => entry.child(hunk),
             Item::Rows { file, hunk, start, .. } => {
                 let [left, right_line] = self.layout.lines_of_row(commit, file, hunk, start + offset);
                 let line = if right {
@@ -191,7 +191,7 @@ impl Document {
                 } else {
                     left.or(right_line)
                 };
-                entry.child(hunk as usize)?.child(line? as usize)
+                entry.child(hunk)?.child(line? as usize)
             }
             Item::DescriptionPlaceholder | Item::Whole { .. } => entry.child(0)?.child(0),
             _ => Some(entry),

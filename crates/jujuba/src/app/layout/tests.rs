@@ -89,7 +89,7 @@ fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
                     assert_eq!(lines, [Some(index); 2]);
                 }
                 assert_eq!(
-                    hunk as usize,
+                    hunk,
                     line.parent().map(Node::index_in_parent).unwrap_or_default()
                 );
             }

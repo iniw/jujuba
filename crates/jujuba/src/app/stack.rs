@@ -44,7 +44,7 @@ pub(super) struct StackModel {
     pub(super) full_diff_commits: Vec<usize>,
 
     /// The commit whose files the workers diff first.
-    selected_commit: Option<u32>,
+    selected_commit: Option<usize>,
 
     /// The graph of the stack pane.
     pub(super) graph: Graph,
@@ -215,7 +215,7 @@ impl App {
                     }
                 }
                 let mut requests = DiffRequests {
-                    commit: index as u32,
+                    commit: index,
                     requested: &mut requested,
                     new: &mut requests,
                 };
@@ -368,9 +368,9 @@ impl App {
         wanted.sort_unstable();
         wanted.dedup();
         let first = selected.or_else(|| wanted.first().copied()).unwrap_or(0);
-        if stack.selected_commit != Some(first as u32) {
-            stack.selected_commit = Some(first as u32);
-            self.effects.push(Effect::DiffFirst(first as u32));
+        if stack.selected_commit != Some(first) {
+            stack.selected_commit = Some(first);
+            self.effects.push(Effect::DiffFirst(first));
         }
         if stack.full_diff_commits == wanted {
             return;
@@ -387,7 +387,7 @@ impl App {
                         requests.push(DiffRequest {
                             key: file.key.clone(),
                             path: file.path.clone(),
-                            commit: index as u32,
+                            commit: index,
                         });
                     }
                 }
@@ -498,7 +498,7 @@ pub(super) fn file_models(
 /// The diffs that a new stack, or a document whose files a worker listed, asks the workers for.
 pub(super) struct DiffRequests<'a> {
     /// The index of the commit whose files ask.
-    pub(super) commit: u32,
+    pub(super) commit: usize,
 
     /// The versions whose diffs a worker is preparing, which aren't asked for again.
     pub(super) requested: &'a mut HashSet<DiffKey>,

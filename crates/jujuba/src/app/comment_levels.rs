@@ -303,10 +303,8 @@ impl<'a> Here<'a> {
                 let (commit, placed) = document.layout.placed(comment.id)?;
                 let commit = document.tree.root().child(commit)?;
                 let node_of = |under: Under| match under {
-                    Under::Entry(entry) => commit.child(entry as usize),
-                    Under::Line { entry, hunk, line } => {
-                        commit.child(entry as usize)?.child(hunk as usize)?.child(line as usize)
-                    }
+                    Under::Entry(entry) => commit.child(entry),
+                    Under::Line { entry, hunk, line } => commit.child(entry)?.child(hunk)?.child(line as usize),
                 };
                 let (first, last) = (node_of(placed.first)?, node_of(placed.under)?);
                 if level == Level::Entry {

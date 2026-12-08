@@ -256,8 +256,8 @@ impl<'a> DiffPane<'a> {
         let commit_node = self.document.tree.root().child(commit)?;
         let model = &self.document.commits[commit];
         let is_selected = |node: Option<Node<'_, HunkId>>| node.is_some_and(|node| self.app.is_selected(node));
-        let entry = |file: u32| commit_node.child(model.file_entry(file as usize));
-        let child = |node: Option<Node<'a, HunkId>>, index: u32| node?.child(index as usize);
+        let entry = |file: usize| commit_node.child(model.file_entry(file));
+        let child = |node: Option<Node<'a, HunkId>>, index: usize| node?.child(index);
         let of_total = |progress: Progress| {
             let total = self.app.document_progress(commit)?.total;
             progress.is_known().then_some((progress, total))
@@ -285,7 +285,7 @@ impl<'a> DiffPane<'a> {
             Item::DescriptionLines { start, .. } => {
                 let line = start + offset;
                 let hunk = child(commit_node.child(0), 0);
-                let node = child(hunk, line);
+                let node = child(hunk, line as usize);
                 let description = model.description()?;
                 let selected_tokens = self.tokens.of(node);
                 // An interdiff shows the change of the description as a diff, which shows as a file's hunk does.
@@ -338,37 +338,36 @@ impl<'a> DiffPane<'a> {
             }
 
             Item::File { file } => {
-                let index = file as usize;
-                let file_model = &model.files()[index];
+                let file_model = &model.files()[file];
                 DiffItem::FileHeader {
                     file: FileLabel::of(file_model),
                     path_matches: self.app.matches_on(
                         self.app.document_key(),
-                        NodeRef::entry(commit as u32, model.file_entry(index) as u32),
+                        NodeRef::entry(commit as u32, model.file_entry(file) as u32),
                         MatchText::Path(&file_model.path),
                     ),
                     progress: self
                         .app
                         .document_progress(commit)
-                        .and_then(|progress| of_total(progress.files[index])),
+                        .and_then(|progress| of_total(progress.files[file])),
                     notes: self.file_notes(file_model),
                     is_selected: is_selected(entry(file)),
                 }
             }
 
             Item::DiffPlaceholder { file } => DiffItem::DiffPlaceholder {
-                error: match &model.files()[file as usize].diff {
+                error: match &model.files()[file].diff {
                     DiffState::Failed(error) => Some(ErrorChain(error.as_ref()).to_string()),
                     DiffState::Pending | DiffState::Ready(_) | DiffState::Outdated { .. } => None,
                 },
             },
 
             Item::Hunk { file, hunk } => {
-                let file_model = &model.files()[file as usize];
+                let file_model = &model.files()[file];
                 let ShapeBody::Text(shape) = &file_model.diff.shape()?.body else {
                     return None;
                 };
-                let hunk_shape = &shape.hunks[hunk as usize];
+                let hunk_shape = &shape.hunks[hunk];
                 DiffItem::HunkHeader {
                     header: hunk_shape.header(),
                     // A hunk of the combined diff of several commits belongs to no one commit, so it has no mark of
@@ -387,7 +386,7 @@ impl<'a> DiffPane<'a> {
             }
 
             Item::Rows { file, hunk, start, .. } => {
-                let file_model = &model.files()[file as usize];
+                let file_model = &model.files()[file];
                 let hunk_node = child(entry(file), hunk);
                 let [old, new] = self.app.layout().lines_of_row(commit, file, hunk, start + offset);
                 let node = |line: Option<u32>| line.and_then(|line| hunk_node?.child(line as usize));
@@ -395,7 +394,7 @@ impl<'a> DiffPane<'a> {
                     // Where one side has no line, that side shows the selection of the hunk.
                     is_selected: self.tokens.ends.is_none() && is_selected(node(line).or(hunk_node)),
                     line: line.map_or(SideLine::Empty, |line| {
-                        let line_ref = NodeRef::line(commit as u32, model.file_entry(file as usize) as u32, hunk, line);
+                        let line_ref = NodeRef::line(commit as u32, model.file_entry(file) as u32, hunk as u32, line);
                         self.file_line(file_model, line_ref, side, self.tokens.of(node(Some(line))))
                     }),
                 };
@@ -417,7 +416,7 @@ impl<'a> DiffPane<'a> {
             }
 
             Item::Whole { file } => {
-                let file_model = &model.files()[file as usize];
+                let file_model = &model.files()[file];
                 DiffItem::Whole {
                     // A file that is only copied or renamed says so in its header.
                     note: file_model
@@ -434,7 +433,7 @@ impl<'a> DiffPane<'a> {
                 // Side by side, a comment on a line of a hunk shows on the half of its side.
                 let is_split = match placed.under {
                     // The entries of the files follow the description's.
-                    Under::Line { entry, .. } => (entry as usize)
+                    Under::Line { entry, .. } => entry
                         .checked_sub(model.first_file_entry())
                         .is_some_and(|file| self.app.layout().splits(&model.files()[file])),
                     Under::Entry(_) => false,
@@ -504,7 +503,7 @@ impl<'a> DiffPane<'a> {
                 .matches_on(self.app.document_key(), line, MatchText::File(file.shown_key())),
             commented: self.app.commented_bytes(
                 line.commit as usize,
-                line.entry.unwrap_or_default(),
+                line.entry.unwrap_or_default() as usize,
                 commented_side,
                 number,
                 row.text,
@@ -525,12 +524,12 @@ impl<'a> DiffPane<'a> {
                 self.app.description_pulse(&model.description()?.change)
             }
             Item::Hunk { file, hunk } | Item::Rows { file, hunk, .. } => {
-                let file_model = &model.files()[file as usize];
+                let file_model = &model.files()[file];
                 let ShapeBody::Text(shape) = &file_model.diff.shape()?.body else {
                     return None;
                 };
                 self.app
-                    .hunk_pulse(&model.change, &file_model.path, shape.hunks[hunk as usize].id)
+                    .hunk_pulse(&model.change, &file_model.path, shape.hunks[hunk].id)
             }
             _ => None,
         }

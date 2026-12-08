@@ -464,17 +464,16 @@ async fn list_files(FilesRequest { id, stack, files, .. }: FilesRequest, limits:
 async fn find_folds(FoldsRequest { stack, folds }: FoldsRequest, diffs: Diffs, job: Job) {
     let mut found = Vec::with_capacity(folds.len());
     for FoldRequest { change, index, key } in folds {
-        let commit = u32::try_from(index).expect("a stack has fewer than 2^32 commits");
         let result = match stack.folded_files(index).await {
             Ok(folded) => {
                 let files = &stack.commits()[index].files;
                 let carried = folded.into_iter().map(async |folded| {
                     let file = files.binary_search_by(|file| file.path.cmp(&folded.path)).ok()?;
                     let hunks = diffs
-                        .hunk_ids(&folded.path, &DiffKey::of(&files[file].change), commit)
+                        .hunk_ids(&folded.path, &DiffKey::of(&files[file].change), index)
                         .await
                         .ok()?;
-                    let steps = fold_steps(folded.steps, &folded.path, commit, &diffs).await?;
+                    let steps = fold_steps(folded.steps, &folded.path, index, &diffs).await?;
                     Some(CarriedFile {
                         path: folded.path,
                         hunks,
@@ -497,7 +496,7 @@ async fn find_folds(FoldsRequest { stack, folds }: FoldsRequest, diffs: Diffs, j
 async fn fold_steps(
     steps: Vec<repo::FoldStep>,
     path: &RepoPath,
-    commit: u32,
+    commit: usize,
     diffs: &Diffs,
 ) -> Option<Vec<review::FoldStep>> {
     let mut review_steps = Vec::with_capacity(steps.len());

@@ -360,7 +360,7 @@ impl App {
                     old,
                     &interdiff.files,
                     &mut DiffRequests {
-                        commit: commit as u32,
+                        commit,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },
@@ -384,7 +384,7 @@ impl App {
                     model.files(),
                     &files,
                     &mut DiffRequests {
-                        commit: head as u32,
+                        commit: head,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },

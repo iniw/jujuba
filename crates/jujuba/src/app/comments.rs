@@ -702,13 +702,13 @@ impl App {
         let (commit, under) = document.layout.place_of(id)?;
         let commit = document.tree.root().child(commit)?;
         let (entry, hunk, line) = match under {
-            Under::Entry(entry) => return commit.child(entry as usize),
-            Under::Line { entry, hunk, line } => (commit.child(entry as usize)?, hunk, line),
+            Under::Entry(entry) => return commit.child(entry),
+            Under::Line { entry, hunk, line } => (commit.child(entry)?, hunk, line),
         };
         if entry.children().len() == 0 {
             return Some(entry);
         }
-        let line = entry.child(hunk as usize)?.child(line as usize)?;
+        let line = entry.child(hunk)?.child(line as usize)?;
 
         let token = self
             .comments
@@ -724,7 +724,7 @@ impl App {
     pub(crate) fn commented_bytes(
         &self,
         commit: usize,
-        entry: u32,
+        entry: usize,
         side: Side,
         line: LineNumber,
         text: &str,

@@ -34,7 +34,7 @@ pub(crate) struct Layout {
     tops: Vec<u32>,
 
     /// The commit and the slot of each comment that the document shows.
-    comments: HashMap<CommentId, (u32, u32)>,
+    comments: HashMap<CommentId, (usize, usize)>,
 
     /// Layouts that no commit uses anymore, whose memory the next layouts reuse.
     spare: Vec<CommitLayout>,
@@ -90,7 +90,7 @@ impl Layout {
             self.comments.clear();
             for (index, layout) in self.commits.iter().enumerate() {
                 for (slot, comment) in layout.comments.iter().enumerate() {
-                    self.comments.insert(comment.id, (index as u32, slot as u32));
+                    self.comments.insert(comment.id, (index, slot));
                 }
             }
         }
@@ -152,13 +152,12 @@ impl Layout {
 
             let hunk = layout
                 .hunks
-                .get(entry.hunks.start as usize + node.ancestor(Level::Hunk)?.index_in_parent())?;
+                .get(entry.hunks.start + node.ancestor(Level::Hunk)?.index_in_parent())?;
             if node.level() == Level::Hunk {
                 return Some(shift(layout.rows(hunk.items.clone())));
             }
             let line = node.ancestor(Level::Line)?.index_in_parent();
-            let lines = hunk.lines.start as usize..hunk.lines.end as usize;
-            let row = layout.commit_row(hunk.items.clone(), *layout.line_rows[lines].get(line)?)?;
+            let row = layout.commit_row(hunk.items.clone(), *layout.line_rows[hunk.lines.clone()].get(line)?)?;
 
             Some(top + row..top + row + 1)
         };
@@ -171,13 +170,11 @@ impl Layout {
 
     /// The lines on the left and on the right of the row at `row` of the rows of the hunk at `hunk` of the file at
     /// `file` of the commit at `commit`. Inline, both are the line at that index.
-    pub(crate) fn lines_of_row(&self, commit: usize, file: u32, hunk: u32, row: u32) -> [Option<u32>; 2] {
+    pub(crate) fn lines_of_row(&self, commit: usize, file: usize, hunk: usize, row: u32) -> [Option<u32>; 2] {
         let lines = self.commits.get(commit).and_then(|layout| {
             let entry = layout.file_entry(file);
-            let hunk = layout
-                .hunks
-                .get((layout.entries.get(entry as usize)?.hunks.start + hunk) as usize)?;
-            let rows = &layout.row_lines[hunk.rows.start as usize..hunk.rows.end as usize];
+            let hunk = layout.hunks.get(layout.entries.get(entry)?.hunks.start + hunk)?;
+            let rows = &layout.row_lines[hunk.rows.clone()];
             rows.get(row as usize).copied()
         });
 
@@ -190,8 +187,8 @@ impl Layout {
     }
 
     /// The comment that the document shows in the slot `slot` of the commit at `commit`.
-    pub(crate) fn comment(&self, commit: usize, slot: u32) -> &PlacedComment {
-        &self.commits[commit].comments[slot as usize]
+    pub(crate) fn comment(&self, commit: usize, slot: usize) -> &PlacedComment {
+        &self.commits[commit].comments[slot]
     }
 
     /// The bytes of the line `line` on `side` of the entry at `entry` of the commit at `commit`, which is `len` bytes
@@ -201,7 +198,7 @@ impl Layout {
     pub(crate) fn commented_bytes(
         &self,
         commit: usize,
-        entry: u32,
+        entry: usize,
         side: Side,
         line: LineNumber,
         len: usize,
@@ -210,8 +207,8 @@ impl Layout {
             .commits
             .get(commit)
             .and_then(|layout| {
-                let entry = layout.entries.get(entry as usize)?;
-                let texts = &layout.texts[entry.texts.start as usize..entry.texts.end as usize];
+                let entry = layout.entries.get(entry)?;
+                let texts = &layout.texts[entry.texts.clone()];
                 Some((texts, entry.longest_text))
             })
             .unwrap_or_default();
@@ -234,9 +231,10 @@ impl Layout {
     /// their rows.
     pub(crate) fn entry_comments(&self, commit: usize, entry: usize) -> &[PlacedComment] {
         self.commits.get(commit).map_or(&[], |layout| {
-            layout.entries.get(entry).map_or(&[][..], |entry| {
-                &layout.comments[entry.comments.start as usize..entry.comments.end as usize]
-            })
+            layout
+                .entries
+                .get(entry)
+                .map_or(&[][..], |entry| &layout.comments[entry.comments.clone()])
         })
     }
 
@@ -249,16 +247,16 @@ impl Layout {
     pub(crate) fn placed(&self, id: CommentId) -> Option<(usize, &PlacedComment)> {
         let &(commit, slot) = self.comments.get(&id)?;
 
-        Some((commit as usize, self.comment(commit as usize, slot)))
+        Some((commit, self.comment(commit, slot)))
     }
 
     /// The rows of the comment `id`, if the document shows it.
     pub(crate) fn comment_rows(&self, id: CommentId) -> Option<Range<u32>> {
         let &(commit, slot) = self.comments.get(&id)?;
-        let layout = &self.commits[commit as usize];
-        let item = layout.comments[slot as usize].item;
+        let layout = &self.commits[commit];
+        let item = layout.comments[slot].item;
         let rows = layout.rows(item..item + 1);
-        let top = self.tops[commit as usize];
+        let top = self.tops[commit];
 
         Some(top + rows.start..top + rows.end)
     }
@@ -271,7 +269,7 @@ pub(crate) struct CommitLayout {
     key: (Option<Revision>, Option<Revision>, SplitMode),
 
     /// The index among the commit's entries of its first file, after its description if it has one.
-    first_file: u32,
+    first_file: usize,
 
     items: Vec<Item>,
 
@@ -302,7 +300,7 @@ pub(crate) struct CommitLayout {
 
 impl CommitLayout {
     /// The index among the commit's entries of the file at `file` of its files, which come after its description.
-    pub(crate) fn file_entry(&self, file: u32) -> u32 {
+    pub(crate) fn file_entry(&self, file: usize) -> usize {
         self.first_file + file
     }
 
@@ -311,19 +309,19 @@ impl CommitLayout {
     }
 
     /// The rows of `items` within the commit.
-    fn rows(&self, items: Range<u32>) -> Range<u32> {
-        self.tops[items.start as usize]..self.tops[items.end as usize]
+    fn rows(&self, items: Range<usize>) -> Range<u32> {
+        self.tops[items.start]..self.tops[items.end]
     }
 
     /// The row within the commit that shows the row at index `row` of the rows of a hunk, whose items are `items`.
-    fn commit_row(&self, items: Range<u32>, row: u32) -> Option<u32> {
-        (items.start..items.end).find_map(|index| match self.items[index as usize] {
+    fn commit_row(&self, items: Range<usize>, row: u32) -> Option<u32> {
+        items.into_iter().find_map(|index| match self.items[index] {
             Item::DescriptionLines { start, end, .. } | Item::Rows { start, end, .. }
                 if (start..end).contains(&row) =>
             {
-                Some(self.tops[index as usize] + row - start)
+                Some(self.tops[index] + row - start)
             }
-            Item::DescriptionPlaceholder | Item::Whole { .. } if row == 0 => Some(self.tops[index as usize]),
+            Item::DescriptionPlaceholder | Item::Whole { .. } if row == 0 => Some(self.tops[index]),
             _ => None,
         })
     }
@@ -338,7 +336,7 @@ impl CommitLayout {
         key: (Option<Revision>, Option<Revision>, SplitMode),
     ) {
         self.key = key;
-        self.first_file = commit.first_file_entry() as u32;
+        self.first_file = commit.first_file_entry();
         self.items.clear();
         self.tops.clear();
         self.entries.clear();
@@ -355,8 +353,8 @@ impl CommitLayout {
             self.lay_out_description(description, on_entries.get(&0).map(Vec::as_slice));
         }
         for (index, file) in commit.files().iter().enumerate() {
-            let entry = commit.file_entry(index) as u32;
-            self.lay_out_file(index as u32, file, on_entries.get(&entry).map(Vec::as_slice));
+            let entry = commit.file_entry(index);
+            self.lay_out_file(index, file, on_entries.get(&entry).map(Vec::as_slice));
         }
 
         let end = self
@@ -370,16 +368,16 @@ impl CommitLayout {
     /// lines are those of its one hunk, which has no header, or the one line that stands for a description without
     /// lines.
     fn lay_out_description(&mut self, description: &DescriptionModel, comments: Option<&[InlineComment]>) {
-        let start = self.len();
-        let hunks_start = self.hunks.len() as u32;
-        let comments_start = self.comments.len() as u32;
+        let start = self.items.len();
+        let hunks_start = self.hunks.len();
+        let comments_start = self.comments.len();
         let count = description.lines.len() as u32;
         self.push(Item::DescriptionHeader);
         let mut unplaced = UnplacedComments::new(comments);
         unplaced.place_without_line(self, Under::Entry(0));
 
         // The lines run in one item, which each comment splits.
-        let hunk_start = self.len();
+        let hunk_start = self.items.len();
         let (first_row, first_line) = (self.row_lines.len(), self.line_rows.len());
         let shown = count.max(1);
         self.row_lines.extend((0..shown).map(|line| [Some(line), Some(line)]));
@@ -412,9 +410,9 @@ impl CommitLayout {
             self.push(Item::DescriptionPlaceholder);
         }
         self.hunks.push(HunkSpan {
-            items: hunk_start..self.len(),
-            rows: (first_row as u32)..self.row_lines.len() as u32,
-            lines: (first_line as u32)..self.line_rows.len() as u32,
+            items: hunk_start..self.items.len(),
+            rows: first_row..self.row_lines.len(),
+            lines: first_line..self.line_rows.len(),
         });
 
         unplaced.place_rest(self, Under::Entry(0));
@@ -422,11 +420,11 @@ impl CommitLayout {
     }
 
     /// Lays out the file at index `file_index` of its commit, with `comments` under the lines that they refer to.
-    fn lay_out_file(&mut self, file_index: u32, file: &FileModel, comments: Option<&[InlineComment]>) {
+    fn lay_out_file(&mut self, file_index: usize, file: &FileModel, comments: Option<&[InlineComment]>) {
         let entry = self.file_entry(file_index);
-        let start = self.len();
-        let hunks_start = self.hunks.len() as u32;
-        let comments_start = self.comments.len() as u32;
+        let start = self.items.len();
+        let hunks_start = self.hunks.len();
+        let comments_start = self.comments.len();
         self.push(Item::File { file: file_index });
         let mut unplaced = UnplacedComments::new(comments);
         unplaced.place_without_line(self, Under::Entry(entry));
@@ -435,19 +433,19 @@ impl CommitLayout {
             Some(ShapeBody::Text(text)) => {
                 let split = file.splits(self.key.2);
                 for (hunk_index, hunk) in text.hunks.iter().enumerate() {
-                    self.lay_out_hunk(file_index, hunk_index as u32, text, hunk, split, &mut unplaced);
+                    self.lay_out_hunk(file_index, hunk_index, text, hunk, split, &mut unplaced);
                 }
             }
             Some(ShapeBody::Whole { .. }) => {
-                let hunk_start = self.len();
+                let hunk_start = self.items.len();
                 self.push(Item::Whole { file: file_index });
                 let (first_row, first_line) = (self.row_lines.len(), self.line_rows.len());
                 self.row_lines.push([Some(0), Some(0)]);
                 self.line_rows.push(0);
                 self.hunks.push(HunkSpan {
-                    items: hunk_start..self.len(),
-                    rows: (first_row as u32)..self.row_lines.len() as u32,
-                    lines: (first_line as u32)..self.line_rows.len() as u32,
+                    items: hunk_start..self.items.len(),
+                    rows: first_row..self.row_lines.len(),
+                    lines: first_line..self.line_rows.len(),
                 });
             }
             None => {
@@ -465,14 +463,14 @@ impl CommitLayout {
     /// otherwise, with the comments of `unplaced` that refer to its lines under their rows.
     fn lay_out_hunk(
         &mut self,
-        file: u32,
-        hunk_index: u32,
+        file: usize,
+        hunk_index: usize,
         text: &TextShape,
         hunk: &HunkShape,
         split: bool,
         unplaced: &mut UnplacedComments<'_>,
     ) {
-        let start = self.len();
+        let start = self.items.len();
         self.push(Item::Hunk { file, hunk: hunk_index });
         let kinds = text.row_kinds(hunk).collect_vec();
 
@@ -544,33 +542,29 @@ impl CommitLayout {
         }
 
         self.hunks.push(HunkSpan {
-            items: start..self.len(),
-            rows: (first_row as u32)..self.row_lines.len() as u32,
-            lines: (first_line as u32)..self.line_rows.len() as u32,
+            items: start..self.items.len(),
+            rows: first_row..self.row_lines.len(),
+            lines: first_line..self.line_rows.len(),
         });
-    }
-
-    fn len(&self) -> u32 {
-        self.items.len() as u32
     }
 
     /// Adds the entry whose items start at `start`, whose hunks start at `hunks_start` and whose comments, `comments`,
     /// start at the slot `comments_start`, once its items are laid out.
-    fn push_entry(&mut self, start: u32, hunks_start: u32, comments_start: u32, comments: Option<&[InlineComment]>) {
-        let texts_start = self.texts.len() as u32;
+    fn push_entry(&mut self, start: usize, hunks_start: usize, comments_start: usize, comments: Option<&[InlineComment]>) {
+        let texts_start = self.texts.len();
         self.texts
             .extend(comments.unwrap_or_default().iter().filter_map(|comment| comment.text));
-        self.texts[texts_start as usize..].sort_unstable_by_key(|text| (text.side, text.last));
-        let longest_text = self.texts[texts_start as usize..]
+        self.texts[texts_start..].sort_unstable_by_key(|text| (text.side, text.last));
+        let longest_text = self.texts[texts_start..]
             .iter()
             .map(|text| text.last.index() - text.first.index())
             .max()
             .unwrap_or(0);
         self.entries.push(EntrySpan {
-            items: start..self.len(),
-            hunks: hunks_start..self.hunks.len() as u32,
-            comments: comments_start..self.comments.len() as u32,
-            texts: texts_start..self.texts.len() as u32,
+            items: start..self.items.len(),
+            hunks: hunks_start..self.hunks.len(),
+            comments: comments_start..self.comments.len(),
+            texts: texts_start..self.texts.len(),
             longest_text,
         });
     }
@@ -587,12 +581,12 @@ impl CommitLayout {
 
     /// Adds the items of `comment`, whose text starts at `first` and which shows under `under`.
     fn push_comment(&mut self, comment: &InlineComment, first: Under, under: Under) {
-        let slot = self.comments.len() as u32;
+        let slot = self.comments.len();
         self.comments.push(PlacedComment {
             id: comment.id,
             first,
             under,
-            item: self.len(),
+            item: self.items.len(),
         });
         self.push(Item::Comment {
             slot,
@@ -610,20 +604,20 @@ pub(crate) struct PlacedComment {
     pub(crate) first: Under,
 
     pub(crate) under: Under,
-    item: u32,
+    item: usize,
 }
 
 /// The node of a commit that a comment on text shows under: the entry, for a comment at the start of its text or on a
 /// line that no hunk shows, or a line.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Under {
-    Entry(u32),
+    Entry(usize),
 
     /// A line of a hunk of an entry. `line` is the line's index among the hunk's lines, so side by side it names one
     /// side of a row.
     Line {
-        entry: u32,
-        hunk: u32,
+        entry: usize,
+        hunk: usize,
         line: u32,
     },
 }
@@ -642,23 +636,23 @@ pub(crate) enum Item {
     DescriptionPlaceholder,
 
     /// The header of a file.
-    File { file: u32 },
+    File { file: usize },
 
     /// What stands in for the hunks of a file whose diff isn't ready or failed.
-    DiffPlaceholder { file: u32 },
+    DiffPlaceholder { file: usize },
 
     /// The header of a hunk.
-    Hunk { file: u32, hunk: u32 },
+    Hunk { file: usize, hunk: usize },
 
     /// The rows of a hunk from `start` to `end`: its lines inline, or its rows side by side, which show a line on each
     /// side.
-    Rows { file: u32, hunk: u32, start: u32, end: u32 },
+    Rows { file: usize, hunk: usize, start: u32, end: u32 },
 
     /// The one line of a file without hunks of text, which describes the change.
-    Whole { file: u32 },
+    Whole { file: usize },
 
     /// The lines of the comment in the slot `slot` of the commit's comments.
-    Comment { slot: u32, lines: u32 },
+    Comment { slot: usize, lines: u32 },
 }
 
 impl Item {
@@ -686,15 +680,15 @@ pub(crate) struct Row {
 /// The items of an entry, its hunks, and its comments.
 #[derive(Clone, Debug)]
 struct EntrySpan {
-    items: Range<u32>,
-    hunks: Range<u32>,
+    items: Range<usize>,
+    hunks: Range<usize>,
 
     /// The slots of the comments that show under the entry and its lines.
-    comments: Range<u32>,
+    comments: Range<usize>,
 
     /// The texts of its comments in [`CommitLayout::texts`], sorted by side and then by the last line, so that the
     /// comments on a line are found by its number.
-    texts: Range<u32>,
+    texts: Range<usize>,
 
     /// The most lines that a text of `texts` spans after its first.
     longest_text: u32,
@@ -703,9 +697,9 @@ struct EntrySpan {
 /// The items of a hunk, and its rows in [`CommitLayout::row_lines`] and its lines in [`CommitLayout::line_rows`].
 #[derive(Clone, Debug)]
 struct HunkSpan {
-    items: Range<u32>,
-    rows: Range<u32>,
-    lines: Range<u32>,
+    items: Range<usize>,
+    rows: Range<usize>,
+    lines: Range<usize>,
 }
 
 /// A comment of a commit, with what its layout needs.
@@ -883,8 +877,8 @@ impl CommitModel {
     /// on the same range of commits as the commit, since another range shows other versions of the file. Each entry's
     /// comments are sorted by the lines that they show under. The comments on commits, files and folders show in the
     /// stack and the files panes instead.
-    fn comments_by_entry(&self, index: usize, comments: &Comments) -> HashMap<u32, Vec<InlineComment>> {
-        let mut on_entries: HashMap<u32, Vec<InlineComment>> = HashMap::new();
+    fn comments_by_entry(&self, index: usize, comments: &Comments) -> HashMap<usize, Vec<InlineComment>> {
+        let mut on_entries: HashMap<usize, Vec<InlineComment>> = HashMap::new();
         let changes = self.changes().iter().collect_vec();
         // Only the stack's document and the documents of ranges of several commits show comments, so a commit that
         // isn't a range is at its index in the stack.
@@ -912,7 +906,7 @@ impl CommitModel {
                     continue;
                 }
             };
-            on_entries.entry(entry as u32).or_default().push(InlineComment {
+            on_entries.entry(entry).or_default().push(InlineComment {
                 id: comment.id,
                 // A sent comment folds to one line.
                 lines: match comment.sent {

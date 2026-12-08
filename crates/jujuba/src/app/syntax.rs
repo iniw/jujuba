@@ -320,16 +320,13 @@ impl App {
     /// its error, which is complete.
     pub(super) fn draws_complete(&self, document: &Document, rows: impl IntoIterator<Item = u32>) -> bool {
         // The chunk of the previous row, which most rows share, so that only a row of another chunk is looked up.
-        let mut previous: Option<(usize, u32, u32, u32)> = None;
+        let mut previous: Option<(usize, usize, usize, u32)> = None;
         rows.into_iter().all(|row| match document.layout.row(row) {
             Some(Row {
                 commit,
                 item: Item::DiffPlaceholder { file },
                 ..
-            }) => matches!(
-                document.commits[commit].files()[file as usize].diff,
-                DiffState::Failed(_)
-            ),
+            }) => matches!(document.commits[commit].files()[file].diff, DiffState::Failed(_)),
             // A file's header row notes where its semantic diff is unavailable or hunks show the word mode instead,
             // which is known only once the semantic diff is no longer pending.
             Some(Row {
@@ -337,7 +334,7 @@ impl App {
                 item: Item::File { file },
                 ..
             }) => {
-                let file = &document.commits[commit].files()[file as usize];
+                let file = &document.commits[commit].files()[file];
                 !matches!(
                     self.semantic_status(&file.path, file.shown_key()),
                     Some(SemanticStatus::Pending)
@@ -357,9 +354,9 @@ impl App {
                     if previous.replace((commit, file, hunk, chunk)) == Some((commit, file, hunk, chunk)) {
                         return true;
                     }
-                    let file = &document.commits[commit].files()[file as usize];
+                    let file = &document.commits[commit].files()[file];
                     file.full.is_some()
-                        && self.is_highlighted(&file.path, file.shown_key(), std::iter::once((hunk, chunk)))
+                        && self.is_highlighted(&file.path, file.shown_key(), std::iter::once((hunk as u32, chunk)))
                 }),
             _ => true,
         })
@@ -543,7 +540,7 @@ impl App {
             }
         }
 
-        let mut visible_files: Vec<(usize, u32)> = Vec::new();
+        let mut visible_files: Vec<(usize, usize)> = Vec::new();
         for row in window.rows(scroll..scroll + height) {
             if let Some(Row {
                 commit,
@@ -558,7 +555,7 @@ impl App {
         let visible_files = visible_files
             .into_iter()
             .map(|(commit, file)| {
-                let file = &document.commits[commit].files()[file as usize];
+                let file = &document.commits[commit].files()[file];
                 FileKey::new(&file.path, file.shown_key())
             })
             .collect();
@@ -784,7 +781,7 @@ impl Document {
     /// Adds the files of the rows `rows`, with their full diffs and the chunks of the rows, to `files`.
     fn add_rows(&self, rows: impl IntoIterator<Item = u32>, files: &mut FilesAround) {
         // The chunk of the previous line, which most lines share, so that only a line of another chunk adds one.
-        let mut previous: Option<(usize, u32, u32, u32)> = None;
+        let mut previous: Option<(usize, usize, usize, u32)> = None;
         for row in rows {
             let Some(Row {
                 commit,
@@ -804,7 +801,7 @@ impl Document {
                 if previous.replace((commit, file, hunk, chunk)) == Some((commit, file, hunk, chunk)) {
                     continue;
                 }
-                let file = &self.commits[commit].files()[file as usize];
+                let file = &self.commits[commit].files()[file];
                 let Some(full) = &file.full else { continue };
                 // The full diff is the one that the file shows, of its own versions or of the outdated ones.
                 let key = FileKey::new(&file.path, file.shown_key());
@@ -812,7 +809,7 @@ impl Document {
                     diff: full.clone(),
                     chunks: HashSet::new(),
                 });
-                around.chunks.insert((hunk, chunk));
+                around.chunks.insert((hunk as u32, chunk));
             }
         }
     }
