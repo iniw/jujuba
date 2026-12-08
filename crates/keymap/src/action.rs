@@ -282,10 +282,9 @@ pub enum Action {
     /// with this key.
     Input(KeyEvent),
 
-    /// Switches the diff pane between inline diffs, which show the removed and the added lines one below the other, and
-    /// side-by-side diffs, which show the removed lines on the left and the added lines on the right.
-    #[strum(message = "Inline ↔ side by side")]
-    ToggleSplit,
+    /// Cycles the diff pane through auto, inline and split.
+    #[strum(message = "Split mode")]
+    CycleSplitMode,
 
     /// Switches the files pane between a file tree and a flat list.
     #[strum(message = "Tree ↔ flat list")]
@@ -361,7 +360,7 @@ impl Action {
             | Self::AlignMiddle
             | Self::AlignBottom
             | Self::CycleDiffMode
-            | Self::ToggleSplit
+            | Self::CycleSplitMode
             | Self::ToggleFileTree
             | Self::ToggleFilesPane
             | Self::ToggleStackPane => Group::View,

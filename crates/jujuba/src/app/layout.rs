@@ -11,7 +11,10 @@ use outline::{Level, Node};
 use review::{CommentId, CommentTarget};
 
 use crate::{
-    app::comments::{Comments, MAX_INLINE_LINES},
+    app::{
+        SplitMode,
+        comments::{Comments, MAX_INLINE_LINES},
+    },
     commits::{CommitModel, DescriptionModel, DiffState, FileModel, FileStatus, Revision, index32},
     content::{HunkShape, ShapeBody, TextShape},
 };
@@ -24,8 +27,8 @@ mod tests;
 pub(crate) struct Layout {
     commits: Vec<CommitLayout>,
 
-    /// Whether the hunks show side by side, with the removed lines on the left and the added lines on the right.
-    split: bool,
+    /// How the hunks arrange the old and new lines.
+    split: SplitMode,
 
     /// The first row of each commit, followed by the number of rows of the document.
     tops: Vec<u32>,
@@ -39,9 +42,8 @@ pub(crate) struct Layout {
 
 impl Layout {
     /// Lays out the commits whose model or comments changed since the last layout, and keeps the others, with the
-    /// comments under their nodes, or without comments if `comments` is `None`, and with the hunks side by side if
-    /// `split`. Returns whether a layout changed.
-    pub(crate) fn update(&mut self, commits: &[CommitModel], comments: Option<&Comments>, split: bool) -> bool {
+    /// comments under their nodes and the hunks arranged according to `split`. Returns whether a layout changed.
+    pub(crate) fn update(&mut self, commits: &[CommitModel], comments: Option<&Comments>, split: SplitMode) -> bool {
         self.split = split;
         // A range of several commits shows the comments on the ranges and the commits in it.
         let key = |commit: &CommitModel| {
@@ -265,8 +267,8 @@ impl Layout {
 /// The layout of one commit.
 #[derive(Default)]
 pub(crate) struct CommitLayout {
-    /// The revisions of the commit and of its comments that the layout shows, and whether its hunks show side by side.
-    key: (Option<Revision>, Option<Revision>, bool),
+    /// The revisions of the commit and its comments, and the split mode of the layout.
+    key: (Option<Revision>, Option<Revision>, SplitMode),
 
     /// The index among the commit's entries of its first file, after its description if it has one.
     first_file: u32,
@@ -333,7 +335,7 @@ impl CommitLayout {
         commit: &CommitModel,
         index: usize,
         comments: Option<&Comments>,
-        key: (Option<Revision>, Option<Revision>, bool),
+        key: (Option<Revision>, Option<Revision>, SplitMode),
     ) {
         self.key = key;
         self.first_file = index32(commit.first_file_entry());
@@ -942,8 +944,12 @@ impl CommitModel {
 
 impl FileModel {
     /// Whether the hunks of the file show side by side, where `split` says whether the pane shows hunks side by side.
-    /// An added or deleted file shows inline, because side by side would leave one half of the pane empty.
-    fn splits(&self, split: bool) -> bool {
-        split && self.status == FileStatus::Modified
+    /// Auto shows an added or deleted file inline because one half of the pane would be empty.
+    fn splits(&self, split: SplitMode) -> bool {
+        match split {
+            SplitMode::Inline => false,
+            SplitMode::Auto => self.status == FileStatus::Modified,
+            SplitMode::Split => true,
+        }
     }
 }

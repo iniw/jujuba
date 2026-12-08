@@ -8,7 +8,7 @@ use keymap::Key;
 use model::{DiffMode, RepoPath};
 
 use crate::app::{
-    App, Effect, ErrorChain, MIN_SPLIT_WIDTH,
+    App, Effect, ErrorChain,
     availability::{Place, Unavailability},
     editor::TargetError,
     marks::MarkCount,
@@ -174,10 +174,6 @@ pub(crate) enum Warning {
 
     #[display("The stack has no commits")]
     NoCommits,
-
-    /// The diff pane is too narrow for side by side, so it shows the diff inline.
-    #[display("Side by side needs {MIN_SPLIT_WIDTH} columns, so the diff shows inline")]
-    TooNarrowToSplit,
 
     /// The file at this path is too large for this diff mode to highlight its words.
     #[display("Diff mode: {_0}, but {_1} is too large to highlight words")]

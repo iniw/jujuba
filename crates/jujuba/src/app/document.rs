@@ -11,6 +11,7 @@ use outline::{Level, Node, Tree};
 
 use crate::{
     app::{
+        SplitMode,
         comments::Comments,
         layout::{Item, Layout, Row},
     },
@@ -119,9 +120,9 @@ impl Document {
         true
     }
 
-    /// Lays out the commits that changed, with `comments` under their nodes, or without comments if `comments` is
-    /// `None`, and with the hunks side by side if `split`, and returns whether the layout changed.
-    pub(super) fn update_layout(&mut self, comments: Option<&Comments>, split: bool) -> bool {
+    /// Lays out the changed commits with `comments` under their nodes and the hunks arranged according to `split`.
+    /// Returns whether the layout changed.
+    pub(super) fn update_layout(&mut self, comments: Option<&Comments>, split: SplitMode) -> bool {
         self.layout.update(&self.commits, comments, split)
     }
 

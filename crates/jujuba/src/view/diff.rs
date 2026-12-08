@@ -22,7 +22,7 @@ use syntax::Span;
 use crate::{
     app::{
         App, CHUNK_ROWS, ChunkRef, ErrorChain, EvolutionPlace, Focused, Item, Loading, MatchText, NoSemantic, NodeRef,
-        Pane, PlainReason, Pulse, Row, SemanticStatus, Under, origin_label,
+        Pane, PlainReason, Pulse, Row, SemanticStatus, SplitMode, Under, origin_label,
     },
     commits::{CommitModel, DescriptionLines, DiffKey, DiffState, FileModel, FileStatus, index32},
     content::{DiffShape, ShapeBody, TextDiff},
@@ -278,7 +278,7 @@ fn header(app: &App) -> Vec<Field> {
     }
 
     // Side by side needs a wide pane, and a narrower one shows the hunks inline.
-    if app.view_options().split && !app.splits() {
+    if app.view_options().split == SplitMode::Auto && app.diff_layout_mode() == SplitMode::Inline {
         header.push(Field::text(Kind::Note, "inline: too narrow"));
     }
 

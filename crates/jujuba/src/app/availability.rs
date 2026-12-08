@@ -97,7 +97,7 @@ impl App {
 
             Action::OpenPicker(_) => require(depth == Depth::Stack, Unavailability::Only(Place::StackPane)),
             Action::ToggleFileTree => require(depth == Depth::Files, Unavailability::Only(Place::FilesPane)),
-            Action::CycleDiffMode | Action::ToggleSplit => {
+            Action::CycleDiffMode | Action::CycleSplitMode => {
                 require(depth == Depth::Diff, Unavailability::Only(Place::DiffPane))
             }
         }

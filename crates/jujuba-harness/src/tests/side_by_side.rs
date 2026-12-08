@@ -67,7 +67,7 @@ fn paired_lines() -> TestRepo {
 /// Side by side, a modified file shows its old and new lines next to each other, and an added file shows inline, as its
 /// old side would stay empty.
 #[tokio::test(flavor = "multi_thread")]
-async fn side_by_side_shows_an_added_file_inline() {
+async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a.rs", Some("fn a() {}\n"))]);
@@ -89,6 +89,19 @@ async fn side_by_side_shows_an_added_file_inline() {
     let is_split = |text: &str| rows.iter().find(|row| row.contains(text)).map(|row| row.contains('│'));
     assert_eq!(is_split("+fn a() -> u32 { 1 }"), Some(true), "{}", app.screen());
     assert_eq!(is_split("+fn b() {}"), Some(false), "{}", app.screen());
+
+    app.keys("ll v vhh").await;
+    app.resize(120, 40);
+    let screen = app.screen();
+    assert!(
+        screen
+            .pane("Diff")
+            .rows
+            .iter()
+            .any(|row| row.contains("+fn b() {}") && row.contains('│')),
+        "{screen}"
+    );
+    assert!(!screen.contains("inline: too narrow"), "{screen}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

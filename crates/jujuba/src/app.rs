@@ -315,7 +315,7 @@ impl App {
             view_options: ViewOptions {
                 stack_pane: true,
                 files_pane: true,
-                split: true,
+                split: SplitMode::Auto,
                 folds: outline::Folds::default(),
                 diff_mode: DiffMode::default(),
             },
@@ -629,9 +629,14 @@ impl App {
             .map_or(&DocumentKey::Stack, |scope| scope.key())
     }
 
-    /// Whether the diff pane shows the hunks side by side: when the user chose it and the pane is wide enough.
-    pub(crate) fn splits(&self) -> bool {
-        self.view_options.split && Panes::new(self.area(), self).body(Pane::Diff).width >= MIN_SPLIT_WIDTH
+    /// The split mode that the diff pane has room to show.
+    pub(crate) fn diff_layout_mode(&self) -> SplitMode {
+        match self.view_options.split {
+            SplitMode::Auto if Panes::new(self.area(), self).body(Pane::Diff).width < MIN_SPLIT_WIDTH => {
+                SplitMode::Inline
+            }
+            mode => mode,
+        }
     }
 
     /// The stack's document, whose commits the stack and files panes, the marks, the comments and the lists refer to.
@@ -1020,11 +1025,12 @@ impl App {
                 self.open_list(ListKind::Unreviewed, self.under_list(ListKind::Unreviewed));
             }
 
-            Action::ToggleSplit => {
-                self.view_options.split = !self.view_options.split;
-                if self.view_options.split && !self.splits() {
-                    self.notify(Warning::TooNarrowToSplit);
-                }
+            Action::CycleSplitMode => {
+                self.view_options.split = match self.view_options.split {
+                    SplitMode::Auto => SplitMode::Inline,
+                    SplitMode::Inline => SplitMode::Split,
+                    SplitMode::Split => SplitMode::Auto,
+                };
             }
             Action::ToggleFileTree => {
                 let folds = &mut self.view_options.folds;
@@ -1126,7 +1132,7 @@ impl App {
         let anchor = self.anchor();
         let tree_rebuilt = self.stack_document.rebuild_tree();
 
-        let split = self.splits();
+        let split = self.diff_layout_mode();
         let layout_changed = self.stack_document.update_layout(Some(&self.comments), split);
         let commits = &self.stack_document.commits;
         if layout_changed || self.comments.order_is_stale() {
@@ -1636,8 +1642,8 @@ pub(crate) struct ViewOptions {
 
     pub(crate) files_pane: bool,
 
-    /// Whether the diff pane shows the hunks side by side rather than inline, where it is wide enough.
-    pub(crate) split: bool,
+    /// How the diff pane arranges the old and new lines.
+    pub(crate) split: SplitMode,
 
     /// Which folders the files pane shows as rows, which of them are closed, and whether it shows a tree of
     /// directories rather than a flat list of paths.
@@ -1645,6 +1651,17 @@ pub(crate) struct ViewOptions {
 
     /// What the diff pane highlights within the changed lines of every file.
     pub(crate) diff_mode: DiffMode,
+}
+
+/// How the diff pane arranges the old and new lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display, serde::Serialize, serde::Deserialize)]
+#[strum(serialize_all = "lowercase")]
+pub(crate) enum SplitMode {
+    // Postcard encodes Inline and Auto as 0 and 1, the same bytes as the saved false and true settings.
+    #[default]
+    Inline,
+    Auto,
+    Split,
 }
 
 /// Displays an error with its chain of causes, as `error: cause: cause`.

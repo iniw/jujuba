@@ -429,7 +429,7 @@ impl App {
     /// when it or the progress of the stack changed, and returns whether it rebuilt a tree. Only the documents of
     /// ranges show comments and progress, because the files of an interdiff belong to no commit of the stack.
     pub(super) fn refresh_documents(&mut self) -> bool {
-        let split = self.splits();
+        let split = self.diff_layout_mode();
         let stack_progress = self.progress.revision();
         let commits = &self.stack_document.commits;
         let indices = self.stack.as_ref().map(|stack| &stack.indices);

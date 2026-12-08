@@ -7,7 +7,7 @@ use rstest::rstest;
 
 use crate::{
     app::{
-        Comments,
+        Comments, SplitMode,
         layout::{Item, Layout, Row},
     },
     commits::{CommitDetails, CommitModel, tests::file},
@@ -66,7 +66,11 @@ fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
     let commits = commits();
     let tree = tree(&commits);
     let mut layout = Layout::default();
-    layout.update(&commits, Some(&Comments::default()), split);
+    layout.update(
+        &commits,
+        Some(&Comments::default()),
+        if split { SplitMode::Auto } else { SplitMode::Inline },
+    );
 
     for line in tree.nodes(Level::Line) {
         let rows = layout.rows_of(line);
@@ -108,7 +112,7 @@ fn nodes_take_the_rows_of_their_children() {
     let commits = commits();
     let tree = tree(&commits);
     let mut layout = Layout::default();
-    layout.update(&commits, Some(&Comments::default()), false);
+    layout.update(&commits, Some(&Comments::default()), SplitMode::Inline);
 
     for level in [Level::Commit, Level::Entry, Level::Hunk] {
         for node in tree.nodes(level) {
@@ -147,10 +151,10 @@ fn nodes_take_the_rows_of_their_children() {
 fn a_commit_that_didn_t_change_keeps_its_layout() {
     let mut commits = commits();
     let mut layout = Layout::default();
-    layout.update(&commits, Some(&Comments::default()), false);
+    layout.update(&commits, Some(&Comments::default()), SplitMode::Inline);
 
     assert!(
-        !layout.update(&commits, Some(&Comments::default()), false),
+        !layout.update(&commits, Some(&Comments::default()), SplitMode::Inline),
         "nothing changed"
     );
 
@@ -161,7 +165,7 @@ fn a_commit_that_didn_t_change_keeps_its_layout() {
         Vec::new(),
         SizeLimits::default(),
     );
-    assert!(layout.update(&commits, Some(&Comments::default()), false));
+    assert!(layout.update(&commits, Some(&Comments::default()), SplitMode::Inline));
 
     let tree = tree(&commits);
     let second = tree.root().child(1).expect("the stack has two commits");

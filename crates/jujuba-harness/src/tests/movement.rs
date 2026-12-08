@@ -133,7 +133,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", " B", ESC),
         ("", " w", ESC),
         ("", " t", " t"),
-        ("", " v", " v"),
+        ("", " v", " v v"),
         ("", " ps", " ps"),
         ("", " pf", " pf"),
         ("", "r", "u"),

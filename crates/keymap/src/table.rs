@@ -213,7 +213,7 @@ static SETTINGS_MENU: &[Binding] = &[
     Binding::new(Key::char('w'), &[Action::OpenPicker(Picker::Workspace)]),
     Binding::new(Key::char('t'), &[Action::ToggleFileTree]),
     Binding::new(Key::char('d'), &[Action::CycleDiffMode]),
-    Binding::new(Key::char('v'), &[Action::ToggleSplit]),
+    Binding::new(Key::char('v'), &[Action::CycleSplitMode]),
     Binding::new(Key::char('p'), &[Action::OpenMenu(Menu::Panes)]),
 ];
 
