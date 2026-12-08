@@ -108,8 +108,8 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
 }
 
 /// A commit without a description has a hunk with one line that says so, but nothing to review there: the
-/// description's progress is `0/0`, complete, `r` doesn't apply to it nor marks it with the commit, and the commit's
-/// progress counts its files.
+/// description's progress is `0/0`, complete, `r` on the commit doesn't mark it, `r` inside it moves to the next
+/// unreviewed node without marking anything, and the commit's progress counts its files.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing() {
     let mut repo = TestRepo::init();
@@ -134,26 +134,33 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
         app.screen()
     );
 
-    // `r` doesn't apply to the description, and says why.
+    // `r` on the empty description's hunk moves to the next unreviewed hunk without marking anything.
     app.keys("hr").await;
     let screen = app.screen();
-    assert!(
-        statusline(&mut app).contains("`r` has nothing to review in an empty description"),
-        "{screen}"
-    );
+    assert!(focus_path(&mut app).ends_with("› a.rs › hunk 1/1"), "{screen}");
     assert!(screen.pane("Stack").header.contains(" 0/1 "), "{screen}");
     let unreviewed = screen.pane("Unreviewed").rows;
     assert!(unreviewed.len() == 1 && unreviewed[0].contains("a.rs"), "{screen}");
 
-    // On the description's line and on its row in the files pane, `r` says the same.
-    for keys in ["lr", "hhr"] {
-        app.keys(keys).await;
-        assert!(
-            statusline(&mut app).contains("`r` has nothing to review in an empty description"),
-            "{}",
-            app.screen()
-        );
-    }
+    // On the description's line and on its row in the files pane, `r` moves to the next unreviewed node at that level.
+    app.keys("hkllr").await;
+    assert!(
+        focus_path(&mut app).ends_with("› a.rs › hunk 1/1 › 1"),
+        "{}",
+        app.screen()
+    );
+    app.keys("hhkr").await;
+    assert!(focus_path(&mut app).ends_with("› a.rs"), "{}", app.screen());
+    assert!(app.screen().pane("Stack").header.contains(" 0/1 "), "{}", app.screen());
+
+    // When nothing else is left to review, `r` on the empty description says so without marking anything.
+    app.keys("rkr").await;
+    assert!(
+        statusline(&mut app).contains("Nothing left to review"),
+        "{}",
+        app.screen()
+    );
+    assert!(focus_path(&mut app).ends_with("› description"), "{}", app.screen());
 }
 
 /// A new working copy, which is empty and has no description, has nothing to review: its progress is `0/0`, complete,

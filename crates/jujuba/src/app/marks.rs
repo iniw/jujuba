@@ -191,10 +191,20 @@ impl App {
     /// reviewed: the list's next item, or else the next node at the selection's level, or the next entry in a range of
     /// several commits. It closes extend mode after a mark, because the next unreviewed node becomes the whole
     /// selection, and also after an unmark, so that `r` leaves the same mode either way.
+    ///
+    /// On an empty description, which has nothing to review, it moves to the next unreviewed node without marking
+    /// anything.
     pub(super) fn toggle_reviewed(&mut self) {
         let Ok(scope) = self.mark_scope() else {
             return;
         };
+        if scope == MarkScope::Selection && self.selects_empty_description() {
+            if !self.go_to_next_unreviewed() {
+                self.notify(Info::Emptied(Emptied::Review));
+            }
+            self.modes.stop_extending();
+            return;
+        }
         let is_combined = scope == MarkScope::EntriesInCommits;
         let units = match scope {
             MarkScope::ListItems => Some(self.list_units()),
@@ -266,7 +276,7 @@ impl App {
     /// list, whose items are evolution entries. Marks belong to the full commit, so nothing is marked on an entry of a
     /// commit either, except the items of the unreviewed list, which are hunks and descriptions of the full commit
     /// whatever entry the panes show. Nothing is marked in the diff pane of several commits, whose nodes belong to no
-    /// one commit, or inside an empty description, which has nothing to review, or in a stack without commits.
+    /// one commit, or in a stack without commits.
     pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
         let list = self.list().map(|list| list.kind());
         match list {
@@ -292,9 +302,6 @@ impl App {
         ) {
             (Depth::Files, Some(false)) => Ok(MarkScope::EntriesInCommits),
             (Depth::Diff, None | Some(false)) => Err(Unavailability::Only(Place::OneCommitInDiffPane)),
-            (Depth::Files | Depth::Diff, _) if self.selects_empty_description() => {
-                Err(Unavailability::NothingToReviewInEmptyDescription)
-            }
             _ => Ok(MarkScope::Selection),
         }
     }
@@ -609,9 +616,7 @@ impl App {
         true
     }
 
-    /// Whether the part of the selection that the keys move is inside an empty description. The hints ask for it on
-    /// every frame, so it only looks at the ends of the selection, which are in one entry when everything between them
-    /// is.
+    /// Whether the part of the selection that the keys move is inside an empty description.
     fn selects_empty_description(&self) -> bool {
         let tree = &self.stack_document.tree;
         let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {

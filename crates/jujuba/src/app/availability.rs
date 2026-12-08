@@ -128,10 +128,6 @@ pub(crate) enum Unavailability {
     #[display("has no newer version to go to")]
     NoNewerVersion,
 
-    /// An empty description shows a placeholder, which isn't something to review.
-    #[display("has nothing to review in an empty description")]
-    NothingToReviewInEmptyDescription,
-
     /// The stack is loaded and has no commits, so the selection is empty.
     #[display("has no commits to mark")]
     NoCommits,
