@@ -117,7 +117,7 @@ impl StackPaneLines {
         // A stable sort keeps the comments under one commit in the order of the comments list.
         comments.sort_by_key(|&(commit, _)| commit);
         let mut comments = comments.into_iter().peekable();
-        let count = app.commits().len() + app.base().len();
+        let count = app.commits().len() + app.shown_base().len();
         let mut lines = Vec::with_capacity(count + comments.len());
         for commit in 0..count {
             lines.push(StackLine::Commit(commit));

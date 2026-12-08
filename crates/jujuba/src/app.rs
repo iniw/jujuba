@@ -734,9 +734,12 @@ impl App {
         self.stack.as_ref().map_or("", |stack| stack.graph.continuation(commit))
     }
 
-    /// The base commits of the range, below its commits.
-    pub(crate) fn base(&self) -> &[repo::CommitMetadata] {
-        self.stack.as_ref().map_or(&[], |stack| stack.stack.base())
+    /// The base commits that the stack pane shows below the review range.
+    pub(crate) fn shown_base(&self) -> &[repo::CommitMetadata] {
+        self.stack
+            .as_ref()
+            .filter(|stack| stack.shows_base)
+            .map_or(&[], |stack| stack.stack.base())
     }
 
     /// The error of the last load of the stack, while the panes show the stack of an earlier load.

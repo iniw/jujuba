@@ -22,7 +22,8 @@ pub(crate) struct Graph {
 }
 
 impl Graph {
-    /// The graph of commits with the parents `parents`, in the order of `jj log`, on top of `base_len` base commits.
+    /// The graph of commits with the parents `parents`, in the order of `jj log`, on top of `base_len` visible base
+    /// commits.
     pub(crate) fn new(parents: &[&[Parent]], base_len: usize) -> Self {
         let commit_count = parents.len();
         let mut columns: Vec<Option<Target>> = Vec::new();
@@ -54,10 +55,10 @@ impl Graph {
 
             // The first parent continues the commit's column, and each other parent joins the column that waits for
             // it already, or opens one.
-            let mut targets = parents.iter().map(|parent| match *parent {
-                Parent::Stack(index) => Target::Line(index),
-                Parent::Base(index) => Target::Line(commit_count + index),
-                Parent::Elided => Target::Elided,
+            let mut targets = parents.iter().filter_map(|parent| match *parent {
+                Parent::Stack(index) => Some(Target::Line(index)),
+                Parent::Base(index) => (index < base_len).then_some(Target::Line(commit_count + index)),
+                Parent::Elided => Some(Target::Elided),
             });
             columns[own] = targets.next();
             let mut opening = Vec::new();

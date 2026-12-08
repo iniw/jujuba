@@ -48,6 +48,9 @@ pub(super) struct StackModel {
 
     /// The graph of the stack pane.
     pub(super) graph: Graph,
+
+    /// Whether the stack pane shows rows for the base of the review range.
+    pub(super) shows_base: bool,
 }
 
 impl StackModel {
@@ -249,7 +252,9 @@ impl App {
             .iter()
             .map(|commit| commit.parents.as_slice())
             .collect_vec();
-        let graph = Graph::new(&parents, stack.base().len());
+        let shows_base = stack.range().base != repo::Range::default().base;
+        let base_len = if shows_base { stack.base().len() } else { 0 };
+        let graph = Graph::new(&parents, base_len);
         self.generation += 1;
         self.stack = Some(StackModel {
             workspace: self.workspace_name().map(str::to_owned),
@@ -261,6 +266,7 @@ impl App {
             full_diff_commits: Vec::new(),
             selected_commit: None,
             graph,
+            shows_base,
         });
         self.carry_ranges(old_stack.as_ref());
         self.list_documents_again(document);

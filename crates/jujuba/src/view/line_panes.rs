@@ -125,7 +125,7 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) {
             }
             // A base commit shows with the node of an immutable commit, as the default base, `trunk()`, is.
             None => {
-                let base = &app.base()[commit - commits.len()];
+                let base = &app.shown_base()[commit - commits.len()];
                 push_graph(&mut drawn, app, commit, ("◆", theme::IMMUTABLE_NODE));
                 drawn.push(" ", Style::new());
                 for (text, style) in

@@ -17,6 +17,10 @@ async fn opening_a_repository_shows_its_stack() {
 
     assert!(screen.contains("first: add b"), "{screen}");
     assert!(screen.contains("second: add c"), "{screen}");
+    assert!(
+        screen.pane("Stack").rows.iter().all(|row| !row.contains("trunk")),
+        "{screen}"
+    );
 
     // The diff pane shows the newest commit: its description, then its file with its hunk.
     assert!(shows_entry(&screen, "src/c.rs"), "{screen}");
