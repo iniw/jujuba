@@ -5,9 +5,8 @@
 use outline::Part;
 
 use crate::{
-    app::{App, FilesLine, FilesPaneLines, Loading, Pane, StackLine},
+    app::{App, FilesLineRef, FilesPaneLines, Loading, Pane, StackLineRef},
     commits::{CommitModel, DiffState},
-    view::Panes,
 };
 
 impl App {
@@ -36,7 +35,7 @@ impl App {
             _ => {}
         }
 
-        let panes = Panes::new(self.area(), self);
+        let panes = self.panes();
         let visible = |pane: Pane| {
             let first = self.scrolls.first(pane) as usize;
             first..first + usize::from(panes.body(pane).height)
@@ -46,7 +45,7 @@ impl App {
         let lines = visible(Pane::Stack);
         let lines = &stack.lines[lines.start.min(stack.lines.len())..lines.end.min(stack.lines.len())];
         let commits_complete = lines.iter().all(|line| {
-            let StackLine::Commit(commit) = *line else {
+            let StackLineRef::Commit(commit) = *line else {
                 return true;
             };
             let Some(model) = self.stack_document.commits.get(commit) else {
@@ -63,7 +62,7 @@ impl App {
             let first_file = lines.model.first_file_entry();
             let visible = visible(Pane::Files);
             (visible.start..visible.end.min(lines.count())).all(|line| {
-                let (FilesLine::Row(_), Some(progress), Some(row)) = (lines.line(line), progress, lines.row(line))
+                let (FilesLineRef::Row(_), Some(progress), Some(row)) = (lines.line(line), progress, lines.row(line))
                 else {
                     return true;
                 };

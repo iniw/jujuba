@@ -523,7 +523,7 @@ impl Row<'_> {
 }
 
 /// Whether a row is unchanged, removed or added, with its line numbers.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowKind {
     /// A line that both texts have, shown around a change.
     Context { old: LineNumber, new: LineNumber },
@@ -661,7 +661,7 @@ impl Highlights {
 }
 
 /// What a diff mode highlights within one row.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowHighlight<'a> {
     /// The whole text of the row. The word mode highlights a removed or added line as a whole when it paired the line
     /// with no line of the other side, or when it didn't diff the words of the line and its pair, because they have

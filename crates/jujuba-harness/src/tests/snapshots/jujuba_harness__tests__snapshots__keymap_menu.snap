@@ -1,0 +1,44 @@
+---
+source: crates/jujuba-harness/src/tests/snapshots.rs
+expression: app.screen()
+---
+ ┌ Stack ·  0/10 · trunk()..he… ┐┌ Files · 0 files ─────┐┌ Diff ·   0/1 · +  0 −  0 · description ──────────────────────────────────────────────────────────────┐
+▌│  0/1┊ @ wvzw working copy    ││  0/1┊ description    ││1┊working copy                                                                                        │
+ │  0/3┊ ○ ypyp third           ││                      ││                                                                                                      │
+ │  0/3┊ ○ urvq second          ││                      ││                                                                                                      │
+ │  0/3┊ ○ lwrp first           ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                               ┌ Keymaps ─────────────────────────────┐
+ │                              ││                      ││                                                               │ j, down    Next                      │
+ │                              ││                      ││                                                               │ k, up      Previous                  │
+ │                              ││                      ││                                                               │ h          Parent                    │
+ │                              ││                      ││                                                               │ l          Child                     │
+ │                              ││                      ││                                                               │ H          Back to commits           │
+ │                              ││                      ││                                                               │ L          Back to position          │
+ │                              ││                      ││                                                               │ %          Select all                │
+ │                              ││                      ││                                                               │ v          Extend                    │
+ └──────────────────────────────┘│                      ││                                                               │ r          Toggle reviewed           │
+ ┌ Unreviewed ·  1/10 ──────────┐│                      ││                                                               │ u          Undo                      │
+ │lwrp┊ description             ││                      ││                                                               │ U          Redo                      │
+ │lwrp┊ a.rs                    ││                      ││                                                               │ /          Search                    │
+ │lwrp┊ lib.rs                  ││                      ││                                                               │ [          Older version             │
+ │urvq┊ description             ││                      ││                                                               │ {          Reviewed or first version │
+ │urvq┊ a.rs                    ││                      ││                                                               │ c          Comments…                 │
+ │urvq┊ lib.rs                  ││                      ││                                                               │ s          Lists…                    │
+ │ypyp┊ description             ││                      ││                                                               │ z          View…                     │
+ │ypyp┊ a.rs                    ││                      ││                                                               │ space      Settings…                 │
+ │ypyp┊ lib.rs                  ││                      ││                                                               │ ?          Keymaps…                  │
+ │wvzw┊ description             ││                      ││                                                               │ ctrl-z     Suspend                   │
+ │                              ││                      ││                                                               │ q, ctrl-c  Quit                      │
+ └──────────────────────────────┘└──────────────────────┘└───────────────────────────────────────────────────────────────└──────────────────────────────────────┘
+  wvzw                                                                                                                                       KEYMAPS…  ‹  NORMAL

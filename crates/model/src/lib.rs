@@ -114,6 +114,16 @@ impl RepoPath {
         }
     }
 
+    /// The last component of the path.
+    pub fn file_name(&self) -> &str {
+        self.0.rsplit('/').next().unwrap_or(&self.0)
+    }
+
+    /// The number of directories that the path is under.
+    pub fn depth(&self) -> usize {
+        self.0.matches('/').count()
+    }
+
     /// Whether the path is under the directory `directory`, at any depth.
     pub fn is_under(&self, directory: &RepoPath) -> bool {
         self.0

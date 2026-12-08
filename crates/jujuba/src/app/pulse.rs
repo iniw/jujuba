@@ -13,15 +13,15 @@ use model::{ChangeId, HunkId, RepoPath};
 use crate::app::{App, Effect, marks::MarkCount, notice::Info};
 
 /// A pulse while it fades.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Pulse {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pulse {
     /// How far the fade is, from 0 at its start to 1 at its end.
     progress: f32,
 }
 
 impl Pulse {
     /// How far the fade is, from 0 at its start to 1 at its end.
-    pub(crate) fn progress(self) -> f32 {
+    pub fn progress(self) -> f32 {
         self.progress
     }
 }

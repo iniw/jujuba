@@ -95,7 +95,10 @@ fn the_least_important_fields_drop_first_then_the_subject_is_cut() {
         text(Row::Header, header(), 51),
         " Files ·   0/7 · + 12 −  3 · src/review/cursor.rs "
     );
-    assert_eq!(text(Row::Header, header(), 39), " Files ·   0/7 · src/review/cursor.rs ");
+    assert_eq!(
+        text(Row::Header, header(), 39),
+        " Files ·   0/7 · src/review/cursor.rs "
+    );
     assert_eq!(text(Row::Header, header(), 26), " Files ·   0/7 · src/rev… ");
     assert_eq!(text(Row::Header, header(), 19), " Files ·   0/7 ");
     assert_eq!(text(Row::Header, header(), 3), " Files ");

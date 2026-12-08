@@ -10,7 +10,7 @@ use std::{
 };
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
-use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
+use keymap::{Action, Focus, Input, ListKind, Menu, Mode, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
 use model::{ChangeId, CommitId, DiffMode, RepoPath};
 use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
 use ratatui::layout::{Position, Rect, Size};
@@ -21,34 +21,37 @@ use crate::{
     ReviewRange,
     commits::{CommitModel, DiffError, DiffKey},
     content::{PreparedDiff, SizeLimits},
-    view::{self, Panes},
 };
 
-use self::{
-    availability::Unavailability,
-    notice::{Info, ShownNotice, Warning},
-    view_state::DraftSave,
+pub use self::{
+    availability::{Place, Unavailability},
+    editor::TargetError,
+    evolution::EvolutionPlace,
+    lists::{HunkRef, ListItem, ReviewTarget},
+    marks::MarkCount,
+    notice::{Emptied, Info, Notice, Warning},
+    open::OpenInEditorError,
+    pulse::Pulse,
+    revset::HighlightedRevset,
+    search::{SearchKind, SearchMatch, SearchQuery},
 };
 pub(crate) use self::{
     comments::{CommentedRow, Comments, MAX_INLINE_LINES},
     document::{Document, Window},
     documents::{DocumentKey, FilesRequest, FilesSource, ListedFiles, ListedInterdiff, Loading, TraceRequest},
     editor::CommentEditor,
-    evolution::{EvolutionPlace, EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
+    evolution::{EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
     folds::{FoldRequest, FoldsRequest, FoundFold},
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
     layout::{Item, Layout, Row, Under},
-    lists::{ListItem, ListItems, PanelList, ReviewTarget},
-    notice::Notice,
-    panes::{FilesLine, FilesPaneCache, FilesPaneLines, Scrolls, StackLine, StackPaneCache},
+    lists::{ListItems, PanelList},
+    panes::{FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache},
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
     progress::ReviewProgress,
-    pulse::Pulse,
     reviewing::Reviewing,
     search::{
-        MAX_MATCHES, MatchText, NodeRef, SEARCH_HISTORY_KEY, SavedScope, SearchHistory, SearchKind, SearchMatch,
-        SearchPattern, SearchPrompt, SearchQuery, SearchRequest, SearchResults, SearchScope, Source, TextMatch,
-        fuzzy_pattern,
+        MAX_MATCHES, MatchText, NodeRef, SEARCH_HISTORY_KEY, SavedScope, SearchHistory, SearchPattern, SearchPrompt,
+        SearchRequest, SearchResults, SearchScope, Source, TextMatch, fuzzy_pattern,
     },
     selection::{CommitRange, Depth, Inside, Keys, Nodes, SavedSelection, Selection},
     syntax::{
@@ -57,6 +60,7 @@ pub(crate) use self::{
     },
     view_state::view_state_key,
 };
+use self::{notice::ShownNotice, view_state::DraftSave};
 
 mod anchor;
 mod availability;
@@ -73,6 +77,7 @@ mod graph;
 mod layout;
 mod lists;
 mod marks;
+pub mod models;
 mod mouse;
 mod notice;
 mod open;
@@ -81,15 +86,17 @@ mod pickers;
 mod progress;
 mod pulse;
 mod reviewing;
+mod revset;
 mod search;
 mod selection;
 mod stack;
 mod syntax;
+pub(crate) mod text;
 mod undo;
 mod view_state;
 
 /// The app's state.
-pub(crate) struct App {
+pub struct App {
     workspace: WorkspaceState,
 
     /// What is under review, which the pickers change.
@@ -222,6 +229,10 @@ pub(crate) struct App {
     /// The first line of each pane.
     scrolls: Scrolls,
 
+    /// The changes of how far the panes are scrolled sideways that the app asks the view for, which the host takes
+    /// after each event.
+    side_scrolls: Vec<SideScroll>,
+
     stack_pane: StackPaneCache,
     files_pane: FilesPaneCache,
 
@@ -230,6 +241,9 @@ pub(crate) struct App {
 
     /// The size of the terminal in the last frame.
     size: Size,
+
+    /// The areas of the panes on a screen of `size`, as `view_options` shows them.
+    panes: Panes,
 
     /// Whether the state changed since the last frame.
     needs_redraw: bool,
@@ -245,7 +259,7 @@ pub(crate) struct App {
 
     /// What was under review when the app last highlighted the revsets of the range, which the stack pane's
     /// header names, and their spans with the syntax highlighted.
-    range_spans: Option<(Reviewing, Vec<(String, ratatui::style::Style)>)>,
+    range_spans: Option<(Reviewing, HighlightedRevset)>,
 }
 
 impl App {
@@ -320,10 +334,12 @@ impl App {
                 diff_mode: DiffMode::default(),
             },
             scrolls: Scrolls::default(),
+            side_scrolls: Vec::new(),
             stack_pane: StackPaneCache::default(),
             files_pane: FilesPaneCache::default(),
             notice: None,
             size: Size::default(),
+            panes: Panes::default(),
             needs_redraw: true,
             drawn_at: now.instant,
             effects: Vec::new(),
@@ -344,8 +360,7 @@ impl App {
         // The texts that a search looks through change with a new stack and a new listing of a document's files.
         let changes_sources = matches!(event, Event::StackLoaded(_) | Event::FilesListed { .. });
         let selection_before = is_input.then(|| self.selection.clone());
-        let list_before = (is_input && self.scrolls.column(Pane::List) != 0)
-            .then(|| (self.list_panel_kind(), self.evolution_list_change().cloned()));
+        let list_before = is_input.then(|| (self.list_panel_kind(), self.evolution_list_change().cloned()));
         // A wake does the work that waited for the time, but asks for a frame only if what it shows changed with the
         // time, and a listing asks for one only if what it listed shows.
         let mut redraws = true;
@@ -550,19 +565,17 @@ impl App {
                 // The panes may show shorter text after the selection changes what they display.
                 let changed_commit =
                     || before.commits() != self.selection.commits() || before.entry() != self.selection.entry();
-                if self.scrolls.column(Pane::Files) != 0 && changed_commit() {
-                    *self.scrolls.column_mut(Pane::Files) = 0;
+                if changed_commit() {
+                    self.side_scrolls.push(SideScroll::Reset(Pane::Files));
                 }
-                if self.scrolls.column(Pane::Diff) != 0
-                    && (changed_commit() || before.entries() != self.selection.entries())
-                {
-                    *self.scrolls.column_mut(Pane::Diff) = 0;
+                if changed_commit() || before.entries() != self.selection.entries() {
+                    self.side_scrolls.push(SideScroll::Reset(Pane::Diff));
                 }
             }
             if let Some((kind_before, evolution_before)) = list_before
                 && (kind_before != self.list_panel_kind() || evolution_before.as_ref() != self.evolution_list_change())
             {
-                *self.scrolls.column_mut(Pane::List) = 0;
+                self.side_scrolls.push(SideScroll::Reset(Pane::List));
             }
             self.place_panes();
             self.request_highlights();
@@ -579,6 +592,7 @@ impl App {
         self.now = now;
         self.drawn_at = now.instant;
         self.size = area.as_size();
+        self.lay_out_panes();
         self.refresh();
         self.derive();
         self.place_panes();
@@ -603,10 +617,14 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Records that a frame showed the current state, along with each drawn pane's horizontal scroll limit.
-    pub(crate) fn frame_drawn(&mut self, horizontal_limits: [Option<u16>; 4]) {
+    /// Records that a frame showed the current state.
+    pub(crate) fn frame_drawn(&mut self) {
         self.needs_redraw = false;
-        self.scrolls.set_max_columns(horizontal_limits);
+    }
+
+    /// The changes of how far the panes are scrolled sideways that the last events asked the view for, in order.
+    pub(crate) fn take_side_scrolls(&mut self) -> Vec<SideScroll> {
+        mem::take(&mut self.side_scrolls)
     }
 
     /// The rows that the diff pane shows of its document for the selection.
@@ -653,16 +671,9 @@ impl App {
     /// The split mode that the diff pane has room to show.
     pub(crate) fn diff_layout_mode(&self) -> SplitMode {
         match self.view_options.split {
-            SplitMode::Auto if Panes::new(self.area(), self).body(Pane::Diff).width < MIN_SPLIT_WIDTH => {
-                SplitMode::Inline
-            }
+            SplitMode::Auto if self.panes().body(Pane::Diff).width < MIN_SPLIT_WIDTH => SplitMode::Inline,
             mode => mode,
         }
-    }
-
-    /// The stack's document, whose commits the stack and files panes, the marks, the comments and the lists refer to.
-    pub(crate) fn stack_document(&self) -> &Document {
-        &self.stack_document
     }
 
     /// The commits of the stack under review, newest first.
@@ -676,8 +687,8 @@ impl App {
     }
 
     /// The range under review as the stack pane's header names it, with its revsets highlighted.
-    pub(crate) fn range_spans(&self) -> &[(String, ratatui::style::Style)] {
-        self.range_spans.as_ref().map_or(&[], |(_, spans)| spans)
+    pub(crate) fn range_spans(&self) -> Option<&HighlightedRevset> {
+        self.range_spans.as_ref().map(|(_, spans)| spans)
     }
 
     /// The time of the event that the app handled last, or of the frame that it prepares.
@@ -687,6 +698,16 @@ impl App {
 
     pub(crate) fn limits(&self) -> SizeLimits {
         self.limits
+    }
+
+    /// The open modes, from the tree at the bottom to the innermost mode, which receives the keys.
+    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = Mode> + '_ {
+        self.modes.iter()
+    }
+
+    /// The progress of the review of the whole stack.
+    pub fn review_progress(&self) -> review::Progress {
+        self.progress.stack()
     }
 
     pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState, Pane> {
@@ -721,13 +742,13 @@ impl App {
         }
     }
 
-    pub(crate) fn view_options(&self) -> &ViewOptions {
+    pub fn view_options(&self) -> &ViewOptions {
         &self.view_options
     }
 
     /// The height of the diff pane's body.
     pub(super) fn diff_body_height(&self) -> u32 {
-        u32::from(Panes::new(self.area(), self).body(Pane::Diff).height)
+        u32::from(self.panes().body(Pane::Diff).height)
     }
 
     pub(crate) fn area(&self) -> Rect {
@@ -967,9 +988,7 @@ impl App {
             Action::ScrollRows(rows) => self.scroll(rows),
             Action::ScrollColumns(columns) => {
                 let pane = self.scrolled_pane();
-                let max = self.scrolls.max_column(pane);
-                let column = self.scrolls.column_mut(pane);
-                *column = column.saturating_add_signed(columns).min(max);
+                self.side_scrolls.push(SideScroll::By { pane, columns });
             }
             Action::ScrollPage(direction) => self.scroll_page(direction),
             Action::MoveHalfPage(direction) => self.move_half_page(direction),
@@ -1064,8 +1083,14 @@ impl App {
                     FileLayout::Tree => FileLayout::Flat,
                 });
             }
-            Action::ToggleFilesPane => self.view_options.files_pane.toggle(),
-            Action::ToggleStackPane => self.view_options.stack_pane.toggle(),
+            Action::ToggleFilesPane => {
+                self.view_options.files_pane.toggle();
+                self.lay_out_panes();
+            }
+            Action::ToggleStackPane => {
+                self.view_options.stack_pane.toggle();
+                self.lay_out_panes();
+            }
 
             Action::Extend => self.modes.extend(self.pane_under_overlays()),
             Action::OpenMenu(menu) => self.modes.open_menu(menu),
@@ -1131,7 +1156,7 @@ impl App {
 
     /// Scrolls the pane with the focus by its height in `direction`.
     fn scroll_page(&mut self, direction: VerticalDirection) {
-        let page = Panes::new(self.area(), self).body(self.scrolled_pane()).height;
+        let page = self.panes().body(self.scrolled_pane()).height;
         self.scroll(direction.row_offset(page.max(1)));
     }
 
@@ -1217,7 +1242,7 @@ impl App {
             self.reviewing.end(RangeEnd::Base),
             self.reviewing.end(RangeEnd::Head)
         );
-        let spans = view::revset_spans(&revsets, self.now.instant + pickers::REVSET_DEADLINE);
+        let spans = HighlightedRevset::parse(&revsets, self.now.instant + pickers::REVSET_DEADLINE);
         self.range_spans = Some((self.reviewing.clone(), spans));
     }
 }
@@ -1621,7 +1646,7 @@ pub enum YankError {
 
 /// What has the focus border.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Focused {
+pub enum Focused {
     Pane(Pane),
     Overlay(Overlay),
 }
@@ -1629,7 +1654,7 @@ pub(crate) enum Focused {
 /// A pane of the screen. The panes that show the levels of the review tree stand in the order of the levels, from the
 /// outermost on the left, so that the focus moves the way `h` and `l` point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pane {
+pub enum Pane {
     /// The commits of the stack.
     Stack,
 
@@ -1664,27 +1689,27 @@ impl keymap::TextInput for OverlayState {
 
 /// How the user arranged the panes.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ViewOptions {
+pub struct ViewOptions {
     /// Whether the stack pane shows, with the list panel under it.
-    pub(crate) stack_pane: PaneVisibility,
+    pub stack_pane: PaneVisibility,
 
-    pub(crate) files_pane: PaneVisibility,
+    pub files_pane: PaneVisibility,
 
     /// How the diff pane arranges the old and new lines.
-    pub(crate) split: SplitMode,
+    pub split: SplitMode,
 
     /// Which folders the files pane shows as rows, which of them are closed, and whether it shows a tree of
     /// directories rather than a flat list of paths.
-    pub(crate) folds: outline::Folds,
+    pub folds: outline::Folds,
 
     /// What the diff pane highlights within the changed lines of every file.
-    pub(crate) diff_mode: DiffMode,
+    pub diff_mode: DiffMode,
 }
 
 /// Whether a pane takes up space on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, serde::Serialize, serde::Deserialize)]
 #[strum(serialize_all = "lowercase")]
-pub(crate) enum PaneVisibility {
+pub enum PaneVisibility {
     // The order keeps the Postcard bytes of the saved booleans that controlled pane visibility.
     Hidden,
     Shown,
@@ -1702,7 +1727,7 @@ impl PaneVisibility {
 /// How the diff pane arranges the old and new lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display, serde::Serialize, serde::Deserialize)]
 #[strum(serialize_all = "lowercase")]
-pub(crate) enum SplitMode {
+pub enum SplitMode {
     // Postcard encodes Inline and Auto as 0 and 1, the same bytes as the saved false and true settings.
     #[default]
     Inline,

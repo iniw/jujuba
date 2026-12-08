@@ -208,6 +208,26 @@ impl Harness {
         }
     }
 
+    /// Handles the events that arrive until `done` accepts the app's state, as the last frame showed it.
+    ///
+    /// # Panics
+    ///
+    /// If `done` doesn't accept the state within the timeout.
+    pub async fn wait_until_app(&mut self, mut done: impl FnMut(&jujuba::App) -> bool) {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            self.draw();
+            if done(self.app()) {
+                return;
+            }
+
+            let Some(event) = self.next_event(deadline).await else {
+                panic!("the app's state didn't change as expected in time:\n{}", self.screen());
+            };
+            self.handle_queued(event);
+        }
+    }
+
     /// Handles the events that arrive until `done` accepts the screen, calls `check` after each of them and the events
     /// that waited behind it, to check every frame that the app draws on its way, and then handles events as
     /// [`settle_checking`](Self::settle_checking) does.
@@ -318,6 +338,12 @@ impl Harness {
         tokio::time::timeout(TIMEOUT, self.session.next_event())
             .await
             .expect("a result arrives in time")
+    }
+
+    /// The app's state, as the last frame showed it. Every event that the harness handles draws a frame if the state
+    /// changed.
+    pub fn app(&self) -> &jujuba::App {
+        self.session.app()
     }
 
     /// Draws a frame.

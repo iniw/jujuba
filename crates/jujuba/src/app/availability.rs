@@ -103,7 +103,7 @@ impl App {
 /// Why an action doesn't apply in the app's state. It displays as what the statusline says after the key of the
 /// action, such as "works only in the Files pane", which tells the user where the key works.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub(crate) enum Unavailability {
+pub enum Unavailability {
     /// The action works only in this place.
     #[display("works only {_0}")]
     Only(Place),
@@ -131,7 +131,7 @@ pub(crate) enum Unavailability {
 
 /// Where an action works, as the statusline says it after "works only", such as "in the Files pane".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub(crate) enum Place {
+pub enum Place {
     /// The settings of the stack pane, such as the pickers of the range under review, show only while it has the focus.
     #[display("in the Stack pane")]
     StackPane,

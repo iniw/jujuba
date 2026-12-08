@@ -66,6 +66,11 @@ impl ScrollBound {
         Self { column, max: 0 }
     }
 
+    /// The first column of text that the pane shows.
+    pub(crate) fn column(self) -> u16 {
+        self.column
+    }
+
     pub(crate) fn max(self) -> u16 {
         self.max
     }

@@ -1,0 +1,24 @@
+---
+source: crates/jujuba-harness/src/tests/snapshots.rs
+expression: app.screen()
+---
+ ┌ Stack ───────┐┌ Files ─────┐┌ Diff ·   0/1 · a.rs ───────┐
+▌│  0/1┊ @ wvzw…││  0/1┊ desc…││@@ -7,4 +7,4 @@  ○          │
+▌│  0/3┊ ○ ypyp…││     ┊ ─────││ 7  7┊ // a 7               │
+▌│  0/3┊ ○ urvq…││  0/1┊ a.rs ││ 8  8┊ // a 8               │
+▌│  0/3┊ ○ lwrp…││  0/1┊ lib.…││ 9  9┊ // a 9               │
+▌│              ││            ││10   ┊-// a 10              │
+▌│              ││            ││   10┊+fn ten() {}          │
+ │              ││            ││                            │
+ │              ││            ││                            │
+ │              ││            ││                            │
+ │              ││            ││                            │
+ │              ││            ││                            │
+ └──────────────┘│            ││                            │
+ ┌ Unreviewed ──┐│            ││                            │
+ │lwrp┊ descrip…◀│            ││                            │
+ │lwrp┊ a.rs    ┃│            ││                            │
+ │lwrp┊ lib.rs  ││            ││                            │
+ │urvq┊ descrip…││            ││                            │
+ └──────────────┘└────────────┘└────────────────────────────┘
+  ypyp › a.rs › hunk 1/1                              NORMAL

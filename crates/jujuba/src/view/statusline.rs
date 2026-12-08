@@ -8,18 +8,17 @@
 //! Where the line doesn't fit, the path is cut first, then the notice, and the stack drops its bottom modes last, as
 //! the priorities of the fields' kinds decide.
 
-use std::fmt::Write as _;
-
-use model::{HunkId, Side};
-use outline::{EntryKey, Key, Level, Node, Part};
+use model::Side;
 use ratatui::{Frame, layout::Rect, style::Style};
 
 use crate::{
-    app::App,
+    app::{
+        App,
+        models::{PathStep, SelectionModel},
+    },
     view::{
-        CHANGE_ID_LEN,
         fields::{self, Field, Kind, PATH_SEPARATOR, Row},
-        folder_name, short, text, theme,
+        folder_name, text, theme,
     },
 };
 
@@ -59,76 +58,46 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
     );
 }
 
-/// The spans of the path from the commit to the focus, with the focus's level inverted.
+/// The spans of the path from the commit to the focus, with the focus, the path's last step, inverted.
 fn path(app: &App) -> Vec<(String, Style)> {
-    let focus = app.head_part();
+    let steps = SelectionModel::new(app).head.0;
     let mut path = Vec::new();
-    // A folder shows after its commit, in place of its first entry.
-    let (path_end, folder) = match focus {
-        Part::Node(node) => (node, None),
-        Part::Folder(folder) => (folder.first().parent().unwrap_or(folder.first()), Some(folder)),
-    };
-    // The root holds the commits, and is never selected.
-    for node in path_end.path().skip(1) {
-        if !path.is_empty() {
+    for (index, step) in steps.iter().enumerate() {
+        if index > 0 {
             path.push((PATH_SEPARATOR.to_owned(), theme::DIM));
         }
-        let style = if folder.is_none() && node.level() == focus.level() {
+        let style = if index + 1 == steps.len() {
             theme::INVERTED
         } else {
             Style::new()
         };
-        match node.key() {
-            Key::Commit(change) => {
-                let prefix = app
-                    .stack_commit(change)
-                    .map_or(0, |commit| commit.details.change_id_prefix_len);
+        let label = match *step {
+            PathStep::Commit(change) => {
                 path.extend(
-                    fields::change_id(change.as_ref(), prefix, theme::CHANGE_PREFIX)
+                    fields::change_id(change.id.as_ref(), change.prefix_len, theme::CHANGE_PREFIX)
                         .into_iter()
                         .map(|(text, id_style)| (text, style.patch(id_style))),
                 );
+                continue;
             }
-            _ => path.push((node_label(node), style)),
-        }
-    }
-    if let Some(folder) = folder {
-        path.push((PATH_SEPARATOR.to_owned(), theme::DIM));
-        path.push((folder_name(folder.key()), theme::INVERTED));
+            PathStep::Description => "description".to_owned(),
+            PathStep::File(path) => path.to_string(),
+            PathStep::Folder(directory) => folder_name(directory),
+            PathStep::Hunk { index, count } => format!("hunk {}/{count}", index + 1),
+            PathStep::Line { side, number } => {
+                // A description's line is numbered within the description.
+                let noun = if steps.contains(&PathStep::Description) {
+                    "line "
+                } else {
+                    ""
+                };
+                let sign = if side == Side::Old { "-" } else { "" };
+                format!("{noun}{sign}{number}")
+            }
+            PathStep::Token(index) => format!("token {}", index + 1),
+        };
+        path.push((label, style));
     }
 
     path
-}
-
-/// How the statusline names `node`.
-fn node_label(node: Node<'_, HunkId>) -> String {
-    let mut label = String::new();
-    match node.key() {
-        Key::Root => {}
-        Key::Commit(change) => label.push_str(short(change.as_ref(), CHANGE_ID_LEN)),
-        Key::Entry(EntryKey::Description(_)) => label.push_str("description"),
-        Key::Entry(EntryKey::File(path)) => label.push_str(path.as_ref()),
-        Key::Hunk(_) => {
-            let count = node.parent().map_or(0, |file| file.children().len());
-            let _ = write!(label, "hunk {}/{count}", node.index_in_parent() + 1);
-        }
-        Key::Line(line) => {
-            if node
-                .ancestor(Level::Entry)
-                .is_some_and(|entry| matches!(entry.key(), Key::Entry(EntryKey::Description(_))))
-            {
-                // A description's line is numbered within the description.
-                label.push_str("line ");
-            }
-            if line.side == Side::Old {
-                label.push('-');
-            }
-            let _ = write!(label, "{}", line.number);
-        }
-        Key::Token(index) => {
-            let _ = write!(label, "token {}", index + 1);
-        }
-    }
-
-    label
 }

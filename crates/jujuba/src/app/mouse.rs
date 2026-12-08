@@ -3,12 +3,12 @@
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use keymap::Action;
-use outline::PartId;
+use outline::{Part, PartId};
 use ratatui::layout::Position;
 
-use crate::{
-    app::{App, Depth, OverlayState, Pane},
-    view::{self, Panes},
+use crate::app::{
+    App, Depth, Item, OverlayState, Pane, Row,
+    models::{FilesPane, PaneModel as _, StackPane},
 };
 
 impl App {
@@ -39,19 +39,19 @@ impl App {
         }
 
         // What the click hits is what the last frame showed.
-        let item = view::list_panel_item_at(self, self.area(), position);
-        let part = view::part_at(self, self.area(), position);
+        let item = self.list_panel_item_at(position);
+        let clicked = self.node_or_folder_at(position);
         self.begin_input();
         if let Some(index) = item {
             self.modes.close_overlays();
             self.select_in_list_panel(index);
             return;
         }
-        let Some(part) = part else {
+        let Some(clicked) = clicked else {
             return;
         };
         self.modes.focus_tree();
-        self.select_part(part);
+        self.select_part(clicked);
     }
 
     /// Extends the selection inside its range to the node under `position` in the diff pane, at the selection's
@@ -61,7 +61,7 @@ impl App {
         if self.modes.input().is_some() || self.list().is_some() {
             return false;
         }
-        let diff = Panes::new(self.area(), self).body(Pane::Diff);
+        let diff = self.panes().body(Pane::Diff);
         if !diff.contains(position) {
             return false;
         }
@@ -70,10 +70,10 @@ impl App {
         if self.selection.depth() == Depth::Stack {
             return false;
         }
-        let Some(part @ PartId::Node(_)) = view::part_at(self, self.area(), position) else {
+        let Some(node @ PartId::Node(_)) = self.node_or_folder_at(position) else {
             return false;
         };
-        self.go_to_part(part, true);
+        self.go_to_part(node, true);
 
         true
     }
@@ -89,5 +89,60 @@ impl App {
                 self.perform(if down { Action::Next } else { Action::Previous });
             }
         }
+    }
+
+    /// What a click at `position` selects: the node of the row or line under it in the diff pane or the
+    /// stack pane, or the entry or folder of the row under it in the files pane. It belongs to the document that
+    /// the files and diff panes show, or for the stack pane, to the stack's document.
+    pub(super) fn node_or_folder_at(&self, position: Position) -> Option<PartId> {
+        let panes = self.panes();
+        let pane = panes.at(position)?;
+
+        let shown = match pane {
+            Pane::Diff => {
+                let body = panes.body(pane);
+                if !body.contains(position) {
+                    return None;
+                }
+                let line = self.scrolls.first(pane) + u32::from(position.y - body.y);
+                let document = self.document();
+                let row = self.diff_window().rows(line..line + 1).next()?;
+                match document.layout.row(row)? {
+                    // A comment selects the node that it shows under.
+                    Row {
+                        commit,
+                        item: Item::Comment { slot, .. },
+                        ..
+                    } => self.comment_node(self.layout().comment(commit, slot).id),
+                    // Side by side, the right half of a row shows the line of the new side.
+                    _ => document.node_at(row, position.x >= body.x + body.width / 2),
+                }
+                .map(Part::Node)
+            }
+            // A comment selects the row that it shows under.
+            Pane::Files => {
+                let files = FilesPane::new(self);
+                files.part(files.line_at(position)?)
+            }
+            Pane::Stack => {
+                let stack = StackPane::new(self);
+                let commit = stack.commit(stack.line_at(position)?)?;
+                self.stack_document.tree.root().child(commit).map(Part::Node)
+            }
+            Pane::List => return None,
+        };
+
+        shown.map(Part::id)
+    }
+
+    /// The index of the item that a click at `position` selects in the list panel, if the panel shows one there.
+    pub(super) fn list_panel_item_at(&self, position: Position) -> Option<usize> {
+        let body = self.panes().body(Pane::List);
+        if !body.contains(position) {
+            return None;
+        }
+        let index = self.scrolls.first(Pane::List) as usize + usize::from(position.y - body.y);
+
+        (index < self.panel_list().items.len()).then_some(index)
     }
 }

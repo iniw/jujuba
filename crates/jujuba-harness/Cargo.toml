@@ -20,6 +20,7 @@ jujuba.workspace = true
 arboard.workspace = true
 divan.workspace = true
 indoc.workspace = true
+insta.workspace = true
 repo-fixture.workspace = true
 review.workspace = true
 rstest.workspace = true

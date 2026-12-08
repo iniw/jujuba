@@ -36,11 +36,12 @@ use crate::{
     app::{
         App, ReviewProgress, SavedSelection, SearchMatch, Selection,
         marks::unreviewed_in_commit,
+        models::{Columns, ListRow},
         notice::{Emptied, Info},
         search::MatchPlace,
+        text::age,
     },
     commits::{CommitModel, DiffKey, Revision},
-    view::{self, Columns},
 };
 
 /// The place of each kind of list, and what the list panel shows. The mode stack holds the open lists, each with its
@@ -308,7 +309,7 @@ impl<'a> ListRef<'a> {
 
 /// An item of a list, by the keys that find it: a node of the tree, or a version of a commit.
 #[derive(Clone, Debug, PartialEq, Hash)]
-pub(crate) enum ListItem {
+pub enum ListItem {
     Comment(CommentId),
 
     /// `target`, of the commit at the index `commit` of the stack, which tells apart the copies of a divergent
@@ -339,7 +340,7 @@ impl ListItem {
 /// A unit that `r` marks and that the unreviewed list holds: a description or a hunk, by the keys that find it in a
 /// tree.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum ReviewTarget {
+pub enum ReviewTarget {
     /// The description of the commit of the change.
     Description(ChangeId),
 
@@ -459,10 +460,10 @@ pub(crate) struct PanelList<'a> {
 
 /// A hunk, by the keys that find it in a tree.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub(crate) struct HunkRef {
-    pub(crate) change: ChangeId,
-    pub(crate) path: RepoPath,
-    pub(crate) hunk: HunkId,
+pub struct HunkRef {
+    pub change: ChangeId,
+    pub path: RepoPath,
+    pub hunk: HunkId,
 }
 
 impl App {
@@ -751,7 +752,7 @@ impl App {
                 .and_then(|change| self.evolution_entries(change));
             for entry in entries.into_iter().flat_map(|entries| entries.iter()) {
                 let date = entry.timestamp.as_ref();
-                date.map(|date| view::age_in_units(date.timestamp(), self.now.timestamp))
+                date.map(|date| age(date.timestamp(), self.now.timestamp).fieldwise())
                     .hash(&mut hasher);
             }
         }
@@ -773,7 +774,7 @@ impl App {
             self.update_unreviewed_rows();
             Columns::widest(self.list_panel_rows.commits.iter().map(|rows| &rows.columns))
         } else {
-            view::list_panel_columns(self)
+            Columns::of(self.panel_list().items.iter().map(|item| ListRow::of(self, &item)))
         };
         self.list_panel_rows.content = Some(content);
     }
@@ -808,11 +809,11 @@ impl App {
                         let key = (file.shown_key().clone(), model.details.change_id_prefix_len);
                         let columns = old_files
                             .remove(&key)
-                            .unwrap_or_else(|| view::hunks_columns(model, file));
+                            .unwrap_or_else(|| Columns::of([ListRow::hunk(&model.change, Some(model), &file.path)]));
                         (key, columns)
                     }),
             );
-            let description = view::description_columns(model);
+            let description = Columns::of([ListRow::description(&model.change, Some(model))]);
             CommitRows {
                 change: model.change.clone(),
                 revision: model.revision(),

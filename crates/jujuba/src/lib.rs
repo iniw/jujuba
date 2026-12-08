@@ -11,12 +11,17 @@ use crossterm::event::{Event as TerminalEvent, MouseEventKind};
 use ratatui::{Terminal, backend::Backend, style::Color};
 use review::CommentId;
 
-use crate::{
-    app::{App, Effect},
-    runtime::Runtime,
-};
+use crate::{app::Effect, runtime::Runtime};
 pub use crate::{
-    app::{ChangesReview, EditorError, ErrorChain, Event, LoadFailure, StoredReview, WorkspaceInfo, YankError},
+    app::{
+        App, ChangesReview, EditorError, ErrorChain, Event, LoadFailure, StoredReview, WorkspaceInfo, YankError, models,
+    },
+    app::{
+        Emptied, EvolutionPlace, Focused, HighlightedRevset, HunkRef, Info, ListItem, MarkCount, Notice,
+        OpenInEditorError, Pane, PaneVisibility, Place, Pulse, ReviewTarget, SearchKind, SearchMatch, SearchQuery,
+        SplitMode, TargetError, Unavailability, ViewOptions, Warning,
+    },
+    commits::FileStatus,
     content::SizeLimits,
     runtime::{Clock, Shutdown},
 };
@@ -33,9 +38,8 @@ pub struct Session<B: Backend> {
     runtime: Runtime,
     terminal: Terminal<B>,
 
-    /// The panes of the last frame in which they were complete, which the screen shows for a while when the panes of
-    /// the current state aren't.
-    hold: view::Hold,
+    /// What the view keeps between frames.
+    view: view::ViewState,
 }
 
 impl<B: Backend> Session<B> {
@@ -56,7 +60,7 @@ impl<B: Backend> Session<B> {
             app,
             runtime,
             terminal,
-            hold: view::Hold::default(),
+            view: view::ViewState::default(),
         };
         for effect in effects {
             session.runtime.perform(effect);
@@ -71,19 +75,23 @@ impl<B: Backend> Session<B> {
     pub fn handle(&mut self, event: Event) -> Vec<HostRequest> {
         let now = self.runtime.now();
         // The frame at the end of the hold draws the state's panes, which the screen doesn't show yet.
-        if matches!(event, Event::Wake) && self.hold.has_ended(now.instant) {
+        if matches!(event, Event::Wake) && self.view.hold.has_ended(now.instant) {
             self.app.redraw();
         }
         // A click or a drag on a pane that shows an earlier frame would hit what the state lays out there, which the
         // screen doesn't show, so it does nothing.
         if let Event::Terminal(TerminalEvent::Mouse(mouse)) = &event
             && matches!(mouse.kind, MouseEventKind::Down(_) | MouseEventKind::Drag(_))
-            && self.hold.covers(mouse.column, mouse.row)
+            && self.view.hold.covers(mouse.column, mouse.row)
         {
             return Vec::new();
         }
-        self.app
-            .update(event, now)
+        let effects = self.app.update(event, now);
+        for scroll in self.app.take_side_scrolls() {
+            self.view.side_scrolls.apply(scroll);
+        }
+
+        effects
             .into_iter()
             .filter_map(|effect| self.runtime.perform(effect))
             .collect()
@@ -176,21 +184,25 @@ impl<B: Backend> Session<B> {
     /// Draws a frame, in the size that the terminal has now, and then performs the effects that preparing the frame
     /// asked for, such as the highlights of the rows that came into view.
     pub fn draw(&mut self) -> Result<(), B::Error> {
-        let (app, hold) = (&mut self.app, &mut self.hold);
+        let (app, view) = (&mut self.app, &mut self.view);
         let now = self.runtime.now();
-        let mut horizontal_limits = [None; 4];
         self.terminal.draw(|frame| {
             app.prepare_frame(frame.area(), now);
-            horizontal_limits = view::draw(app, frame, hold);
+            view::draw(app, frame, view);
         })?;
-        app.frame_drawn(horizontal_limits);
+        app.frame_drawn();
         // The frame at the end of the hold draws the state's panes, complete or not.
-        let hold_end = hold.ends_in(now.instant).map(Effect::WakeAfter);
+        let hold_end = view.hold.ends_in(now.instant).map(Effect::WakeAfter);
         for effect in app.take_effects().into_iter().chain(hold_end) {
             self.runtime.perform(effect);
         }
 
         Ok(())
+    }
+
+    /// The app's state as of the last event, whose derived data is up to date as of the last frame.
+    pub fn app(&self) -> &App {
+        &self.app
     }
 
     /// The terminal, for example to read the screen in a test.

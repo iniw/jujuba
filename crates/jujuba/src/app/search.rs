@@ -38,6 +38,7 @@ use crate::{
     app::{
         App, CommitRange, Depth, Document, DocumentKey, Effect, Inside, Keys, Nodes, OverlayState, Selection,
         lists::{ItemKey, ListItem, ListItems, ListPlace},
+        models::ListRow,
         notice::Warning,
         stack::StackModel,
     },
@@ -47,7 +48,7 @@ use crate::{
 /// How a search matches its query.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[strum(serialize_all = "lowercase")]
-pub(crate) enum SearchKind {
+pub enum SearchKind {
     /// The characters of the query in order, ranked higher where they follow each other and start words.
     #[default]
     Fuzzy,
@@ -57,9 +58,9 @@ pub(crate) enum SearchKind {
 
 /// A query, and how it matches, as the history and the view state keep it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct SearchQuery {
-    pub(crate) text: String,
-    pub(crate) kind: SearchKind,
+pub struct SearchQuery {
+    pub text: String,
+    pub kind: SearchKind,
 }
 
 /// The pattern of a query that a worker matches: the text of a fuzzy query, or a compiled regex.
@@ -1179,7 +1180,6 @@ impl App {
     /// The texts that a search in `scope` looks through now, in the order of the rows, and the document whose nodes
     /// they lead to, or `None` while the scope's document isn't ready.
     fn search_sources(&self, scope: &SearchScope) -> Option<Sources> {
-        let index32 = |index: usize| u32::try_from(index).expect("a tree has fewer than 2^32 nodes at a level");
         let (document, bound, key) = match scope {
             SearchScope::Stack => {
                 let sources = (0..)
@@ -1217,7 +1217,7 @@ impl App {
                                 target: target.clone(),
                             };
                             Source::Item {
-                                text: crate::view::item_text(self, &item).into(),
+                                text: ListRow::of(self, &item).text().into(),
                                 item,
                             }
                         })
@@ -1225,7 +1225,7 @@ impl App {
                     items => items
                         .iter()
                         .map(|item| Source::Item {
-                            text: crate::view::item_text(self, &item).into(),
+                            text: ListRow::of(self, &item).text().into(),
                             item,
                         })
                         .collect(),
@@ -1242,7 +1242,7 @@ impl App {
                 (document, bound, key)
             }
         };
-        let commit = index32(bound.index_in_parent());
+        let commit = bound.index_in_parent() as u32;
         let model = document.commits.get(commit as usize)?;
         let mut sources = Vec::new();
         match scope {
@@ -1262,7 +1262,7 @@ impl App {
                             let index = entry.index_in_parent();
                             if let Some(Entry::File(file)) = model.entry(index) {
                                 sources.push(Source::Path {
-                                    entry: NodeRef::entry(commit, index32(index)),
+                                    entry: NodeRef::entry(commit, index as u32),
                                     path: file.path.clone(),
                                 });
                             }
@@ -1284,7 +1284,7 @@ impl App {
                     None => Either::Right(0..bound.children().len()),
                 };
                 for entry in entries {
-                    let node = NodeRef::entry(commit, index32(entry));
+                    let node = NodeRef::entry(commit, entry as u32);
                     match model.entry(entry) {
                         Some(Entry::Description(description)) => {
                             // An interdiff shows the change of a description as the rows of a diff, which the search

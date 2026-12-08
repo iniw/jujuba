@@ -461,7 +461,7 @@ pub struct FileMarks {
 
 /// How many of a set of hunks the user reviewed. It displays as `3/12`, or as `3/?` when the hunks of some file, or the
 /// marks of some change, are unknown.
-#[derive(Clone, Copy, Debug, Default, Add, Sub, Sum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Add, Sub, Sum)]
 pub struct Progress {
     reviewed: usize,
     total: usize,

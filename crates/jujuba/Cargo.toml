@@ -18,6 +18,7 @@ diff.workspace = true
 etcetera.workspace = true
 futures.workspace = true
 hashbrown.workspace = true
+humansize.workspace = true
 itertools.workspace = true
 jiff.workspace = true
 keymap.workspace = true

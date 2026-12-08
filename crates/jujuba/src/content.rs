@@ -4,9 +4,14 @@
 //! the highlights, which only drawing and writing comments need, so the app keeps them only for the commits around the
 //! selection.
 
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, LazyLock},
+};
 
 use diff::{FileDiff, Highlights, LineEnding, RowKind};
+use humansize::{BINARY, FormatSizeOptions, format_size};
 use itertools::Itertools as _;
 use model::{HunkId, LineNumber};
 pub(crate) use repo::ContentId;
@@ -283,6 +288,23 @@ pub(crate) struct TextDiff {
     pub(crate) words: Option<Highlights>,
 }
 
+impl TextDiff {
+    /// The number of digits of the largest line number of the diff, so that the line numbers line up across its
+    /// hunks.
+    pub(crate) fn number_width(&self) -> usize {
+        let last = self
+            .diff
+            .hunk(self.diff.hunks().len() - 1)
+            .expect("a text diff has hunks");
+        let largest = last.old_lines().end.get().max(last.new_lines().end.get());
+
+        largest.checked_ilog10().unwrap_or(0) as usize + 1
+    }
+}
+
+/// How the app writes the size of a file or of a limit, such as `9.8 KiB` or `16 MiB`.
+pub(crate) static SIZE_FORMAT: LazyLock<FormatSizeOptions> = LazyLock::new(|| BINARY.decimal_places(1));
+
 /// The diff of a commit's description against an earlier description, which an interdiff shows: one hunk with every
 /// line of both, since a description reads best whole, and the changed words.
 #[derive(Debug)]
@@ -340,6 +362,31 @@ pub(crate) struct DiffShape {
 }
 
 impl DiffShape {
+    /// What a file without hunks of text shows instead: why, and its sizes.
+    pub(crate) fn whole_note(&self) -> Option<String> {
+        let ShapeBody::Whole {
+            reason,
+            old_size,
+            new_size,
+            ..
+        } = &self.body
+        else {
+            return None;
+        };
+        let sizes = match (old_size, new_size) {
+            (Some(old), Some(new)) => format!(
+                "{} → {}",
+                format_size(*old, *SIZE_FORMAT),
+                format_size(*new, *SIZE_FORMAT)
+            ),
+            (None, Some(size)) => format!("added, {}", format_size(*size, *SIZE_FORMAT)),
+            (Some(size), None) => format!("deleted, {}", format_size(*size, *SIZE_FORMAT)),
+            (None, None) => String::new(),
+        };
+
+        Some(format!("{} · {sizes}", reason.note()))
+    }
+
     /// The IDs of the hunks.
     pub(crate) fn hunk_ids(&self) -> impl Iterator<Item = HunkId> + '_ {
         let (text, whole) = match &self.body {

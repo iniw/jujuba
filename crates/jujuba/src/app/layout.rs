@@ -15,7 +15,7 @@ use crate::{
         SplitMode,
         comments::{Comments, MAX_INLINE_LINES},
     },
-    commits::{CommitModel, DescriptionModel, DiffState, FileModel, FileStatus, Revision, index32},
+    commits::{CommitModel, DescriptionModel, DiffState, FileModel, FileStatus, Revision},
     content::{HunkShape, ShapeBody, TextShape},
 };
 
@@ -90,7 +90,7 @@ impl Layout {
             self.comments.clear();
             for (index, layout) in self.commits.iter().enumerate() {
                 for (slot, comment) in layout.comments.iter().enumerate() {
-                    self.comments.insert(comment.id, (index32(index), index32(slot)));
+                    self.comments.insert(comment.id, (index as u32, slot as u32));
                 }
             }
         }
@@ -338,7 +338,7 @@ impl CommitLayout {
         key: (Option<Revision>, Option<Revision>, SplitMode),
     ) {
         self.key = key;
-        self.first_file = index32(commit.first_file_entry());
+        self.first_file = commit.first_file_entry() as u32;
         self.items.clear();
         self.tops.clear();
         self.entries.clear();
@@ -355,8 +355,8 @@ impl CommitLayout {
             self.lay_out_description(description, on_entries.get(&0).map(Vec::as_slice));
         }
         for (index, file) in commit.files().iter().enumerate() {
-            let entry = index32(commit.file_entry(index));
-            self.lay_out_file(index32(index), file, on_entries.get(&entry).map(Vec::as_slice));
+            let entry = commit.file_entry(index) as u32;
+            self.lay_out_file(index as u32, file, on_entries.get(&entry).map(Vec::as_slice));
         }
 
         let end = self
@@ -371,9 +371,9 @@ impl CommitLayout {
     /// lines.
     fn lay_out_description(&mut self, description: &DescriptionModel, comments: Option<&[InlineComment]>) {
         let start = self.len();
-        let hunks_start = index32(self.hunks.len());
-        let comments_start = index32(self.comments.len());
-        let count = index32(description.lines.len());
+        let hunks_start = self.hunks.len() as u32;
+        let comments_start = self.comments.len() as u32;
+        let count = description.lines.len() as u32;
         self.push(Item::DescriptionHeader);
         let mut unplaced = UnplacedComments::new(comments);
         unplaced.place_without_line(self, Under::Entry(0));
@@ -413,8 +413,8 @@ impl CommitLayout {
         }
         self.hunks.push(HunkSpan {
             items: hunk_start..self.len(),
-            rows: index32(first_row)..index32(self.row_lines.len()),
-            lines: index32(first_line)..index32(self.line_rows.len()),
+            rows: (first_row as u32)..self.row_lines.len() as u32,
+            lines: (first_line as u32)..self.line_rows.len() as u32,
         });
 
         unplaced.place_rest(self, Under::Entry(0));
@@ -425,8 +425,8 @@ impl CommitLayout {
     fn lay_out_file(&mut self, file_index: u32, file: &FileModel, comments: Option<&[InlineComment]>) {
         let entry = self.file_entry(file_index);
         let start = self.len();
-        let hunks_start = index32(self.hunks.len());
-        let comments_start = index32(self.comments.len());
+        let hunks_start = self.hunks.len() as u32;
+        let comments_start = self.comments.len() as u32;
         self.push(Item::File { file: file_index });
         let mut unplaced = UnplacedComments::new(comments);
         unplaced.place_without_line(self, Under::Entry(entry));
@@ -435,7 +435,7 @@ impl CommitLayout {
             Some(ShapeBody::Text(text)) => {
                 let split = file.splits(self.key.2);
                 for (hunk_index, hunk) in text.hunks.iter().enumerate() {
-                    self.lay_out_hunk(file_index, index32(hunk_index), text, hunk, split, &mut unplaced);
+                    self.lay_out_hunk(file_index, hunk_index as u32, text, hunk, split, &mut unplaced);
                 }
             }
             Some(ShapeBody::Whole { .. }) => {
@@ -446,8 +446,8 @@ impl CommitLayout {
                 self.line_rows.push(0);
                 self.hunks.push(HunkSpan {
                     items: hunk_start..self.len(),
-                    rows: index32(first_row)..index32(self.row_lines.len()),
-                    lines: index32(first_line)..index32(self.line_rows.len()),
+                    rows: (first_row as u32)..self.row_lines.len() as u32,
+                    lines: (first_line as u32)..self.line_rows.len() as u32,
                 });
             }
             None => {
@@ -480,7 +480,7 @@ impl CommitLayout {
         self.row_lines.extend(if split {
             Either::Left(text.split_rows(hunk).iter().map(|row| [row.left, row.right]))
         } else {
-            Either::Right((0..index32(kinds.len())).map(|line| [Some(line), Some(line)]))
+            Either::Right((0..kinds.len() as u32).map(|line| [Some(line), Some(line)]))
         });
         self.line_rows.resize(first_line + kinds.len(), 0);
         for (row, lines) in (0..).zip(&self.row_lines[first_row..]) {
@@ -498,7 +498,7 @@ impl CommitLayout {
         };
 
         // The rows run in one item, which each comment splits. A comment shows under the row of its line, on its side.
-        let count = index32(self.row_lines.len() - first_row);
+        let count = (self.row_lines.len() - first_row) as u32;
         let entry = self.file_entry(file);
         let mut item_start = 0;
         for row in 0..count {
@@ -545,19 +545,19 @@ impl CommitLayout {
 
         self.hunks.push(HunkSpan {
             items: start..self.len(),
-            rows: index32(first_row)..index32(self.row_lines.len()),
-            lines: index32(first_line)..index32(self.line_rows.len()),
+            rows: (first_row as u32)..self.row_lines.len() as u32,
+            lines: (first_line as u32)..self.line_rows.len() as u32,
         });
     }
 
     fn len(&self) -> u32 {
-        index32(self.items.len())
+        self.items.len() as u32
     }
 
     /// Adds the entry whose items start at `start`, whose hunks start at `hunks_start` and whose comments, `comments`,
     /// start at the slot `comments_start`, once its items are laid out.
     fn push_entry(&mut self, start: u32, hunks_start: u32, comments_start: u32, comments: Option<&[InlineComment]>) {
-        let texts_start = index32(self.texts.len());
+        let texts_start = self.texts.len() as u32;
         self.texts
             .extend(comments.unwrap_or_default().iter().filter_map(|comment| comment.text));
         self.texts[texts_start as usize..].sort_unstable_by_key(|text| (text.side, text.last));
@@ -568,9 +568,9 @@ impl CommitLayout {
             .unwrap_or(0);
         self.entries.push(EntrySpan {
             items: start..self.len(),
-            hunks: hunks_start..index32(self.hunks.len()),
-            comments: comments_start..index32(self.comments.len()),
-            texts: texts_start..index32(self.texts.len()),
+            hunks: hunks_start..self.hunks.len() as u32,
+            comments: comments_start..self.comments.len() as u32,
+            texts: texts_start..self.texts.len() as u32,
             longest_text,
         });
     }
@@ -587,7 +587,7 @@ impl CommitLayout {
 
     /// Adds the items of `comment`, whose text starts at `first` and which shows under `under`.
     fn push_comment(&mut self, comment: &InlineComment, first: Under, under: Under) {
-        let slot = index32(self.comments.len());
+        let slot = self.comments.len() as u32;
         self.comments.push(PlacedComment {
             id: comment.id,
             first,
@@ -912,12 +912,12 @@ impl CommitModel {
                     continue;
                 }
             };
-            on_entries.entry(index32(entry)).or_default().push(InlineComment {
+            on_entries.entry(entry as u32).or_default().push(InlineComment {
                 id: comment.id,
                 // A sent comment folds to one line.
                 lines: match comment.sent {
                     true => 1,
-                    false => index32(comment.body.as_ref().lines().count().clamp(1, MAX_INLINE_LINES)),
+                    false => comment.body.as_ref().lines().count().clamp(1, MAX_INLINE_LINES) as u32,
                 },
                 side,
                 text: (comment.target.anchor()).filter(|_| !place.outdated).map(|anchor| {

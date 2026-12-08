@@ -41,7 +41,7 @@ use crate::{
     },
     commits::{
         CombinedFile, CommitDetails, CommitFile, CommitModel, DescriptionLines, DescriptionModel, DiffError, DiffKey,
-        DiffState, FileModel, HunkCommits, Revision, index32,
+        DiffState, FileModel, HunkCommits, Revision,
     },
     content::{DiffShape, PreparedDiff, SizeLimits},
 };
@@ -360,7 +360,7 @@ impl App {
                     old,
                     &interdiff.files,
                     &mut DiffRequests {
-                        commit: index32(commit),
+                        commit: commit as u32,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },
@@ -384,7 +384,7 @@ impl App {
                     model.files(),
                     &files,
                     &mut DiffRequests {
-                        commit: index32(head),
+                        commit: head as u32,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },

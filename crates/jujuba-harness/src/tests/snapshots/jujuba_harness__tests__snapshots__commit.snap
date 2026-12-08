@@ -1,0 +1,34 @@
+---
+source: crates/jujuba-harness/src/tests/snapshots.rs
+expression: app.screen()
+---
+ ┌ Stack ·  0/10 · trunk()… ┐┌ Files · 2 files ─────┐┌ Diff ·   0/3 · +  2 −  2 · 2 files · inline: too narrow ─────────┐
+▌│  0/1┊ @ wvzw working copy││  0/1┊ description    ││▸    0/1  ypyp description                                        │
+▌│  0/3┊ ○ ypyp third       ││     ┊ ───────────────││1┊third                                                           │
+▌│  0/3┊ ○ urvq second      ││  0/1┊ a.rs           ││▸    0/1  a.rs                                                    │
+▌│  0/3┊ ○ lwrp first       ││  0/1┊ lib.rs         ││@@ -7,4 +7,4 @@  ○                                                │
+▌│                          ││                      ││ 7  7┊ // a 7                                                     │
+▌│                          ││                      ││ 8  8┊ // a 8                                                     │
+▌│                          ││                      ││ 9  9┊ // a 9                                                     │
+▌│                          ││                      ││10   ┊-// a 10                                                    │
+▌│                          ││                      ││   10┊+fn ten() {}                                                │
+▌│                          ││                      ││▸    0/1  lib.rs                                                  │
+▌│                          ││                      ││@@ -12,7 +12,7 @@  ○                                              │
+▌│                          ││                      ││12 12┊ // lib 12                                                  │
+▌│                          ││                      ││13 13┊ // lib 13                                                  │
+▌│                          ││                      ││14 14┊ // lib 14                                                  │
+▌│                          ││                      ││15   ┊-// lib 15                                                  │
+▌│                          ││                      ││   15┊+fn fifteen() {}                                            │
+▌│                          ││                      ││16 16┊ // lib 16                                                  │
+▌│                          ││                      ││17 17┊ // lib 17                                                  │
+▌└──────────────────────────┘│                      ││18 18┊ // lib 18                                                  │
+ ┌ Unreviewed ·  1/10 ──────┐│                      ││                                                                  │
+ │lwrp┊ description         ◀│                      ││                                                                  │
+ │lwrp┊ a.rs                ┃│                      ││                                                                  │
+ │lwrp┊ lib.rs              ┃│                      ││                                                                  │
+ │urvq┊ description         ┃│                      ││                                                                  │
+ │urvq┊ a.rs                ┃│                      ││                                                                  │
+ │urvq┊ lib.rs              ││                      ││                                                                  │
+ │ypyp┊ description         ││                      ││                                                                  │
+ └──────────────────────────┘└──────────────────────┘└──────────────────────────────────────────────────────────────────┘
+  ypyp                                                                                                            NORMAL

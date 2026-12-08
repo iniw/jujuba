@@ -128,7 +128,7 @@ pub(crate) enum WalkTarget {
 /// list panel each show in their own way. It displays as `2/3` for the second of three versions, with a ✓ on the
 /// version that the user last reviewed, or as `since your review`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub(crate) enum EvolutionPlace {
+pub enum EvolutionPlace {
     /// A worker hasn't listed the entries yet.
     #[display("loading…")]
     Unlisted,

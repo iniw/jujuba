@@ -15,6 +15,7 @@ mod restarts;
 mod rewrites;
 mod search;
 mod side_by_side;
+mod snapshots;
 mod statusline;
 mod support;
 mod versions;

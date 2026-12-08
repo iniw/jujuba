@@ -7,6 +7,7 @@ use itertools::Itertools as _;
 use keymap::Key;
 use model::{DiffMode, RepoPath};
 
+use crate::app::text::plural;
 use crate::app::{
     App, Effect, ErrorChain,
     availability::{Place, Unavailability},
@@ -14,11 +15,10 @@ use crate::app::{
     marks::MarkCount,
     open::OpenInEditorError,
 };
-use crate::view::plural;
 
 /// A message for the user, at one of three levels.
-#[derive(derive_more::Display, derive_more::From)]
-pub(crate) enum Notice {
+#[derive(Debug, derive_more::Display, derive_more::From)]
+pub enum Notice {
     #[from]
     Info(Info),
 
@@ -41,7 +41,8 @@ impl Notice {
 }
 
 /// What an action did, when the screen doesn't show it on its own.
-pub(crate) enum Info {
+#[derive(Debug, PartialEq)]
+pub enum Info {
     /// The app reviews another workspace, with this name.
     Switched(String),
 
@@ -104,8 +105,8 @@ impl fmt::Display for Info {
 }
 
 /// What became empty: the review, which has nothing left to review, or the comments list, which has no comment left.
-#[derive(Clone, Copy, derive_more::Display)]
-pub(crate) enum Emptied {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
+pub enum Emptied {
     #[display("Nothing left to review")]
     Review,
 
@@ -114,8 +115,8 @@ pub(crate) enum Emptied {
 }
 
 /// Why the app didn't do what a key asked, because of the current state, such as what is selected or still loading.
-#[derive(derive_more::Display)]
-pub(crate) enum Warning {
+#[derive(Debug, derive_more::Display)]
+pub enum Warning {
     /// The open modes bind the key, but none of its actions applies in the app's state, for this reason.
     #[display("`{_0}` {_1}")]
     Unavailable(Key, Unavailability),
@@ -225,7 +226,7 @@ impl App {
     }
 
     /// The notice that shows now.
-    pub(crate) fn notice(&self) -> Option<&Notice> {
+    pub fn notice(&self) -> Option<&Notice> {
         self.notice
             .as_ref()
             .filter(|shown| self.now.instant < shown.until)

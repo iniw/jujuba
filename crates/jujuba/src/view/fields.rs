@@ -11,19 +11,16 @@
 //! - A row that doesn't fit drops its least important fields first, then cuts its subject, such as a path or a revset,
 //!   then its notice, and a stack of modes drops its bottom modes last.
 
-use std::{
-    sync::{Arc, atomic::AtomicBool},
-    time::Instant,
-};
-
 use itertools::Itertools as _;
 use ratatui::style::Style;
 use review::Progress;
-use syntax::{Language, Tree};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
-use crate::view::{CHANGE_ID_LEN, theme};
+use crate::{
+    app::text::age_text,
+    view::{CHANGE_ID_LEN, theme},
+};
 
 #[cfg(test)]
 mod tests;
@@ -320,98 +317,13 @@ enum Part {
 
 /// How a field is cut to fit before it drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cut {
+pub(crate) enum Cut {
     /// The field keeps its start, and the marker replaces its end, as for a path.
     End,
 
     /// The field keeps its first parts, and the marker replaces its last parts, as for a stack of modes. It is never
     /// narrower than `least` columns, its first part before the marker.
     LastParts { least: usize },
-}
-
-/// A cell of a table, such as a row of the list panel, which drops with its column, as [`Columns`] decides.
-#[derive(Clone, Debug)]
-pub(crate) struct Cell {
-    pub(crate) spans: Vec<(String, Style)>,
-
-    /// Whether the cell's column is cut to fit before it drops.
-    cuts: bool,
-}
-
-impl Cell {
-    pub(crate) fn new(spans: Vec<(String, Style)>) -> Self {
-        Self { spans, cuts: false }
-    }
-
-    /// The cell, whose column is cut to fit before it drops.
-    pub(crate) fn cutting(mut self) -> Self {
-        self.cuts = true;
-        self
-    }
-
-    /// The spans of the cell in `width` columns, cut with the marker if it is wider.
-    pub(crate) fn fit(self, width: usize) -> Vec<(String, Style)> {
-        cut(self.spans, width)
-    }
-}
-
-/// The columns of a table: each as wide as its widest cell, and whether the first row's cell cuts. A table that doesn't
-/// fit drops its columns from the right, and cuts a column whose cells cut before it drops.
-#[derive(Default)]
-pub(crate) struct Columns(Vec<(usize, bool)>);
-
-impl Columns {
-    /// The width of each column before any are cut or dropped.
-    pub(crate) fn natural_widths(&self) -> impl Iterator<Item = usize> + '_ {
-        self.0.iter().map(|&(width, _)| width)
-    }
-
-    /// The columns of the table of `rows`.
-    pub(crate) fn of(rows: impl IntoIterator<Item = Vec<Cell>>) -> Self {
-        let mut columns: Vec<(usize, bool)> = Vec::new();
-        for row in rows {
-            if columns.is_empty() {
-                columns = row.into_iter().map(|cell| (width_of(&cell.spans), cell.cuts)).collect();
-                continue;
-            }
-            for ((widest, _), cell) in columns.iter_mut().zip(row) {
-                *widest = (*widest).max(width_of(&cell.spans));
-            }
-        }
-
-        Self(columns)
-    }
-
-    /// The columns of the tables of `tables`, whose rows the table of all their rows has: each as wide as the widest of
-    /// those columns, and cut if the first table's is.
-    pub(crate) fn widest<'a>(tables: impl IntoIterator<Item = &'a Self>) -> Self {
-        let mut columns: Vec<(usize, bool)> = Vec::new();
-        for table in tables {
-            if columns.is_empty() {
-                columns.clone_from(&table.0);
-                continue;
-            }
-            for ((widest, _), (width, _)) in columns.iter_mut().zip(&table.0) {
-                *widest = (*widest).max(*width);
-            }
-        }
-
-        Self(columns)
-    }
-
-    /// The widths of the scrollable columns after the gutter, with two spaces between them. A column that
-    /// [`fit`] drops has no width.
-    pub(crate) fn widths_after_gutter(&self, width: usize) -> Vec<Option<usize>> {
-        let priority = |index: usize| u8::try_from(self.0.len() - index).unwrap_or(u8::MAX);
-
-        fit(
-            (0..)
-                .zip(self.0.iter().skip(1))
-                .map(|(index, &(widest, cuts))| (widest, priority(index), cuts.then_some(Cut::End))),
-            2,
-            width,
-        )
-    }
 }
 
 /// The spans of the lines that a diff adds and removes, three digits each, such as `+ 12 −  3`.
@@ -435,60 +347,6 @@ pub(crate) fn change_id(change: &str, prefix: usize, prefix_style: Style) -> Vec
     ]
 }
 
-/// How long ago `then` was at `now`, as a person says it, such as `5 minutes ago` or `3 months ago`.
-pub(crate) fn age_text(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
-    match age_in_units(then, now) {
-        None => "just now".to_owned(),
-        Some((count, unit)) => format!(
-            "{} ago",
-            crate::view::plural(usize::try_from(count).unwrap_or(usize::MAX), unit)
-        ),
-    }
-}
-
-/// How long ago `then` was at `now`, in whole units of the largest unit that fits, such as `(5, "minute")`, or `None`
-/// within the first minute. The [`age_text`] changes exactly when it changes.
-pub(crate) fn age_in_units(then: jiff::Timestamp, now: jiff::Timestamp) -> Option<(i64, &'static str)> {
-    const MINUTE: i64 = 60;
-    const HOUR: i64 = 60 * MINUTE;
-    const DAY: i64 = 24 * HOUR;
-    const MONTH: i64 = 30 * DAY;
-    const YEAR: i64 = 365 * DAY;
-
-    let seconds = now.as_second().saturating_sub(then.as_second()).max(0);
-    match seconds {
-        0..MINUTE => None,
-        MINUTE..HOUR => Some((seconds / MINUTE, "minute")),
-        HOUR..DAY => Some((seconds / HOUR, "hour")),
-        DAY..MONTH => Some((seconds / DAY, "day")),
-        MONTH..YEAR => Some((seconds / MONTH, "month")),
-        _ => Some((seconds / YEAR, "year")),
-    }
-}
-
-/// The spans of `revset` with its syntax highlighted, as a revset of jj, with a parse that stops at `deadline`, which a
-/// revset of a few words never reaches.
-pub(crate) fn revset(revset: &str, deadline: Instant) -> Vec<(String, Style)> {
-    let tree = Tree::parse(Language::Revset, Arc::from(revset), deadline, &AtomicBool::new(false));
-    let mut spans = Vec::new();
-    let mut end = 0;
-    if let Ok(tree) = &tree {
-        for span in tree.highlights(0..revset.len()) {
-            let (start, stop) = (span.range.start as usize, span.range.end as usize);
-            if start < end || !revset.is_char_boundary(start) || !revset.is_char_boundary(stop) {
-                continue;
-            }
-            spans.push((revset[end..start].to_owned(), Style::new()));
-            spans.push((revset[start..stop].to_owned(), theme::syntax(span.kind)));
-            end = stop;
-        }
-    }
-    spans.push((revset[end..].to_owned(), Style::new()));
-    spans.retain(|(text, _)| !text.is_empty());
-
-    spans
-}
-
 /// The widths at which `fields` fit in `width` columns, `gap` columns apart, or `None` for a field that drops. Each
 /// field comes with its full width, its priority and how it is cut, if it is. While the fields don't fit, the field
 /// with the lowest priority drops, the rightmost of equals. But when a field that cuts has that priority or a lower
@@ -497,7 +355,11 @@ pub(crate) fn revset(revset: &str, deadline: Instant) -> Vec<(String, Style)> {
 ///
 /// One field stays, however narrow `width` is. It stays whole, and what draws the row clips its end, unless it is cut
 /// by its parts, as [`Cut::LastParts`] does: then it is cut to fit, but no narrower than its least width.
-fn fit(fields: impl Iterator<Item = (usize, u8, Option<Cut>)>, gap: usize, width: usize) -> Vec<Option<usize>> {
+pub(crate) fn fit(
+    fields: impl Iterator<Item = (usize, u8, Option<Cut>)>,
+    gap: usize,
+    width: usize,
+) -> Vec<Option<usize>> {
     /// The fewest columns that a field cut at its end keeps before its marker, so that it still says something.
     const MIN_CUT: usize = 4;
 
@@ -548,7 +410,7 @@ fn fit(fields: impl Iterator<Item = (usize, u8, Option<Cut>)>, gap: usize, width
 }
 
 /// `spans` cut to `width` columns, with the marker at their end, if they are wider.
-fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Style)> {
+pub(crate) fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Style)> {
     if width_of(&spans) <= width {
         return spans;
     }

@@ -15,7 +15,7 @@ use review::DescriptionHash;
 
 use crate::{
     app::{App, DiffRequest, Effect, Selection, graph::Graph},
-    commits::{CommitDetails, CommitModel, DiffError, DiffKey, DiffState, FileModel, FileStatus, index32},
+    commits::{CommitDetails, CommitModel, DiffError, DiffKey, DiffState, FileModel, FileStatus},
     content::{DiffShape, PreparedDiff, SizeLimits},
 };
 
@@ -215,7 +215,7 @@ impl App {
                     }
                 }
                 let mut requests = DiffRequests {
-                    commit: index32(index),
+                    commit: index as u32,
                     requested: &mut requested,
                     new: &mut requests,
                 };
@@ -368,9 +368,9 @@ impl App {
         wanted.sort_unstable();
         wanted.dedup();
         let first = selected.or_else(|| wanted.first().copied()).unwrap_or(0);
-        if stack.selected_commit != Some(index32(first)) {
-            stack.selected_commit = Some(index32(first));
-            self.effects.push(Effect::DiffFirst(index32(first)));
+        if stack.selected_commit != Some(first as u32) {
+            stack.selected_commit = Some(first as u32);
+            self.effects.push(Effect::DiffFirst(first as u32));
         }
         if stack.full_diff_commits == wanted {
             return;
@@ -387,7 +387,7 @@ impl App {
                         requests.push(DiffRequest {
                             key: file.key.clone(),
                             path: file.path.clone(),
-                            commit: index32(index),
+                            commit: index as u32,
                         });
                     }
                 }

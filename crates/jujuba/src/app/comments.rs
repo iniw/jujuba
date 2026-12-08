@@ -39,9 +39,9 @@ use crate::{
         layout::{Layout, Under},
         notice::{Info, Warning},
         stack::StackModel,
+        text::plural,
     },
     commits::{CommitModel, Revision},
-    view::plural,
 };
 
 /// The comments as the user wrote them, and how they show in the current stack.

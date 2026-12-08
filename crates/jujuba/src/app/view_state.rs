@@ -18,10 +18,11 @@ use std::{
 };
 
 use keymap::{Action, ListKind};
+use ratatui::layout::{Position, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{
-    App, Effect, OverlayState, SavedScope, SavedSelection, SearchQuery, SearchScope, Selection, StoreState,
+    App, Effect, OverlayState, Panes, SavedScope, SavedSelection, SearchQuery, SearchScope, Selection, StoreState,
     ViewOptions,
     lists::{HunkRef, ItemKey, ListPlace, ListPlaces},
     reviewing::{Reviewing, SavedReviewing},
@@ -103,6 +104,7 @@ impl App {
                 self.effects.push(Effect::Review(self.reviewing.range()));
             }
             self.view_options = saved.view_options.clone();
+            self.panes = Panes::new(Rect::from((Position::ORIGIN, self.size)), &self.view_options);
         }
         state.restores_reviewing = false;
         state.saved_view = saved.as_ref().and_then(|saved| saved.view.clone());

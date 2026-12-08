@@ -19,11 +19,11 @@ use crate::{
         StoreState, StoredReview,
         availability::{Place, Unavailability},
         notice::{Emptied, Info, Notice, Warning},
+        text::plural,
         undo::NotLoaded,
     },
     commits::{CommitModel, DiffState, Entry, file_of},
     content::ShapeBody,
-    view::plural,
 };
 
 impl App {
@@ -670,9 +670,9 @@ pub(crate) enum MarkScope {
 
 /// A number of descriptions and hunks, such as those that `r` marked, which displays as `1 description and 2 hunks`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MarkCount {
-    pub(crate) descriptions: usize,
-    pub(crate) hunks: usize,
+pub struct MarkCount {
+    pub descriptions: usize,
+    pub hunks: usize,
 }
 
 impl MarkCount {
@@ -686,7 +686,7 @@ impl fmt::Display for MarkCount {
         let counts = [(self.descriptions, "description"), (self.hunks, "hunk")]
             .into_iter()
             .filter(|&(count, _)| count > 0)
-            .map(|(count, noun)| crate::view::plural(count, noun))
+            .map(|(count, noun)| plural(count, noun))
             .join(" and ");
         if counts.is_empty() {
             f.write_str("0 hunks")

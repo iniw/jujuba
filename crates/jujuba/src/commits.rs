@@ -527,7 +527,7 @@ impl FileModel {
 
 /// How a commit changes a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileStatus {
+pub enum FileStatus {
     Added,
     Deleted,
     Modified,
@@ -675,11 +675,6 @@ pub(crate) fn file_of<'c>(
         Entry::File(file) => Some((commit, file)),
         Entry::Description(_) => None,
     }
-}
-
-/// `index`, the index of a commit, a file, a row or an item of a document, of which a document has fewer than 2^32.
-pub(crate) fn index32(index: usize) -> u32 {
-    u32::try_from(index).expect("a pane has fewer than 2^32 commits, files, rows and items")
 }
 
 /// What a [`CommitModel`] holds besides its files.

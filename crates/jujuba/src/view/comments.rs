@@ -1,49 +1,41 @@
 //! Draws the comments: their lines in the panes, and the comment editor.
 
 use ratatui::{Frame, buffer::Buffer};
-use review::CommentId;
 
 use crate::{
-    app::{App, CommentEditor, MAX_INLINE_LINES},
+    app::{App, CommentEditor, MAX_INLINE_LINES, Panes, models::PaneComment},
     view::{
-        Panes,
         fields::{Field, Kind},
         panel::{Body, Panel, Placement},
         text, theme,
     },
 };
 
-/// Draws the line `line` of the comment `id` in `viewport`, a line of a pane, after `indent`. The bar before the text
-/// is brighter on the comment that the next `cd` deletes.
+/// Draws `comment`, a line of a comment's text, in `viewport`, a line of a pane, after `indent`. The bar before the
+/// text is brighter on the comment that the next `cd` deletes.
 pub(super) fn draw_line(
-    app: &App,
     buffer: &mut Buffer,
     viewport: text::Viewport,
-    id: CommentId,
-    line: u32,
+    comment: &PaneComment<'_>,
     indent: &str,
     bound: &mut text::ScrollBound,
 ) {
-    let Some(comment) = app.comments().get(id) else {
-        return;
-    };
-    let selected = app.list().is_some_and(|list| list.selected_comments().contains(&id));
-    if selected {
+    if comment.is_selected {
         buffer.set_style(viewport.area, theme::SELECTED);
     }
-    let bar = |style| match app.next_deleted() == Some(id) {
+    let bar = |style| match comment.is_next_deleted {
         true => theme::NEXT_DELETED_COMMENT,
         false => style,
     };
 
-    let mut lines = comment.body.as_ref().lines();
-    let outdated = line == 0 && app.comments().place(id).is_some_and(|place| place.outdated);
+    let mut lines = comment.comment.body.as_ref().lines();
+    let is_outdated = comment.line == 0 && comment.is_outdated;
     // A sent comment folds to its first line, dimmed, and says when the lines under it changed, a hint that the agent
     // addressed it.
-    if comment.sent {
+    if comment.comment.sent {
         let first = lines.next().unwrap_or_default();
         let more = if lines.next().is_some() { " …" } else { "" };
-        let changed = if outdated { "lines changed · " } else { "" };
+        let changed = if is_outdated { "lines changed · " } else { "" };
         text::write_scrolled_spans(
             buffer,
             viewport.area,
@@ -60,8 +52,8 @@ pub(super) fn draw_line(
         );
         return;
     }
-    let text = match lines.nth(line as usize) {
-        Some(_) if line as usize == MAX_INLINE_LINES - 1 && lines.next().is_some() => "…",
+    let text = match lines.nth(comment.line as usize) {
+        Some(_) if comment.line as usize == MAX_INLINE_LINES - 1 && lines.next().is_some() => "…",
         Some(text) => text,
         None => "",
     };
@@ -74,7 +66,7 @@ pub(super) fn draw_line(
         [
             (indent, theme::COMMENT),
             ("┃ ", bar(theme::COMMENT)),
-            (if outdated { "Lines changed · " } else { "" }, theme::DIM),
+            (if is_outdated { "Lines changed · " } else { "" }, theme::DIM),
             (text, theme::COMMENT),
         ],
     );

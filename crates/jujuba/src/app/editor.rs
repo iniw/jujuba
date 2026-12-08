@@ -10,7 +10,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 use review::{Anchor, AnchorError, Body, ChangeRange, Comment, CommentId, CommentTarget, TextLevel, TextVersion};
 
 use crate::{
-    app::{App, Depth, Document, EditorError, OverlayState, notice::Warning},
+    app::{App, Depth, Document, EditorError, OverlayState, models::ChangeLabel, notice::Warning},
     commits::{DescriptionModel, Entry, FileModel},
 };
 
@@ -177,7 +177,7 @@ impl App {
 
 /// Why the selection can't have a comment.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum TargetError {
+pub enum TargetError {
     #[error("Select what the comment is about")]
     Nothing,
 
@@ -482,7 +482,12 @@ fn line_number(index: usize) -> LineNumber {
 
 /// How the header of the comment editor names `change`: by the first characters of its change ID.
 fn change_label(change: &ChangeId) -> &str {
-    crate::view::short(change.as_ref(), crate::view::CHANGE_ID_LEN)
+    ChangeLabel {
+        id: change,
+        prefix_len: 0,
+    }
+    .shown()
+    .1
 }
 
 /// A text area with `text`, and the cursor at its end.

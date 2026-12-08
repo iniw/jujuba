@@ -16,14 +16,10 @@ use std::{borrow::Cow, path::PathBuf, time::Duration};
 
 use itertools::Itertools as _;
 use nucleo_matcher::{Config, Matcher, Utf32Str};
-use ratatui::style::Style;
 use ratatui_textarea::TextArea;
 use repo::{Branch, CommitMetadata, RangeEnd, ResolveError, Revset, Stack, WorkspaceSummary, WorkspacesError};
 
-use crate::{
-    app::{App, Effect, ErrorChain, OverlayState, fuzzy_pattern, notice::Warning},
-    view::short,
-};
+use crate::app::{App, Effect, ErrorChain, HighlightedRevset, OverlayState, fuzzy_pattern, notice::Warning};
 
 /// An open picker.
 pub(crate) enum PickerState {
@@ -217,10 +213,10 @@ pub(crate) struct RangePicker {
 
     /// The spans of the typed text with its syntax highlighted as a revset, which the query and the row of the typed
     /// revset show.
-    pub(crate) query_spans: Vec<(String, Style)>,
+    pub(crate) query_spans: HighlightedRevset,
 
     /// The spans of the end's revset with its syntax highlighted, which the first row shows while the query is empty.
-    pub(crate) current_spans: Vec<(String, Style)>,
+    pub(crate) current_spans: HighlightedRevset,
 }
 
 /// What the typed text of a picker of the range names as a revset.
@@ -261,7 +257,7 @@ impl PickerCommit {
             .iter()
             .format_with("", |bookmark, f| f(&format_args!(" {bookmark}")));
         let title = commit.description.lines().next().unwrap_or_default();
-        let label = format!("{}{bookmarks} {title}", short(change, 8));
+        let label = format!("{}{bookmarks} {title}", &change[..change.len().min(8)]);
 
         Self { commit, label }
     }
@@ -275,7 +271,7 @@ pub(crate) enum PickerRow<'a> {
     /// The typed revset as it is, and the number of commits that it names.
     Revset {
         revset: String,
-        spans: &'a [(String, Style)],
+        spans: &'a HighlightedRevset,
         commit_count: usize,
     },
 
@@ -352,13 +348,13 @@ impl App {
         }
 
         let current = self.reviewing.end(end).to_string();
-        let current_spans = crate::view::revset_spans(&current, self.now.instant + REVSET_DEADLINE);
+        let current_spans = HighlightedRevset::parse(&current, self.now.instant + REVSET_DEADLINE);
         self.modes
             .open_input(OverlayState::Picker(Box::new(PickerState::Range(RangePicker {
                 end,
                 picker: Picker::new(Some(current)),
                 typed: TypedRevset::Empty,
-                query_spans: Vec::new(),
+                query_spans: HighlightedRevset::default(),
                 current_spans,
             }))));
         self.resolve(LISTING.to_owned(), Resolving::Listing);
@@ -566,7 +562,7 @@ impl App {
             Some(PickerState::Range(range)) => {
                 range.picker.filter();
                 let text = range.picker.text();
-                range.query_spans = crate::view::revset_spans(&text, deadline);
+                range.query_spans = HighlightedRevset::parse(&text, deadline);
                 range.typed = if text.trim().is_empty() {
                     TypedRevset::Empty
                 } else {

@@ -5,10 +5,9 @@
 use itertools::Itertools as _;
 use keymap::{Action, Input, Menu, MenuRow, Overlay, Table};
 use model::RepoPath;
-use outline::{Part, PartId};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Position, Rect},
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
     widgets::{Block, Paragraph, Wrap},
@@ -16,19 +15,15 @@ use ratatui::{
 use repo::RangeEnd;
 use unicode_width::UnicodeWidthStr as _;
 
-pub(crate) use self::{
-    fields::{Columns, age_in_units, revset as revset_spans},
-    hold::Hold,
-    lists::{columns as list_panel_columns, description_columns, hunks_columns, item_text},
-};
 use self::{
     fields::{Field, Kind, Row},
     panel::{Body, Panel, Placement},
 };
+pub(crate) use self::{hold::Hold, side_scroll::SideScrolls};
 use crate::app::{
-    App, ErrorChain, Focused, OverlayState, Pane, PaneVisibility, PickerRow, PickerState, SearchKind, SearchPrompt,
-    TypedRevset,
+    App, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, SearchKind, SearchPrompt, TypedRevset,
 };
+use crate::app::{models::CHANGE_ID_LEN, text::plural};
 
 mod comments;
 mod diff;
@@ -38,14 +33,25 @@ mod line_panes;
 mod lists;
 mod panel;
 mod pulse;
+mod side_scroll;
 mod statusline;
 mod text;
 
-/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while `hold` keeps them, and
-/// returns the furthest horizontal scroll column of each pane that was drawn.
-pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) -> [Option<u16>; 4] {
-    let panes = Panes::new(frame.area(), app);
-    let mut horizontal_limits = [None; 4];
+/// What the view keeps between frames: what the app's state doesn't hold, because nothing that the app does depends
+/// on it.
+#[derive(Default)]
+pub(crate) struct ViewState {
+    /// The panes of the last frame in which they were complete, which the screen shows for a while when the panes of
+    /// the current state aren't.
+    pub(crate) hold: Hold,
+
+    pub(crate) side_scrolls: SideScrolls,
+}
+
+/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while the hold of `state` keeps
+/// them, each pane scrolled sideways as `state` says, and records how far each drawn pane can scroll.
+pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
+    let panes = app.panes();
 
     if let Some(error) = app.blocking_error() {
         let block = Block::bordered().title(" jujuba ");
@@ -59,17 +65,26 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) -> [Option<u16
                 ..frame.area()
             },
         );
-        horizontal_limits = [Some(0); 4];
     } else {
         let areas = [Pane::Stack, Pane::Files, Pane::Diff].map(|pane| panes.area(pane));
         let complete = app.panes_draw_complete();
-        if !hold.keeps(complete, areas, app.now().instant, frame.buffer_mut()) {
-            horizontal_limits[Pane::Stack as usize] = Some(line_panes::draw_stack(app, frame, areas[0]));
-            horizontal_limits[Pane::Files as usize] = Some(line_panes::draw_files(app, frame, areas[1]));
-            horizontal_limits[Pane::Diff as usize] = Some(diff::draw(app, frame, areas[2]));
-            hold.drew(complete, areas, frame.buffer_mut());
+        if !state.hold.keeps(complete, areas, app.now().instant, frame.buffer_mut()) {
+            let [stack, files, diff] = areas;
+            let limit = line_panes::draw_stack(app, frame, stack, state.side_scrolls.column(Pane::Stack));
+            state.side_scrolls.set_limit(Pane::Stack, limit);
+            let limit = line_panes::draw_files(app, frame, files, state.side_scrolls.column(Pane::Files));
+            state.side_scrolls.set_limit(Pane::Files, limit);
+            let limit = diff::draw(app, frame, diff, state.side_scrolls.column(Pane::Diff));
+            state.side_scrolls.set_limit(Pane::Diff, limit);
+            state.hold.drew(complete, areas, frame.buffer_mut());
         }
-        horizontal_limits[Pane::List as usize] = Some(lists::draw_list_panel(app, frame, panes.area(Pane::List)));
+        let limit = lists::draw_list_panel(
+            app,
+            frame,
+            panes.area(Pane::List),
+            state.side_scrolls.column(Pane::List),
+        );
+        state.side_scrolls.set_limit(Pane::List, limit);
     }
 
     statusline::draw(app, frame, panes.statusline);
@@ -85,141 +100,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, hold: &mut Hold) -> [Option<u16
         Some(OverlayState::Picker(picker)) => draw_open_picker(app, picker, frame),
         None => {}
     }
-
-    horizontal_limits
-}
-
-/// The areas of the panes on the screen, which the drawing, the mouse and the keys that scroll a pane all take from
-/// here: from the left, the stack pane with the list panel under it, the files pane and the diff pane, and the
-/// statusline at the bottom.
-pub(crate) struct Panes {
-    stack: Rect,
-    list: Rect,
-    files: Rect,
-    diff: Rect,
-    pub(crate) statusline: Rect,
-}
-
-impl Panes {
-    /// The panes of `app` on a screen of `area`. The diff pane takes the width that the stack and files panes leave,
-    /// and at least half of the screen's width, so that it has room to show the hunks side by side.
-    pub(crate) fn new(area: Rect, app: &App) -> Self {
-        let [main, statusline] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
-
-        let options = app.view_options();
-        let width = |visibility, share: u16, min: u16, max: u16| match visibility {
-            PaneVisibility::Hidden => 0,
-            PaneVisibility::Shown => (main.width / share).clamp(min, max),
-        };
-        let (stack, files) = (
-            width(options.stack_pane, 5, 28, 48),
-            width(options.files_pane, 7, 24, 36),
-        );
-        // On a narrow screen, the stack and files panes shrink in proportion to their widths.
-        let room = main.width / 2;
-        let (stack, files) = if stack + files > room {
-            let shrunk = u32::from(stack) * u32::from(room) / u32::from(stack + files);
-            let stack = u16::try_from(shrunk).expect("a share of a width fits in a width");
-            (stack, room - stack)
-        } else {
-            (stack, files)
-        };
-        let [column, files, diff] = Layout::horizontal([
-            Constraint::Length(stack),
-            Constraint::Length(files),
-            Constraint::Fill(1),
-        ])
-        .areas(main);
-
-        // The list panel takes a third of the column, so that the stack pane keeps its height as lists change.
-        let [stack, list] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(column.height / 3)]).areas(column);
-
-        Self {
-            stack,
-            list,
-            files,
-            diff,
-            statusline,
-        }
-    }
-
-    /// The area of `pane`, with its border.
-    pub(crate) fn area(&self, pane: Pane) -> Rect {
-        match pane {
-            Pane::Stack => self.stack,
-            Pane::List => self.list,
-            Pane::Files => self.files,
-            Pane::Diff => self.diff,
-        }
-    }
-
-    /// The area of `pane` inside its border.
-    pub(crate) fn body(&self, pane: Pane) -> Rect {
-        Block::bordered().inner(self.area(pane))
-    }
-
-    /// The pane whose area holds `position`, if any.
-    pub(crate) fn at(&self, position: Position) -> Option<Pane> {
-        [Pane::Stack, Pane::List, Pane::Files, Pane::Diff]
-            .into_iter()
-            .find(|&pane| self.area(pane).contains(position))
-    }
-}
-
-/// The part that a click at `position` selects, on a screen of `area`: the node of the row or line under it in the
-/// diff pane or the stack pane, or the entry or folder of the row under it in the files pane. The part belongs to the
-/// document that the files and diff panes show, or for the stack pane, to the stack's document.
-pub(crate) fn part_at(app: &App, area: Rect, position: Position) -> Option<PartId> {
-    let panes = Panes::new(area, app);
-    let pane = panes.at(position).filter(|&pane| panes.body(pane).contains(position))?;
-
-    let part = match pane {
-        Pane::Diff => diff::node_at(app, panes.body(pane), position).map(Part::Node),
-        Pane::Files => line_panes::row_at(app, panes.body(pane), position),
-        Pane::Stack => line_panes::commit_at(app, panes.body(pane), position).map(Part::Node),
-        Pane::List => return None,
-    };
-
-    part.map(Part::id)
-}
-
-/// The index of the item that a click at `position` selects in the list panel, on a screen of `area`, if the panel
-/// shows one there.
-pub(crate) fn list_panel_item_at(app: &App, area: Rect, position: Position) -> Option<usize> {
-    let body = Panes::new(area, app).body(Pane::List);
-
-    lists::item_at(app, body, position).filter(|_| body.contains(position))
-}
-
-/// `count` and `noun`, in the plural unless `count` is 1, such as `1 commit` or `2 commits`.
-pub(crate) fn plural(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
 }
 
 /// How the panes name the folder of `directory`: the directory's path, such as `crates/repo/`.
 pub(crate) fn folder_name(directory: &RepoPath) -> String {
     format!("{directory}/")
 }
-
-/// The last component of `path`.
-pub(crate) fn file_name(path: &RepoPath) -> &str {
-    let path: &str = path.as_ref();
-
-    path.rsplit('/').next().unwrap_or(path)
-}
-
-/// The first `len` characters of an ID, which is ASCII.
-pub(crate) fn short(id: &str, len: usize) -> &str {
-    &id[..id.len().min(len)]
-}
-
-/// How many characters of a change ID the app shows, unless its shortest unique prefix is longer.
-pub(crate) const CHANGE_ID_LEN: usize = 4;
 
 /// What jj shows in place of the title of a commit without a description.
 const DESCRIPTION_PLACEHOLDER: &str = "(no description set)";
@@ -555,7 +441,11 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
             let mut spans = match picker {
                 PickerState::Workspace(_) => vec![(format!("@ {name}"), Style::new())],
                 PickerState::Branch(_) => vec![(format!(" {name}"), theme::BOOKMARK)],
-                PickerState::Range(range) => range.current_spans.clone(),
+                PickerState::Range(range) => range
+                    .current_spans
+                    .pieces()
+                    .map(|(text, kind)| (text.to_owned(), kind.map_or_else(Style::new, theme::syntax)))
+                    .collect(),
             };
             spans.push(("  · current".to_owned(), theme::DIM));
             spans
@@ -563,7 +453,10 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
         PickerRow::Revset {
             spans, commit_count, ..
         } => {
-            let mut spans = spans.to_vec();
+            let mut spans = spans
+                .pieces()
+                .map(|(text, kind)| (text.to_owned(), kind.map_or_else(Style::new, theme::syntax)))
+                .collect_vec();
             spans.push((format!("  · {}", plural(*commit_count, "commit")), theme::DIM));
             spans
         }
@@ -619,16 +512,21 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
 
     let mut header = vec![Field::name(name), status];
     header.extend(hints(app, Table::Pickers));
+    // The typed revset is highlighted as a revset.
+    let colors = match picker {
+        PickerState::Range(range) => range
+            .query_spans
+            .pieces()
+            .map(|(text, kind)| (text.to_owned(), kind.map_or_else(Style::new, theme::syntax)))
+            .collect(),
+        PickerState::Workspace(_) | PickerState::Branch(_) => Vec::new(),
+    };
     Panel {
         header,
         placement: PICKER,
         body: Body::Picker {
             input: picker.query(),
-            // The typed revset is highlighted as a revset.
-            colors: match picker {
-                PickerState::Range(range) => &range.query_spans,
-                PickerState::Workspace(_) | PickerState::Branch(_) => &[],
-            },
+            colors: &colors,
             count: rows.len(),
             selected,
             row: Box::new(row),
