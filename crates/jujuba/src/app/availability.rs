@@ -23,15 +23,10 @@ impl App {
             | Action::First
             | Action::Last
             | Action::SelectLevel
-            | Action::ScrollDown
-            | Action::ScrollUp
-            | Action::HalfPageDown
-            | Action::HalfPageUp
-            | Action::PageDown
-            | Action::PageUp
-            | Action::AlignTop
-            | Action::AlignMiddle
-            | Action::AlignBottom
+            | Action::ScrollRows(_)
+            | Action::ScrollPage(_)
+            | Action::MoveHalfPage(_)
+            | Action::Align(_)
             | Action::Extend
             | Action::StopExtending
             | Action::Close
@@ -100,7 +95,7 @@ impl App {
             Action::CycleDiffMode | Action::CycleSplitMode => {
                 require(depth == Depth::Diff, Unavailability::Only(Place::DiffPane))
             }
-            Action::ScrollLeft | Action::ScrollRight => require(
+            Action::ScrollColumns(_) => require(
                 list.is_none() && depth == Depth::Diff,
                 Unavailability::Only(Place::DiffPane),
             ),

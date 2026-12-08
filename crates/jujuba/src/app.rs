@@ -10,7 +10,7 @@ use std::{
 };
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
-use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed};
+use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
 use model::{ChangeId, CommitId, DiffMode, RepoPath};
 use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
 use ratatui::layout::{Position, Rect, Size};
@@ -40,7 +40,7 @@ pub(crate) use self::{
     layout::{Item, Layout, Row, Under},
     lists::{ListItem, ListItems, PanelList, ReviewTarget},
     notice::Notice,
-    panes::{Alignment, FilesLine, FilesPaneCache, FilesPaneLines, Scrolls, StackLine, StackPaneCache},
+    panes::{FilesLine, FilesPaneCache, FilesPaneLines, Scrolls, StackLine, StackPaneCache},
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
     progress::ReviewProgress,
     pulse::Pulse,
@@ -950,14 +950,12 @@ impl App {
                     self.select_level();
                 }
             }
-            Action::ScrollDown => self.scroll(1),
-            Action::ScrollUp => self.scroll(-1),
-            Action::ScrollLeft => self.scrolls.diff_column = self.scrolls.diff_column.saturating_sub(1),
-            Action::ScrollRight => self.scrolls.diff_column = self.scrolls.diff_column.saturating_add(1),
-            Action::PageDown => self.scroll_page(true),
-            Action::PageUp => self.scroll_page(false),
-            Action::HalfPageDown => self.move_half_page(true),
-            Action::HalfPageUp => self.move_half_page(false),
+            Action::ScrollRows(rows) => self.scroll(rows),
+            Action::ScrollColumns(columns) => {
+                self.scrolls.diff_column = self.scrolls.diff_column.saturating_add_signed(columns);
+            }
+            Action::ScrollPage(direction) => self.scroll_page(direction),
+            Action::MoveHalfPage(direction) => self.move_half_page(direction),
 
             Action::OpenFolder => self.open_folder(),
             Action::CloseFolder => self.close_folder(),
@@ -966,9 +964,7 @@ impl App {
             Action::CycleDiffMode => self.cycle_diff_mode(),
             Action::Comment => self.open_editor(),
             Action::SaveComment => self.save_comment(),
-            Action::AlignTop => self.align(Alignment::Top),
-            Action::AlignMiddle => self.align(Alignment::Middle),
-            Action::AlignBottom => self.align(Alignment::Bottom),
+            Action::Align(alignment) => self.align(alignment),
             Action::InsertNewline => {
                 if let Some(OverlayState::Editor(editor)) = self.modes.input_mut() {
                     editor.textarea.insert_newline();
@@ -1116,10 +1112,10 @@ impl App {
         }
     }
 
-    /// Scrolls the pane with the focus by its height, down if `down`.
-    fn scroll_page(&mut self, down: bool) {
-        let page = i32::from(Panes::new(self.area(), self).body(self.scrolled_pane()).height).max(1);
-        self.scroll(if down { page } else { -page });
+    /// Scrolls the pane with the focus by its height in `direction`.
+    fn scroll_page(&mut self, direction: VerticalDirection) {
+        let page = Panes::new(self.area(), self).body(self.scrolled_pane()).height;
+        self.scroll(direction.row_offset(page.max(1)));
     }
 
     /// Does the work that waited for the time, and returns whether what the frame shows changed with the time since

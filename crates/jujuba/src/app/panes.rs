@@ -5,6 +5,7 @@
 use std::{borrow::Cow, ops::Range};
 
 use itertools::{Either, Itertools as _};
+use keymap::{Alignment, VerticalDirection};
 use model::{HunkId, Side};
 use outline::{Folds, Key, Level, LineKey, Node, NodeId, Part, PartId, Tree};
 use ratatui::layout::Position;
@@ -15,14 +16,6 @@ use crate::{
     commits::{CommitModel, Revision, index32},
     view::{self, Panes},
 };
-
-/// Where the pane with the focus shows the selection's head after `App::align`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Alignment {
-    Top,
-    Middle,
-    Bottom,
-}
 
 /// The first line of each pane and the first column of diff text. The Diff pane counts its lines from the
 /// start of its window.
@@ -507,15 +500,14 @@ impl App {
         self.scrolls.free = true;
     }
 
-    /// Scrolls the pane with the focus by half its height, down if `down`, and moves the selection's head by as many
+    /// Scrolls the pane with the focus by half its height and moves the selection's head by as many
     /// lines, so that it stays on its screen line: to what the pane shows there after the scroll, as a click there
     /// finds it, at the selection's level. Where the pane can't scroll as far, the head still moves, as far as the
     /// pane's first or last line. In extend mode, the move extends the selection, or the open list's cursor.
-    pub(super) fn move_half_page(&mut self, down: bool) {
+    pub(super) fn move_half_page(&mut self, direction: VerticalDirection) {
         let pane = self.scrolled_pane();
         let body = Panes::new(self.area(), self).body(pane);
-        let half = i32::from(body.height / 2).max(1);
-        let lines = if down { half } else { -half };
+        let lines = direction.row_offset((body.height / 2).max(1));
         let head = self
             .pane_selection(pane)
             .map(|selection| (selection.head.start, selection.count));
@@ -539,9 +531,9 @@ impl App {
             .is_some_and(|line| matches!(line.key(), Key::Line(LineKey { side: Side::New, .. })));
         let x = if on_new_side { body.x + body.width / 2 } else { body.x };
         // The move skips a row without an item, such as the files pane's separator, for the next row in its direction.
-        let mut rows = match down {
-            true => Either::Left(row..body.height),
-            false => Either::Right((0..=row).rev()),
+        let mut rows = match direction {
+            VerticalDirection::Down => Either::Left(row..body.height),
+            VerticalDirection::Up => Either::Right((0..=row).rev()),
         }
         .map(|row| Position::new(x, body.y + row));
         let extending = self.modes.extending().is_some();

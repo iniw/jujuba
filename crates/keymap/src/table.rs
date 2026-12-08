@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crossterm::event::KeyCode;
 use strum::EnumMessage;
 
-use crate::{Action, Key, ListKind, Menu, Picker};
+use crate::{Action, Alignment, Key, ListKind, Menu, Picker, VerticalDirection};
 
 #[cfg(test)]
 mod tests;
@@ -113,7 +113,18 @@ impl MenuRow {
     /// The label of the action, for the menus and the hints. A key that opens a menu shows the menu's name
     /// with an ellipsis, such as `Lists…`.
     pub fn label(&self) -> Cow<'static, str> {
+        let scroll = |direction, faster| {
+            let pace = if faster { " faster" } else { "" };
+            Cow::Owned(format!("Scroll {direction}{pace}"))
+        };
         match self.action {
+            Action::ScrollRows(rows) => scroll(if rows < 0 { "up" } else { "down" }, rows.unsigned_abs() > 1),
+            Action::ScrollColumns(columns) => {
+                scroll(if columns < 0 { "left" } else { "right" }, columns.unsigned_abs() > 1)
+            }
+            Action::ScrollPage(direction) => Cow::Owned(format!("Page {direction}")),
+            Action::MoveHalfPage(direction) => Cow::Owned(format!("Half page {direction}")),
+            Action::Align(alignment) => Cow::Owned(format!("Selection to {alignment}")),
             Action::OpenMenu(menu) => Cow::Owned(format!("{}…", menu.label())),
             Action::OpenList(list) => Cow::Borrowed(list.label()),
             Action::OpenPicker(picker) => Cow::Borrowed(picker.label()),
@@ -225,19 +236,29 @@ static PANES_MENU: &[Binding] = &[
 static MENUS: &[Binding] = &[Binding::new(Key::plain(KeyCode::Esc), &[Action::Close])];
 
 static VIEW: &[Binding] = &[
-    Binding::new(Key::char('j'), &[Action::ScrollDown]),
-    Binding::new(Key::char('k'), &[Action::ScrollUp]),
-    Binding::new(Key::char('h'), &[Action::ScrollLeft]),
-    Binding::new(Key::char('l'), &[Action::ScrollRight]),
-    Binding::new(Key::char('d'), &[Action::HalfPageDown]),
-    Binding::new(Key::char('u'), &[Action::HalfPageUp]),
-    Binding::new(Key::plain(KeyCode::PageDown), &[Action::PageDown]),
-    Binding::new(Key::plain(KeyCode::PageUp), &[Action::PageUp]),
+    Binding::new(Key::char('j'), &[Action::ScrollRows(1)]),
+    Binding::new(Key::char('k'), &[Action::ScrollRows(-1)]),
+    Binding::new(Key::char('h'), &[Action::ScrollColumns(-1)]),
+    Binding::new(Key::char('l'), &[Action::ScrollColumns(1)]),
+    Binding::new(Key::char('J'), &[Action::ScrollRows(5)]),
+    Binding::new(Key::char('K'), &[Action::ScrollRows(-5)]),
+    Binding::new(Key::char('H'), &[Action::ScrollColumns(-8)]),
+    Binding::new(Key::char('L'), &[Action::ScrollColumns(8)]),
+    Binding::new(Key::char('d'), &[Action::MoveHalfPage(VerticalDirection::Down)]),
+    Binding::new(Key::char('u'), &[Action::MoveHalfPage(VerticalDirection::Up)]),
+    Binding::new(
+        Key::plain(KeyCode::PageDown),
+        &[Action::ScrollPage(VerticalDirection::Down)],
+    ),
+    Binding::new(
+        Key::plain(KeyCode::PageUp),
+        &[Action::ScrollPage(VerticalDirection::Up)],
+    ),
     Binding::new(Key::char('g'), &[Action::First]),
     Binding::new(Key::char('e'), &[Action::Last]),
-    Binding::new(Key::char('t'), &[Action::AlignTop]),
-    Binding::new(Key::char('z'), &[Action::AlignMiddle]),
-    Binding::new(Key::char('b'), &[Action::AlignBottom]),
+    Binding::new(Key::char('t'), &[Action::Align(Alignment::Top)]),
+    Binding::new(Key::char('z'), &[Action::Align(Alignment::Middle)]),
+    Binding::new(Key::char('b'), &[Action::Align(Alignment::Bottom)]),
     Binding::new(Key::plain(KeyCode::Esc), &[Action::Close]),
 ];
 

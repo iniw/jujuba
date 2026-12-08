@@ -528,6 +528,12 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     );
 
     app.keys("z").await;
+    let before = app.screen().pane("Files").rows;
+    app.keys("J").await;
+    let scrolled = app.screen().pane("Files").rows;
+    assert_eq!(scrolled.first(), before.get(5), "{}", app.screen());
+    app.keys("K").await;
+    assert_eq!(app.screen().pane("Files").rows, before);
     app.key(KeyCode::PageDown).await;
 
     assert!(focus_path(&mut app).ends_with("› src/f00.rs"), "{}", app.screen());

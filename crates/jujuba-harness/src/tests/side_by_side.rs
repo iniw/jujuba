@@ -129,6 +129,14 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(
 
     press(&mut app, "zhhhh\x1b").await;
     assert_eq!(app.screen().pane("Diff").rows, before);
+
+    press(&mut app, "zL\x1b").await;
+    let screen = app.screen();
+    assert!(screen.contains("1 +efghijkl"), "{screen}");
+    assert_eq!(focus_path(&mut app), path);
+
+    press(&mut app, "zH\x1b").await;
+    assert_eq!(app.screen().pane("Diff").rows, before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

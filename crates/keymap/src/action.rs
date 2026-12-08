@@ -9,9 +9,8 @@ use crossterm::event::KeyEvent;
 /// [`ModeStack::press`](crate::ModeStack::press) returns the action of a key without making the action's mode change,
 /// which the app makes as it carries the action out, so that an action that the app refuses changes no mode.
 ///
-/// The message of each variant that a table binds is its label in the menus and in the hints of the text inputs, except
-/// for [`OpenMenu`](Self::OpenMenu), [`OpenList`](Self::OpenList) and [`OpenPicker`](Self::OpenPicker), whose labels
-/// are those of what they open.
+/// Menus and hints use each bound variant's message as its label. Actions that open a menu, list or picker use its
+/// name, and scroll and alignment actions use their parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumMessage)]
 pub enum Action {
     /// Selects the next node within the parent of the selection, and from the last one around to the first, but stops
@@ -59,45 +58,18 @@ pub enum Action {
     #[strum(message = "Select all")]
     SelectLevel,
 
-    /// Scrolls the pane with the focus down by one line, without moving the selection, which may leave the view:
-    /// the next key that moves the selection brings the pane back to it.
-    #[strum(message = "Scroll down")]
-    ScrollDown,
+    /// Scrolls the pane with the focus by this many rows, down for a positive number. The selection stays in place.
+    ScrollRows(i32),
 
-    /// Scrolls the pane with the focus up by one line, without moving the selection, which may leave the view: the
-    /// next key that moves the selection brings the pane back to it.
-    #[strum(message = "Scroll up")]
-    ScrollUp,
+    /// Scrolls the Diff pane's text by this many columns, right for a positive number.
+    ScrollColumns(i16),
 
-    /// Scrolls the text of the Diff pane one column to the left.
-    #[strum(message = "Scroll left")]
-    ScrollLeft,
+    /// Scrolls the pane with the focus by its height. The selection stays in place.
+    ScrollPage(VerticalDirection),
 
-    /// Scrolls the text of the Diff pane one column to the right.
-    #[strum(message = "Scroll right")]
-    ScrollRight,
-
-    /// Scrolls the pane with the focus down by half its height, and moves the selection's head down as many lines, so
-    /// that it stays on its screen row and lands on what the pane shows there, at the selection's level. Where the pane
-    /// can't scroll further, the head still moves, as far as the last item. In extend mode, the move extends the
-    /// selection, as `j` does.
-    #[strum(message = "Half page down")]
-    HalfPageDown,
-
-    /// Scrolls the pane with the focus up by half its height, and moves the selection's head up as many lines, as
-    /// [`HalfPageDown`](Self::HalfPageDown) moves it down.
-    #[strum(message = "Half page up")]
-    HalfPageUp,
-
-    /// Scrolls the pane with the focus down by its height, without moving the selection, which may leave the view: the
-    /// next key that moves the selection brings the pane back to it.
-    #[strum(message = "Page down")]
-    PageDown,
-
-    /// Scrolls the pane with the focus up by its height, without moving the selection, which may leave the view: the
-    /// next key that moves the selection brings the pane back to it.
-    #[strum(message = "Page up")]
-    PageUp,
+    /// Scrolls the pane with the focus by half its height and moves the selection's head by as many rows. The head
+    /// can keep moving when the pane reaches either end. In extend mode, the move extends the selection.
+    MoveHalfPage(VerticalDirection),
 
     /// Opens the selected folder of the files pane, which shows the rows inside it again. The selection stays on the
     /// folder.
@@ -223,17 +195,8 @@ pub enum Action {
     #[strum(message = "View…")]
     OpenView,
 
-    /// Scrolls the pane with the focus so that the selection's head starts at its top, as far as the pane scrolls.
-    #[strum(message = "Selection to top")]
-    AlignTop,
-
-    /// Scrolls the pane with the focus so that the selection's head is in its middle, as far as the pane scrolls.
-    #[strum(message = "Selection to middle")]
-    AlignMiddle,
-
-    /// Scrolls the pane with the focus so that the selection's head ends at its bottom, as far as the pane scrolls.
-    #[strum(message = "Selection to bottom")]
-    AlignBottom,
+    /// Scrolls the pane with the focus to place the selection's head at the given alignment.
+    Align(Alignment),
 
     /// Opens `menu` on top of the open menus, if any.
     OpenMenu(crate::Menu),
@@ -328,8 +291,7 @@ impl Action {
             | Self::First
             | Self::Last
             | Self::SelectLevel
-            | Self::HalfPageDown
-            | Self::HalfPageUp
+            | Self::MoveHalfPage(_)
             | Self::Extend => Group::Moving,
 
             Self::ToggleReviewed | Self::Undo | Self::Redo | Self::OpenPicker(_) => Group::Reviewing,
@@ -360,15 +322,10 @@ impl Action {
             | Self::NewerVersion
             | Self::ReviewedVersion
             | Self::FullCommit
-            | Self::ScrollDown
-            | Self::ScrollUp
-            | Self::ScrollLeft
-            | Self::ScrollRight
-            | Self::PageDown
-            | Self::PageUp
-            | Self::AlignTop
-            | Self::AlignMiddle
-            | Self::AlignBottom
+            | Self::ScrollRows(_)
+            | Self::ScrollColumns(_)
+            | Self::ScrollPage(_)
+            | Self::Align(_)
             | Self::CycleDiffMode
             | Self::CycleSplitMode
             | Self::ToggleFileTree
@@ -399,6 +356,33 @@ impl Action {
 
         (block, self.group())
     }
+}
+
+/// The direction of a page scroll.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum VerticalDirection {
+    Up,
+    Down,
+}
+
+impl VerticalDirection {
+    /// The signed offset for moving this many rows in the direction.
+    pub fn row_offset(self, rows: u16) -> i32 {
+        match self {
+            Self::Up => -i32::from(rows),
+            Self::Down => i32::from(rows),
+        }
+    }
+}
+
+/// Where the pane places the selection's head after scrolling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum Alignment {
+    Top,
+    Middle,
+    Bottom,
 }
 
 /// A kind of action, in the order in which the `?` menu lists them.

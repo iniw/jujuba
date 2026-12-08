@@ -4,7 +4,7 @@
 //! every key, and the hints in the headers of the text inputs from the same tables and the same answers, so they show
 //! exactly what the keys do.
 
-pub use action::{Action, Group};
+pub use action::{Action, Alignment, Group, VerticalDirection};
 pub use key::Key;
 pub use modes::{Focus, Input, ListKind, Menu, Mode, ModeStack, Overlay, Picker, Pressed, TextInput};
 pub use table::{Binding, MenuRow, Table};
