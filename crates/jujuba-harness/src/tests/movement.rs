@@ -37,6 +37,7 @@ async fn opening_a_repository_shows_its_stack() {
 async fn movements_walk_the_review_tree() {
     let repo = stack();
     let mut app = Harness::launch(repo.root()).await;
+    app.resize(160, 30);
 
     // The app starts on the newest commit. `l` enters its description, `j` goes to its file, `l` to the file's hunk.
     app.keys("ljl").await;
@@ -511,7 +512,7 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
     assert_eq!(focused_title(&mut app).as_deref(), Some("Files"), "{}", app.screen());
     assert_eq!(bodies(&mut app), before, "{}", app.screen());
     assert!(
-        files_rows(&mut app).contains(&"f06.rs 0/1".to_owned()),
+        files_rows(&mut app).contains(&"0/1 f06.rs".to_owned()),
         "{}",
         app.screen()
     );
@@ -526,7 +527,7 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     app.resize(160, 12);
     app.keys("ljj").await;
     assert!(
-        files_rows(&mut app).contains(&"f00.rs 0/1".to_owned()),
+        files_rows(&mut app).contains(&"0/1 f00.rs".to_owned()),
         "{}",
         app.screen()
     );
@@ -542,7 +543,7 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
 
     assert!(focus_path(&mut app).ends_with("› src/f00.rs"), "{}", app.screen());
     assert!(
-        !files_rows(&mut app).contains(&"f00.rs 0/1".to_owned()),
+        !files_rows(&mut app).contains(&"0/1 f00.rs".to_owned()),
         "{}",
         app.screen()
     );
@@ -553,7 +554,7 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
 
     assert!(focus_path(&mut app).ends_with("› src/f01.rs"), "{}", app.screen());
     assert!(
-        files_rows(&mut app).contains(&"f01.rs 0/1".to_owned()),
+        files_rows(&mut app).contains(&"0/1 f01.rs".to_owned()),
         "{}",
         app.screen()
     );
@@ -567,7 +568,7 @@ fn files_pane_row(app: &mut Harness, path: &str) -> Option<usize> {
         .pane("Files")
         .rows
         .iter()
-        .position(|row| row.split_whitespace().next() == Some(name))
+        .position(|row| row.split_whitespace().last() == Some(name))
 }
 
 /// `zd` scrolls the pane with the focus by half a page and moves the selection with it, so that the selection stays
@@ -611,7 +612,13 @@ async fn j_steps_over_a_closed_folder() {
     assert!(focus_path(&mut app).ends_with("› src/b.rs"), "{}", app.screen());
     assert_eq!(
         files_rows(&mut app),
-        ["description 0/1", "Cargo.toml 0/1", "▾ src/", "▸ a/", "b.rs 0/1"],
+        [
+            "0/1 description",
+            "0/1 Cargo.toml",
+            "0/3 ▾ src/",
+            "0/2 ▸ a/",
+            "0/1 b.rs"
+        ],
         "{}",
         app.screen()
     );
@@ -626,14 +633,22 @@ async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pan
     app.keys("ljjjj").await;
     app.key(KeyCode::Backspace).await;
     assert!(focus_path(&mut app).ends_with("› src/a/"), "{}", app.screen());
-    assert!(files_rows(&mut app).contains(&"▸ a/".to_owned()), "{}", app.screen());
+    assert!(
+        files_rows(&mut app).contains(&"0/2 ▸ a/".to_owned()),
+        "{}",
+        app.screen()
+    );
 
     // In the diff pane, on the hunk of `b.rs`, it does nothing.
     app.keys("jl").await;
     let path = focus_path(&mut app);
     app.key(KeyCode::Backspace).await;
     assert_eq!(focus_path(&mut app), path, "{}", app.screen());
-    assert!(files_rows(&mut app).contains(&"▾ src/".to_owned()), "{}", app.screen());
+    assert!(
+        files_rows(&mut app).contains(&"0/3 ▾ src/".to_owned()),
+        "{}",
+        app.screen()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -642,7 +657,11 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     let mut app = Harness::launch(repo.root()).await;
     app.keys("ljj").await;
     app.key(KeyCode::Backspace).await;
-    assert!(files_rows(&mut app).contains(&"▸ src/".to_owned()), "{}", app.screen());
+    assert!(
+        files_rows(&mut app).contains(&"0/3 ▸ src/".to_owned()),
+        "{}",
+        app.screen()
+    );
 
     // The unreviewed list's items are the description and the hunks of `Cargo.toml` and `x.rs`.
     app.keys("sujj").await;
@@ -654,7 +673,7 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     );
     let rows = files_rows(&mut app);
     assert!(
-        rows.contains(&"▾ src/".to_owned()) && rows.contains(&"▾ a/".to_owned()),
+        rows.contains(&"0/3 ▾ src/".to_owned()) && rows.contains(&"0/2 ▾ a/".to_owned()),
         "{}",
         app.screen()
     );

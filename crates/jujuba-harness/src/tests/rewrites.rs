@@ -51,7 +51,10 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     app.keys("sc\x1b").await;
     let screen = app.screen();
     let alpha = stack_row(&screen, "alpha").expect("the stack shows alpha");
-    assert!(alpha.ends_with("1/2") && comment_count(&screen) == "3", "{screen}");
+    assert!(
+        alpha.trim_start().starts_with("1/2 ") && comment_count(&screen) == "3",
+        "{screen}"
+    );
 
     repo.edit(&repo.find("echo"));
     let screen = app
@@ -65,7 +68,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
         .wait_until(|screen| {
             ["bravo", "charlie"]
                 .iter()
-                .all(|name| stack_row(screen, name).is_some_and(|row| row.ends_with("1/2")))
+                .all(|name| stack_row(screen, name).is_some_and(|row| row.trim_start().starts_with("1/2 ")))
         })
         .await;
     assert_eq!(stack_row(&screen, "alpha"), Some(alpha), "{screen}");
@@ -127,7 +130,7 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
         .expect("the list has the comment");
     assert!(row.starts_with(&parent[..4]), "{screen}");
     let parent_row = stack_row(&screen, "parent").expect("the stack shows the parent");
-    assert!(parent_row.ends_with("1/3"), "{screen}");
+    assert!(parent_row.trim_start().starts_with("1/3 "), "{screen}");
 }
 
 /// The rewrites that a worker found for an older stack, which arrive after those of the stack that the app shows,
@@ -150,7 +153,7 @@ async fn the_rewrites_found_for_an_older_stack_change_nothing() {
 
     let screen = app.screen();
     let parent_row = stack_row(&screen, "parent").expect("the stack shows the parent");
-    assert!(parent_row.ends_with("1/3"), "{screen}");
+    assert!(parent_row.trim_start().starts_with("1/3 "), "{screen}");
 }
 
 /// Each copy of a divergent change keeps the comments written on it, and the unreviewed list shows the description and
@@ -191,7 +194,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
             .pane("Stack")
             .rows
             .iter()
-            .any(|row| row.contains("Y: add y") && row.ends_with("0/3"))
+            .any(|row| row.contains("Y: add y") && row.trim_start().starts_with("0/3 "))
     })
     .await;
     let screen = app.screen();
@@ -244,7 +247,7 @@ async fn review_the_child(app: &mut Harness) {
     app.keys("rH").await;
     let screen = app.screen();
     let child = stack_row(&screen, "child").expect("the stack shows the child");
-    assert!(child.ends_with("1/2"), "{screen}");
+    assert!(child.trim_start().starts_with("1/2 "), "{screen}");
 }
 
 /// jj can undo a squash or an abandon, so the review of a commit that went into another commit or away comes back
@@ -274,7 +277,7 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     app.settle().await;
 
     let child = stack_row(&app.screen(), "child").expect("the stack shows the child");
-    assert!(child.ends_with("1/2"), "{}", app.screen());
+    assert!(child.trim_start().starts_with("1/2 "), "{}", app.screen());
     assert_eq!(
         app.screen().pane("Comments").rows,
         before.1,
@@ -284,14 +287,13 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     );
 }
 
-/// Whether the files pane shows `progress` on the row of the file `path`, after the mark of a partly reviewed file if
-/// it has one.
+/// Whether the files pane shows `progress` on the row of the file `path`.
 fn file_progress_is(screen: &Screen, path: &str, progress: &str) -> bool {
     screen
         .pane("Files")
         .rows
         .iter()
-        .any(|row| row.split_whitespace().collect_vec().ends_with(&[path, progress]))
+        .any(|row| row.split_whitespace().collect_vec().starts_with(&[progress, path]))
 }
 
 /// A fold of a series that the user reviewed whole stays reviewed, whether one squash moves the second and the third
@@ -319,7 +321,7 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
 
     assert!(screen.pane("Stack").header.contains(" 5/5 "), "{screen}");
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.ends_with("first 4/4"), "{screen}");
+    assert!(first.trim_start().starts_with("4/4 "), "{screen}");
     assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
     assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
     assert!(!screen.contains("changed since your review"), "{screen}");
@@ -342,7 +344,7 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
     let screen = app.screen();
 
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.ends_with("first 4/4"), "{screen}");
+    assert!(first.trim_start().starts_with("4/4 "), "{screen}");
     assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
     assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
 }
@@ -367,7 +369,7 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     app.keys("j").await;
     let screen = app.screen();
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.ends_with("first 3/4"), "{screen}");
+    assert!(first.trim_start().starts_with("3/4 "), "{screen}");
     assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
     assert!(file_progress_is(&screen, "a.rs", "0/1"), "{screen}");
 
@@ -375,7 +377,7 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     let screen = app.wait_until(|screen| screen.contains("third")).await;
     for (description, progress) in [("first", "3/3"), ("second", "3/3"), ("third", "2/3")] {
         let row = stack_row(&screen, description).expect("the stack shows the commit");
-        assert!(row.ends_with(&format!("{description} {progress}")), "{screen}");
+        assert!(row.starts_with(&format!("{progress} ")), "{screen}");
     }
 }
 
@@ -394,7 +396,7 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
     let screen = app.screen();
 
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.ends_with("first 3/4"), "{screen}");
+    assert!(first.trim_start().starts_with("3/4 "), "{screen}");
     assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
     assert!(file_progress_is(&screen, "a.rs", "0/1"), "{screen}");
 }

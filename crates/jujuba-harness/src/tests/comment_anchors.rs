@@ -166,6 +166,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     // that the diff pane shows the file whatever the selection fell to when the file went away.
     app.keys("H").await;
     let mut app = restart(app, repo.root(), state_dir.path()).await;
+    app.resize(200, 30);
     let screen = app.wait_for("Keep this file?").await;
     assert!(screen.contains("new  open"), "{screen}");
 
@@ -179,6 +180,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     );
     app.keys("H").await;
     let mut app = restart(app, repo.root(), state_dir.path()).await;
+    app.resize(200, 30);
     let screen = app.wait_for("Keep this file?").await;
     assert!(screen.contains("newer  open"), "{screen}");
 }

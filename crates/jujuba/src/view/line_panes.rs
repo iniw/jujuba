@@ -60,86 +60,96 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) {
         mark: marked.map(|commit| index32(lines.line_of(commit))),
     }
     .draw(frame, area, focused);
-    draw_lines(app, frame.buffer_mut(), body, lines.lines.len(), first, |line| {
-        let (commit, comment) = match lines.lines[line] {
-            StackLine::Commit(commit) => (commit, None),
-            StackLine::Comment { commit, id } => (commit, Some(id)),
-        };
-        // A comment shows under the row of its commit, after the graph's edges that go on below the row.
-        if let Some(id) = comment {
-            let width = app.graph_line(commit).chars().count();
-            return DrawnLine {
-                label: format!("{:width$} ", app.graph_continuation(commit)),
-                comment: Some(id),
-                ..DrawnLine::default()
+    let count_width = progress_width(body, app.progress().max_commit_total());
+    draw_lines(
+        app,
+        frame.buffer_mut(),
+        body,
+        lines.lines.len(),
+        first,
+        count_width,
+        |line| {
+            let (commit, comment) = match lines.lines[line] {
+                StackLine::Commit(commit) => (commit, None),
+                StackLine::Comment { commit, id } => (commit, Some(id)),
             };
-        }
-        // A row shows the commit's node in the graph, its change ID and its title, in the colours of `jj log`.
-        let mut drawn = DrawnLine::default();
-        match commits.get(commit) {
-            Some(model) => {
-                let is_working_copy = model.details.is_working_copy;
-                let prefix_style = match is_working_copy {
-                    true => theme::WORKING_COPY_CHANGE_PREFIX,
-                    false => theme::CHANGE_PREFIX,
+            // A comment shows under the row of its commit, after the graph's edges that go on below the row.
+            if let Some(id) = comment {
+                let width = app.graph_line(commit).chars().count();
+                return DrawnLine {
+                    label: format!("{:width$} ", app.graph_continuation(commit)),
+                    comment: Some(id),
+                    ..DrawnLine::default()
                 };
-                let change = fields::change_id(model.change.as_ref(), model.details.change_id_prefix_len, prefix_style);
-                let placeholder = match (model.files().is_empty(), is_working_copy) {
-                    (false, _) => theme::DESCRIPTION_PLACEHOLDER,
-                    (true, false) => theme::EMPTY_DESCRIPTION_PLACEHOLDER,
-                    (true, true) => theme::WORKING_COPY_EMPTY_DESCRIPTION_PLACEHOLDER,
-                };
-                let node = if is_working_copy {
-                    drawn.style = theme::WORKING_COPY;
-                    ("@", theme::WORKING_COPY_NODE)
-                } else {
-                    ("○", Style::new())
-                };
-                push_graph(&mut drawn, app, commit, node);
-                drawn.push(" ", Style::new());
-                for (text, style) in &change {
-                    drawn.push(text, *style);
+            }
+            // A row shows the commit's node in the graph, its change ID and its title, in the colours of `jj log`.
+            let mut drawn = DrawnLine::default();
+            match commits.get(commit) {
+                Some(model) => {
+                    let is_working_copy = model.details.is_working_copy;
+                    let prefix_style = match is_working_copy {
+                        true => theme::WORKING_COPY_CHANGE_PREFIX,
+                        false => theme::CHANGE_PREFIX,
+                    };
+                    let change =
+                        fields::change_id(model.change.as_ref(), model.details.change_id_prefix_len, prefix_style);
+                    let placeholder = match (model.files().is_empty(), is_working_copy) {
+                        (false, _) => theme::DESCRIPTION_PLACEHOLDER,
+                        (true, false) => theme::EMPTY_DESCRIPTION_PLACEHOLDER,
+                        (true, true) => theme::WORKING_COPY_EMPTY_DESCRIPTION_PLACEHOLDER,
+                    };
+                    let node = if is_working_copy {
+                        drawn.style = theme::WORKING_COPY;
+                        ("@", theme::WORKING_COPY_NODE)
+                    } else {
+                        ("○", Style::new())
+                    };
+                    push_graph(&mut drawn, app, commit, node);
+                    drawn.push(" ", Style::new());
+                    for (text, style) in &change {
+                        drawn.push(text, *style);
+                    }
+                    drawn.push(" ", Style::new());
+                    // The label ends with the title, the description's first line, whose matches it highlights.
+                    let title_start = drawn.label.len();
+                    let (title, title_style) = display_title(model.title(), placeholder);
+                    drawn.push(title, title_style);
+                    let matches = app
+                        .matches_on(
+                            &DocumentKey::Stack,
+                            NodeRef::line(index32(commit), 0, 0, 0),
+                            MatchText::Description(model.description().map_or("", |description| &description.text)),
+                        )
+                        .iter()
+                        .map(|bytes| title_start + bytes.start as usize..title_start + bytes.end as usize)
+                        .collect();
+                    DrawnLine {
+                        matches,
+                        pulse: app.commit_pulse(&model.change),
+                        progress: app.progress().commit(commit).map(|progress| progress.total),
+                        selected: app.is_commit_selected(commit),
+                        holds_position: position_commits.contains(&commit),
+                        ..drawn
+                    }
                 }
-                drawn.push(" ", Style::new());
-                // The label ends with the title, the description's first line, whose matches it highlights.
-                let title_start = drawn.label.len();
-                let (title, title_style) = display_title(model.title(), placeholder);
-                drawn.push(title, title_style);
-                let matches = app
-                    .matches_on(
-                        &DocumentKey::Stack,
-                        NodeRef::line(index32(commit), 0, 0, 0),
-                        MatchText::Description(model.description().map_or("", |description| &description.text)),
-                    )
-                    .iter()
-                    .map(|bytes| title_start + bytes.start as usize..title_start + bytes.end as usize)
-                    .collect();
-                DrawnLine {
-                    matches,
-                    pulse: app.commit_pulse(&model.change),
-                    progress: app.progress().commit(commit).map(|progress| progress.total),
-                    selected: app.is_commit_selected(commit),
-                    holds_position: position_commits.contains(&commit),
-                    ..drawn
+                // A base commit shows with the node of an immutable commit, as the default base, `trunk()`, is.
+                None => {
+                    let base = &app.shown_base()[commit - commits.len()];
+                    push_graph(&mut drawn, app, commit, ("◆", theme::IMMUTABLE_NODE));
+                    drawn.push(" ", Style::new());
+                    for (text, style) in
+                        fields::change_id(base.change_id.as_ref(), base.change_id_prefix_len, theme::CHANGE_PREFIX)
+                    {
+                        drawn.push(&text, style);
+                    }
+                    drawn.push(" ", Style::new());
+                    let (title, title_style) = commit_title(base);
+                    drawn.push(title, title_style);
+                    drawn
                 }
             }
-            // A base commit shows with the node of an immutable commit, as the default base, `trunk()`, is.
-            None => {
-                let base = &app.shown_base()[commit - commits.len()];
-                push_graph(&mut drawn, app, commit, ("◆", theme::IMMUTABLE_NODE));
-                drawn.push(" ", Style::new());
-                for (text, style) in
-                    fields::change_id(base.change_id.as_ref(), base.change_id_prefix_len, theme::CHANGE_PREFIX)
-                {
-                    drawn.push(&text, style);
-                }
-                drawn.push(" ", Style::new());
-                let (title, title_style) = commit_title(base);
-                drawn.push(title, title_style);
-                drawn
-            }
-        }
-    });
+        },
+    );
 }
 
 /// Draws the files pane in `area`.
@@ -263,24 +273,32 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) {
         },
     };
 
-    draw_lines(app, frame.buffer_mut(), body, lines.count(), first, |line| {
-        match lines.line(line) {
-            FilesLine::Separator => DrawnLine {
-                // The label starts after the mark's two columns and leaves one column before the empty count.
-                label: "─".repeat(usize::from(body.width.saturating_sub(3))),
-                style: theme::DIM,
-                ..DrawnLine::default()
-            },
-            FilesLine::Row(_) => row_line(lines.row(line).expect("a row of the files pane is in the tree")),
-            // A comment shows indented under the row that it is on.
-            FilesLine::Comment(id) => DrawnLine {
-                depth: lines.row(line).map_or(0, |row| row_line(row).depth + 1),
-                label: String::new(),
-                comment: Some(id),
-                ..DrawnLine::default()
-            },
-        }
-    });
+    let count_width = progress_width(body, progress.map_or(0, |progress| progress.total.total()));
+    draw_lines(
+        app,
+        frame.buffer_mut(),
+        body,
+        lines.count(),
+        first,
+        count_width,
+        |line| {
+            match lines.line(line) {
+                FilesLine::Separator => DrawnLine {
+                    label: "─".repeat(usize::from(body.width.saturating_sub(count_width + 1))),
+                    style: theme::DIM,
+                    ..DrawnLine::default()
+                },
+                FilesLine::Row(_) => row_line(lines.row(line).expect("a row of the files pane is in the tree")),
+                // A comment shows indented under the row that it is on.
+                FilesLine::Comment(id) => DrawnLine {
+                    depth: lines.row(line).map_or(0, |row| row_line(row).depth),
+                    label: String::new(),
+                    comment: Some(id),
+                    ..DrawnLine::default()
+                },
+            }
+        },
+    );
 }
 
 /// The row at `position` of the files pane's body `body`: an entry or a folder.
@@ -372,6 +390,13 @@ fn files_header(app: &App) -> Vec<Field> {
     header
 }
 
+/// The width of the progress column, sized for `max_total`, with room for at least two digits on each side (`5`
+/// columns) and limited to half of the body.
+fn progress_width(body: Rect, max_total: usize) -> u16 {
+    let digits = (max_total.max(1).ilog10() as u16 + 1).max(2);
+    (2 * digits + 1).min(body.width / 2)
+}
+
 /// Draws the lines of a list of `count` lines that fit in `area`, from the line `first`. `line` builds the line at an
 /// index, and only the drawn lines are built.
 fn draw_lines(
@@ -380,6 +405,7 @@ fn draw_lines(
     area: Rect,
     count: usize,
     first: usize,
+    count_width: u16,
     line: impl Fn(usize) -> DrawnLine,
 ) {
     for (index, y) in (first..count).zip(area.top()..area.bottom()) {
@@ -391,25 +417,24 @@ fn draw_lines(
             buffer.set_style(row, theme::SELECTED);
         }
 
-        let (mark, mark_style) = match line.progress {
-            Some(progress) if !progress.is_known() => ("…", theme::DIM),
-            Some(progress) if !progress.is_complete() && progress.reviewed() > 0 => ("●", theme::PARTIAL),
-            _ => (" ", Style::new()),
-        };
-        let (count, count_style) = match line.progress {
-            Some(progress) => (progress.to_string(), theme::progress(progress, theme::DIM)),
-            None => (String::new(), theme::DIM),
-        };
-        text::write(buffer, row, mark, |_| mark_style);
-
-        // The count takes the right end of the row, and the label what is left after its indentation. The indentation
-        // stops at a third of the row, so that the names in deep directories stay visible.
-        let count_width = u16::try_from(count.len()).unwrap_or(u16::MAX).min(row.width / 2);
-        let label = text::from_column(row, row.x + 2 + (line.depth * 2).min(row.width / 3));
-        let label = Rect {
-            width: label.width.saturating_sub(count_width + 1),
-            ..label
-        };
+        if let Some(progress) = line.progress {
+            let count = progress.to_string();
+            let count = format!("{count:>width$}", width = usize::from(count_width));
+            text::write(
+                buffer,
+                Rect {
+                    width: count_width,
+                    ..row
+                },
+                &count,
+                |_| theme::progress(progress, theme::DIM),
+            );
+        }
+        // The indentation stops at a third of the row, so the names in deep directories stay visible.
+        let label = text::from_column(
+            row,
+            row.x + count_width + 1 + line.depth.saturating_mul(2).min(row.width / 3),
+        );
         if let Some(id) = line.comment {
             let x = text::write(buffer, label, &line.label, |_| line.style);
             comments::draw_line(app, buffer, text::from_column(label, x), id, 0, "");
@@ -427,12 +452,6 @@ fn draw_lines(
                 style
             }
         });
-        text::write(
-            buffer,
-            text::from_column(row, row.right().saturating_sub(count_width)),
-            &count,
-            |_| count_style,
-        );
         if let Some(pulse) = line.pulse {
             pulse::draw(buffer, row, pulse.progress(), app.truecolor());
         }

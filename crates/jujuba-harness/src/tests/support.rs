@@ -645,7 +645,7 @@ pub(super) fn files_rows(app: &mut Harness) -> Vec<String> {
         .pane("Files")
         .rows
         .iter()
-        .map(|row| row.split_whitespace().take(2).join(" "))
+        .map(|row| row.split_whitespace().join(" "))
         .take_while(|row| !row.is_empty())
         .filter(|row| !row.starts_with('─'))
         .collect()

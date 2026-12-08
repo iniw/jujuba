@@ -167,8 +167,9 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
         "only the changed line differs:\n{screen}"
     );
     // The files pane names the file by its new path.
-    assert!(screen.contains("│  new "), "{screen}");
-    assert!(!screen.contains("│  old "), "{screen}");
+    let files = screen.pane("Files").rows;
+    assert!(files.iter().any(|row| row.ends_with(" new")), "{screen}");
+    assert!(files.iter().all(|row| !row.ends_with(" old")), "{screen}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

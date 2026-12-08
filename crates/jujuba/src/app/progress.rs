@@ -21,6 +21,9 @@ pub(crate) struct ReviewProgress {
     /// The progress of all commits together.
     stack: Progress,
 
+    /// The largest total of any single commit in the stack.
+    max_commit_total: usize,
+
     /// The revision of the counts, which changes when any count changes.
     revision: Revision,
 }
@@ -54,6 +57,12 @@ impl ReviewProgress {
             })
             .collect();
         self.stack = self.commits.iter().map(|commit| commit.total).sum();
+        self.max_commit_total = self
+            .commits
+            .iter()
+            .map(|commit| commit.total.total())
+            .max()
+            .unwrap_or(0);
         self.revision = Revision::next();
 
         true
@@ -72,6 +81,11 @@ impl ReviewProgress {
     /// The progress of the commits of the stack.
     pub(crate) fn stack(&self) -> Progress {
         self.stack
+    }
+
+    /// The largest total of any single commit in the stack.
+    pub(crate) fn max_commit_total(&self) -> usize {
+        self.max_commit_total
     }
 }
 

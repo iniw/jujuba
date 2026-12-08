@@ -18,7 +18,11 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
 
     let screen = app.screen();
     assert!(app.screen().pane("Files").header.contains("2 commits"), "{screen}");
-    assert_eq!(files_rows(&mut app), ["▾ src/", "c.rs 0/1", "lib.rs 0/1"], "{screen}");
+    assert_eq!(
+        files_rows(&mut app),
+        ["0/2 ▾ src/", "0/1 c.rs", "0/1 lib.rs"],
+        "{screen}"
+    );
     // The files of the selection are those that the commits change together, from the trunk to the newest commit.
     assert!(
         screen.contains("+fn c() {}") && screen.contains("+fn b() {}"),

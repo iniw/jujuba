@@ -290,8 +290,8 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
                 .to_owned()
         };
         (
-            count(" a.rs "),
-            count(" b.rs "),
+            count(" a.rs"),
+            count(" b.rs"),
             count("@ lwrp"),
             screen.contains("Comments ·  0/0"),
         )

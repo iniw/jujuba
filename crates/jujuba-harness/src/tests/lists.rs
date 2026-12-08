@@ -158,13 +158,16 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
 
 /// Whether the files pane shows `path`, a top-level file, as selected, which includes a file that holds the position.
 fn is_selected_entry(app: &mut Harness, path: &str) -> bool {
-    // The files pane indents a top-level file by two columns after its border, which tells its row from the row that
-    // starts the file in the diff pane.
-    let Some(position) = app.position_of(&format!("│  {path}")) else {
+    let rows = app.screen().pane("Files").rows;
+    let Some(position) = rows
+        .iter()
+        .find(|row| row.split_whitespace().last() == Some(path))
+        .and_then(|row| app.position_of(&format!("│{row}")))
+    else {
         return false;
     };
     let cells = app.cells();
-    let background = cells[usize::from(position.y)][usize::from(position.x) + 3].1.bg;
+    let background = cells[usize::from(position.y)][usize::from(position.x) + 1].1.bg;
 
     [jujuba::SELECTION_BACKGROUND, jujuba::POSITION_BACKGROUND]
         .map(Some)
@@ -226,6 +229,7 @@ async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_
     let mut repo = stack();
     let second = repo.working_copy();
     let mut app = Harness::launch(repo.root()).await;
+    app.resize(160, 30);
     app.keys("ljl").await;
     write_comment(&mut app, "On c.").await;
     app.keys("Hjljl").await;

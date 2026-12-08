@@ -163,6 +163,7 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
 ) {
     let repo = marks();
     let mut app = Harness::launch(repo.root()).await;
+    app.resize(160, 30);
 
     app.keys(keys).await;
     app.keys("/").await;
@@ -213,6 +214,7 @@ async fn the_search_looks_through_what_the_focused_pane_shows(
 ) {
     let repo = marks();
     let mut app = Harness::launch(repo.root()).await;
+    app.resize(160, 30);
 
     app.keys(keys).await;
     app.keys("/").await;
