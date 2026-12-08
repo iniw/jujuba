@@ -200,10 +200,8 @@ async fn an_empty_working_copy_has_nothing_to_review() {
         .await;
 }
 
-/// `r` on the last hunk of a commit goes to the hunk of the next newer commit's description, and then to that commit's
-/// first hunk.
 #[tokio::test(flavor = "multi_thread")]
-async fn r_goes_from_a_commit_s_last_hunk_to_the_next_commit_s_description_and_then_its_first_hunk() {
+async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     let repo = stack();
     let mut app = Harness::launch(repo.root()).await;
     // The older commit, its folder `src/`, and the hunk of its file.
@@ -213,6 +211,12 @@ async fn r_goes_from_a_commit_s_last_hunk_to_the_next_commit_s_description_and_t
         "{}",
         app.screen()
     );
+
+    app.keys("r").await;
+    let path = focus_path(&mut app);
+    assert!(path.ends_with("› description › hunk 1/1"), "{path}");
+    let diff = app.screen().pane("Diff");
+    assert!(diff.rows.iter().any(|row| row.contains("first: add b")), "{diff:?}");
 
     app.keys("r").await;
     let path = focus_path(&mut app);
@@ -318,11 +322,10 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
 }
 
 /// `r` on the last item that the pane or the list has left to review in the newest commit leaves the selection where it
-/// is, in the pane or the list that has the focus. At the entry level, the first `r` marks the description, which the
-/// files pane would otherwise wrap around to. In the unreviewed list, `rrr` marks the descriptions and the hunks of
-/// both commits but the last hunk.
+/// is, in the pane or the list that has the focus. The pane cases mark the description first, which `r` would
+/// otherwise wrap around to. In the unreviewed list, `rrr` marks the descriptions and all but the last hunk.
 #[rstest]
-#[case::at_the_hunk_level("ljl")]
+#[case::at_the_hunk_level("lrl")]
 #[case::at_the_entry_level("lr")]
 #[case::in_the_unreviewed_list("surrr")]
 #[tokio::test(flavor = "multi_thread")]

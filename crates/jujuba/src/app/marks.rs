@@ -307,14 +307,13 @@ impl App {
     }
 
     /// The first node at the selection's level that isn't reviewed, in review order: after the selection in the pane of
-    /// the keys, then before it, from the pane's start, and only then after what the pane shows. At the token level, it
-    /// is the first token of the line.
+    /// the keys, then before it, from the pane's start. At the token level, it is the first token of the line.
     ///
     /// Review order goes through the commits from the oldest to the newest, upwards in the stack pane, and through the
     /// entries, hunks, lines and tokens of each commit from top to bottom. So the stack pane wraps around from the
     /// newest commit to the oldest. After the files pane's commit comes the next newer commit, and after the entries
-    /// that the diff pane shows come the next entries of their commit, then the newer commits. The search stops at the
-    /// first node that isn't reviewed.
+    /// that the diff pane shows come the later entries of their commit, then the earlier entries, then the newer
+    /// commits. The search stops at the first node that isn't reviewed.
     pub(super) fn next_unreviewed(&self) -> Option<Node<'_, HunkId>> {
         let selection = self.selected_in_stack()?;
         let within = self.pane_within()?;
@@ -348,27 +347,41 @@ impl App {
                 Either::Right(within.nodes_before(start, level)),
             ),
         };
-        // What comes after the pane: in the files pane, the newer commits, and in the diff pane, the entries after the
-        // last one that it shows in their commit, then the newer commits.
-        let pane_end = match within {
-            Within::Node(node) if node.level() == Level::Commit => Some(node),
-            Within::Node(_) => None,
-            Within::Entries { tree, entries } => entries.runs_at(tree, Level::Entry).last().map(|[_, last]| last),
-        };
-        let beyond = pane_end.into_iter().flat_map(|pane_end| {
-            let commit = commit_of(pane_end);
-            let in_commit = pane_end
-                .following(level)
-                .take_while(move |&node| commit_of(node) == commit);
-            let newer = commits_in_review_order(tree)
-                .skip_while(move |node| node.index_in_parent() >= commit)
-                .flat_map(move |node| node.descendants(level));
-            in_commit.chain(newer)
-        });
+        let is_unreviewed = |&node: &Node<'_, HunkId>| needs_review(node, commits, marks, progress);
         let next = after
             .chain(before)
-            .chain(beyond)
-            .find(|&node| needs_review(node, commits, marks, progress))?;
+            .find(is_unreviewed)
+            .or_else(|| {
+                let Within::Entries { tree, entries } = within else {
+                    return None;
+                };
+                let [_, last] = entries.runs_at(tree, Level::Entry).last()?;
+                let commit = last.ancestor(Level::Commit)?;
+                if !is_unreviewed(&commit) {
+                    return None;
+                }
+
+                // Finish this commit before moving on. Check progress at the entry level so that wrapping past
+                // reviewed files doesn't visit all of their hunks or lines again.
+                let index = last.index_in_parent();
+                commit
+                    .children()
+                    .skip(index + 1)
+                    .chain(commit.children().take(index))
+                    .filter(is_unreviewed)
+                    .flat_map(|entry| entry.descendants(level))
+                    .find(is_unreviewed)
+            })
+            .or_else(|| {
+                if self.selection.depth() == Depth::Stack {
+                    return None;
+                }
+                let commit = commit_of(end);
+                commits_in_review_order(tree)
+                    .skip_while(|node| node.index_in_parent() >= commit)
+                    .flat_map(|node| node.descendants(level))
+                    .find(is_unreviewed)
+            })?;
 
         Some(match selection.level() {
             Level::Token => next.children().next().unwrap_or(next),

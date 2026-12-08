@@ -312,6 +312,8 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
     let reviewed = repo.working_copy();
     let mut app = Harness::launch(repo.root()).await;
     app.keys("ljlr").await;
+    // Return to the reviewed file so the evolution diff opens on a file.
+    app.keys("hjl").await;
 
     // The agent adds a file to the reviewed change.
     let rewritten = repo.rewrite(&reviewed, &[("b.rs", Some("fn b() {}\n"))]);
