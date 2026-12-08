@@ -101,7 +101,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
         app.screen()
     );
 
-    app.keys("ge").await;
+    press(&mut app, "ze\x1b").await;
     assert!(statusline(&mut app).contains("src/new.rs"), "{}", app.screen());
     app.keys("k").await;
     assert!(statusline(&mut app).contains("src/c11.rs"), "{}", app.screen());
@@ -480,7 +480,7 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
     // In review order, the items are the description of the first commit, its hunks of `line 2` and `line 22`, and
     // then the description of the second commit and its hunks of `line 12` and `line 32`. These are the hunk of
     // `line 22`, the second description and the hunk of `line 12`.
-    app.keys("suggjjvjj").await;
+    press(&mut app, "suzg\x1bjjvjj").await;
     app.keys("r").await;
 
     let rows = app.screen().pane("Stack").rows;

@@ -211,7 +211,7 @@ pub enum Action {
 
     /// Opens view mode, whose keys scroll the pane with the focus and align the selection in it. Only four of them move
     /// the selection: `d` and `u` move it with the half page that they scroll, and `g` and `e` select the first and
-    /// the last node, as in the go-to menu. It stays open until [`Close`](Self::Close).
+    /// the last node. It stays open until [`Close`](Self::Close).
     #[strum(message = "View…")]
     OpenView,
 
@@ -323,8 +323,7 @@ impl Action {
             | Self::SelectLevel
             | Self::HalfPageDown
             | Self::HalfPageUp
-            | Self::Extend
-            | Self::OpenMenu(crate::Menu::Goto) => Group::Moving,
+            | Self::Extend => Group::Moving,
 
             Self::ToggleReviewed | Self::Undo | Self::Redo | Self::OpenPicker(_) => Group::Reviewing,
 

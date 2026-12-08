@@ -107,7 +107,7 @@ async fn r_in_a_range_deletes_the_sent_comments_on_the_range_under_what_it_marks
     let repo = stack();
     let mut app = Harness::launch(repo.root()).await;
     app.resize(200, 40);
-    app.keys("ggvgel").await;
+    press(&mut app, "zg\x1bvze\x1bl").await;
     write_comment(&mut app, "On the file.").await;
     app.keys("scy").await;
     app.key(KeyCode::Esc).await;
@@ -311,7 +311,7 @@ async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     );
 
     // The first hunk.
-    app.keys("Hlggjl").await;
+    press(&mut app, "Hlzg\x1bjl").await;
     assert!(statusline(&mut app).contains("› hunk 1/2"), "{}", app.screen());
     app.keys("cd").await;
 

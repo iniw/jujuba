@@ -118,7 +118,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     );
 
     // The agent rewrites the first file of the working-copy commit, the newer one, which shows alone.
-    app.keys("lggjj").await;
+    press(&mut app, "lzg\x1bjj").await;
     for rewrite in 0..4 {
         let marker = format!("fn rewrite_{rewrite}");
         let above: String = (0..rewrite).map(|line| format!("fn above_{line}() {{}}\n")).collect();
@@ -151,7 +151,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 /// shows its text. Then `click` clicks the text and checks that the statusline shows it.
 #[rstest]
 #[case::selecting_several_commits(three_commits().0, "", &[("vjj", "Files · 3 commits")], None)]
-#[case::far_jumps(many_rust_files(), "ljj", &[("geggjge", "› src/f11.rs")], Some("f11.rs"))]
+#[case::far_jumps(many_rust_files(), "ljj", &[("zeg\x1bjze\x1b", "› src/f11.rs")], Some("f11.rs"))]
 #[case::switching_views(
     rewritten_rust_files(),
     "",
@@ -438,8 +438,8 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
     assert_eq!(panes(&mut app), before);
     assert_ne!(focus_path(&mut app), path, "{}", app.screen());
 
-    key_ahead(&mut app, KeyCode::Char('g'));
-    assert!(app.screen().contains("Go to"), "{}", app.screen());
+    key_ahead(&mut app, KeyCode::Char('s'));
+    assert!(app.screen().contains("Lists"), "{}", app.screen());
     key_ahead(&mut app, KeyCode::Esc);
     assert_eq!(panes(&mut app), before);
 

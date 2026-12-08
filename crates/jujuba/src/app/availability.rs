@@ -36,7 +36,7 @@ impl App {
             | Action::StopExtending
             | Action::Close
             | Action::OpenView
-            | Action::OpenMenu(Menu::Keymaps | Menu::Goto | Menu::Lists | Menu::Panes)
+            | Action::OpenMenu(Menu::Keymaps | Menu::Lists | Menu::Panes)
             | Action::OpenList(_)
             | Action::RunSearch
             | Action::ToggleSearchKind

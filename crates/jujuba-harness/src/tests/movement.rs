@@ -121,7 +121,6 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", "sc", ESC),
         ("", "se", ESC),
         ("", "s/", ESC),
-        ("", "g", ESC),
         ("", "z", ESC),
         ("", "/", ESC),
         ("", "/b", ESC),
@@ -332,7 +331,7 @@ async fn going_back_to_a_commit_shows_it_from_its_description() {
     let repo = spaced_hunks();
     let mut app = Harness::launch(repo.root()).await;
     app.resize(120, 30);
-    app.keys("ljlge").await;
+    press(&mut app, "ljlze\x1b").await;
     assert!(focus_path(&mut app).ends_with("hunk 15/15"), "{}", app.screen());
 
     app.keys("hhjk").await;

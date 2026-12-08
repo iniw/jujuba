@@ -43,7 +43,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     app.resize(160, 40);
     // A comment on each commit, and a mark on the file of each, which moves the selection on.
     for commit in 0..3 {
-        app.keys(&format!("Hgg{}", "j".repeat(commit))).await;
+        press(&mut app, &format!("Hzg\x1b{}", "j".repeat(commit))).await;
         write_comment(&mut app, "On the commit.").await;
         app.keys("ljr").await;
     }

@@ -49,13 +49,13 @@ async fn r_marks_a_commit_and_moves_to_the_next_unreviewed_one() {
     let (repo, [oldest, middle, newest]) = three_commits();
     let mut app = Harness::launch(repo.root()).await;
 
-    app.keys("gek").await;
+    press(&mut app, "ze\x1bk").await;
     assert_eq!(focus_path(&mut app), middle);
     app.keys("r").await;
     assert_eq!(focus_path(&mut app), newest);
 
     // From the oldest commit, `r` skips the reviewed middle one.
-    app.keys("ge").await;
+    press(&mut app, "ze\x1b").await;
     app.keys("r").await;
     assert_eq!(focus_path(&mut app), newest);
 
@@ -73,13 +73,13 @@ async fn r_marks_a_commit_and_moves_to_the_next_unreviewed_one() {
         "{screen}"
     );
     assert_eq!(focus_path(&mut app), newest);
-    app.keys("ge").await;
+    press(&mut app, "ze\x1b").await;
     app.keys("r").await;
     assert_eq!(focus_path(&mut app), oldest);
     assert!(app.screen().pane("Stack").header.contains(" 2/6"), "{}", app.screen());
 
     // From the newest commit, `r` wraps around to the oldest one that is left to review.
-    app.keys("gg").await;
+    press(&mut app, "zg\x1b").await;
     app.keys("r").await;
     assert_eq!(focus_path(&mut app), oldest);
 }

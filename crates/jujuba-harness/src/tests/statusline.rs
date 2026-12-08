@@ -18,7 +18,7 @@ async fn a_key_that_doesnt_apply_says_why() {
     assert!(status.contains("`o` works only on files"), "{status}");
 
     // Both commits, then the first hunk of their file `f`.
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
     app.keys("ll").await;
     assert!(focus_path(&mut app).ends_with("› f › hunk 1/2"), "{}", app.screen());
@@ -50,7 +50,7 @@ async fn a_key_that_doesnt_apply_says_why() {
         "{status}"
     );
     // The panel of a menu or of view mode lists its keys, which don't include `?`.
-    for keys in ["g?", "z?"] {
+    for keys in ["s?", "z?"] {
         app.keys(keys).await;
         let status = statusline(&mut app);
         assert!(status.contains("`?` isn't mapped"), "{status}");
@@ -79,7 +79,7 @@ async fn a_notice_doesnt_replace_a_notice_of_a_higher_level() {
     let mut app = Harness::launch(repo.root()).await;
     app.resize(160, 40);
 
-    app.keys("gej").await;
+    press(&mut app, "ze\x1bj").await;
     assert!(
         statusline(&mut app).contains("Wrapped around the stack"),
         "{}",

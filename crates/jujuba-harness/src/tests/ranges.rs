@@ -14,7 +14,7 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
     let mut app = Harness::launch(repo.root()).await;
     app.resize(160, 30);
 
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
 
     let screen = app.screen();
     assert!(app.screen().pane("Files").header.contains("2 commits"), "{screen}");
@@ -74,7 +74,7 @@ async fn r_on_the_files_of_a_range_leaves_the_descriptions_to_their_commits() {
 
     app.keys("h").await;
     app.key(KeyCode::Esc).await;
-    app.keys("ggr").await;
+    press(&mut app, "zg\x1br").await;
     assert!(app.screen().pane("Stack").header.contains("4/6"), "{}", app.screen());
 }
 
@@ -86,7 +86,7 @@ async fn r_on_a_file_of_the_combined_diff_marks_it_in_every_commit() {
     app.resize(160, 40);
     assert!(app.screen().pane("Stack").header.contains("0/5"), "{}", app.screen());
 
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
     app.keys("lr").await;
 
@@ -105,9 +105,9 @@ async fn r_on_a_file_of_the_combined_diff_marks_it_in_every_commit() {
 /// the stack: a commit that the agent inserts between the ends joins the range, an end that the agent abandons steps
 /// inward to the nearest commit that is left, and a single commit that the agent abandons is replaced by its child.
 #[rstest]
-#[case::an_inserted_commit_joins_the_range("ggvj", "insert", "3 commits")]
-#[case::an_abandoned_end_steps_inward("ggvj", "abandon the middle", "newest")]
-#[case::a_single_abandoned_commit_gives_way_to_its_child("ggj", "abandon the middle", "newest")]
+#[case::an_inserted_commit_joins_the_range("zg\x1bvj", "insert", "3 commits")]
+#[case::an_abandoned_end_steps_inward("zg\x1bvj", "abandon the middle", "newest")]
+#[case::a_single_abandoned_commit_gives_way_to_its_child("zg\x1bj", "abandon the middle", "newest")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_selection_of_commits_follows_the_agent_s_rewrites(
     #[case] keys: &str,
@@ -118,7 +118,7 @@ async fn a_selection_of_commits_follows_the_agent_s_rewrites(
     let (middle, newest) = (repo.find("middle"), repo.find("newest"));
     let mut app = Harness::launch(repo.root()).await;
     app.resize(160, 30);
-    app.keys(keys).await;
+    press(&mut app, keys).await;
 
     match rewrite {
         "insert" => {
@@ -155,7 +155,7 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
 ) {
     let repo = added_then_removed();
     let mut app = Harness::launch(repo.root()).await;
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
 
     app.keys(keys).await;

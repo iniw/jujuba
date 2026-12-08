@@ -383,8 +383,6 @@ pub enum Menu {
     /// The `?` menu, which lists every key of the modes under it.
     Keymaps,
 
-    Goto,
-
     Lists,
 
     /// The actions on the comments of the tree's selection: writing one, yanking them and deleting them.
@@ -401,7 +399,6 @@ impl Menu {
     pub fn label(self) -> &'static str {
         match self {
             Self::Keymaps => "Keymaps",
-            Self::Goto => "Go to",
             Self::Lists => "Lists",
             Self::Comments => "Comments",
             Self::Settings => "Settings",
@@ -413,7 +410,6 @@ impl Menu {
     fn table(self) -> Option<Table> {
         match self {
             Self::Keymaps => None,
-            Self::Goto => Some(Table::GotoMenu),
             Self::Lists => Some(Table::ListsMenu),
             Self::Comments => Some(Table::CommentsMenu),
             Self::Settings => Some(Table::SettingsMenu),
@@ -534,7 +530,7 @@ pub enum Focus {
 /// A mode in the [`ModeStack`].
 ///
 /// It displays as the statusline names it, in capitals, such as `UNREVIEWED`, where every text input is `INSERT`, and a
-/// menu is its label with an ellipsis, as the `?` menu writes the key that opens it, such as `GO TO…`.
+/// menu is its label with an ellipsis, as the `?` menu writes the key that opens it, such as `LISTS…`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// The panes of the tree, at the bottom of the stack.

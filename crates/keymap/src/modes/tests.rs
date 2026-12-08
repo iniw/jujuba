@@ -265,12 +265,12 @@ fn a_held_key_repeats_its_action() {
 }
 
 #[rstest]
-#[case::release(KeyEvent::new_with_kind(KeyCode::Char('g'), KeyModifiers::NONE, KeyEventKind::Release))]
+#[case::release(KeyEvent::new_with_kind(KeyCode::Char('s'), KeyModifiers::NONE, KeyEventKind::Release))]
 #[case::modifier_alone(KeyEvent::new(KeyCode::Modifier(ModifierKeyCode::LeftShift), KeyModifiers::SHIFT))]
 #[case::caps_lock(KeyEvent::new(KeyCode::CapsLock, KeyModifiers::NONE))]
 fn a_menu_waits_for_the_press_of_a_key(#[case] event: KeyEvent) {
     let mut modes = Modes::default();
-    modes.open_menu(Menu::Goto);
+    modes.open_menu(Menu::Lists);
 
     assert_eq!(modes.press(event, |_| true), None);
 }
@@ -323,7 +323,6 @@ fn every_key_means_what_the_menus_say(
             open_list(modes, ListKind::Unreviewed);
             modes.extend(());
         },
-        |modes: &mut Modes| modes.open_menu(Menu::Goto),
         |modes: &mut Modes| modes.open_menu(Menu::Lists),
         |modes: &mut Modes| modes.open_menu(Menu::Comments),
         |modes: &mut Modes| modes.open_menu(Menu::Settings),

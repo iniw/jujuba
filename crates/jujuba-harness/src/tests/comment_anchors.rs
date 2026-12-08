@@ -17,10 +17,10 @@ async fn a_comment_on_text_of_a_range_is_listed_after_a_restart() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = Harness::launch_in(repo.root(), state_dir.path()).await;
     app.resize(160, 40);
-    app.keys("ggvge").await;
+    press(&mut app, "zg\x1bvze\x1b").await;
     app.keys("lll").await;
     write_comment(&mut app, "On a line of two commits.").await;
-    app.keys("Hgg").await;
+    press(&mut app, "Hzg\x1b").await;
     write_comment(&mut app, "On one commit.").await;
     app.keys("sc").await;
     assert_eq!(comment_count(&app.screen()), "2", "{}", app.screen());
@@ -246,7 +246,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     app.keys("sc%y").await;
     app.key(KeyCode::Enter).await;
     // The next start restores the selection on the middle commit, whose neighbours aren't the oldest commit.
-    app.keys("hhhggjj").await;
+    press(&mut app, "hhhzg\x1bjj").await;
     assert!(focused_commit_row(&mut app).contains("commit 3"), "{}", app.screen());
     app.close().await;
 
@@ -280,7 +280,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     let mut app = Harness::launch_in(repo.root(), state_dir.path()).await;
     app.resize(160, 40);
     // Both commits, then the second hunk of their file `f`, which changes `l18`.
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
     app.keys("llj").await;
     write_comment(&mut app, "Why Y18?").await;
@@ -322,7 +322,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     app.resize(160, 40);
 
     // The newest and the middle commit, then the file `m`.
-    app.keys("ggvj").await;
+    press(&mut app, "zg\x1bvj").await;
     app.key(KeyCode::Esc).await;
     app.keys("l").await;
     write_comment(&mut app, "Why m?").await;
@@ -338,7 +338,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     assert!(app.screen().contains("┃ Why m?"), "{}", app.screen());
 
     // The middle commit, which changes `m`, alone.
-    app.keys("ggj").await;
+    press(&mut app, "zg\x1bj").await;
     assert!(focus_path(&mut app).starts_with(&middle), "{}", app.screen());
     assert!(!app.screen().contains("┃ Why m?"), "{}", app.screen());
 
@@ -371,7 +371,7 @@ async fn an_abandoned_end_of_a_comment_s_range_steps_inward() {
     app.resize(160, 40);
 
     // A comment on all three commits.
-    app.keys("ggvjj").await;
+    press(&mut app, "zg\x1bvjj").await;
     app.key(KeyCode::Esc).await;
     write_comment(&mut app, "Why?").await;
 

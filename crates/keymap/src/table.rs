@@ -21,7 +21,6 @@ pub enum Table {
     /// The keys of extend mode, over those of the panes and the lists.
     Extend,
 
-    GotoMenu,
     ListsMenu,
 
     /// The keys of the comments menu, which act on the comments of the panes' selection.
@@ -55,7 +54,6 @@ impl Table {
         match self {
             Self::PanesAndLists => PANES_AND_LISTS,
             Self::Extend => EXTEND,
-            Self::GotoMenu => GOTO_MENU,
             Self::ListsMenu => LISTS_MENU,
             Self::CommentsMenu => COMMENTS_MENU,
             Self::SettingsMenu => SETTINGS_MENU,
@@ -113,7 +111,7 @@ pub struct MenuRow {
 
 impl MenuRow {
     /// The label of the action, for the menus and the hints. A key that opens a menu shows the menu's name
-    /// with an ellipsis, such as `Go to…`.
+    /// with an ellipsis, such as `Lists…`.
     pub fn label(&self) -> Cow<'static, str> {
         match self.action {
             Action::OpenMenu(menu) => Cow::Owned(format!("{}…", menu.label())),
@@ -165,7 +163,6 @@ static PANES_AND_LISTS: &[Binding] = &[
     Binding::new(Key::char('H'), &[Action::Root]),
     Binding::new(Key::char('L'), &[Action::Position]),
     Binding::new(Key::char('%'), &[Action::SelectLevel]),
-    Binding::new(Key::char('g'), &[Action::OpenMenu(Menu::Goto)]),
     Binding::new(Key::char('v'), &[Action::Extend]),
     Binding::new(Key::char('r'), &[Action::ToggleReviewed]),
     Binding::new(Key::char('u'), &[Action::Undo]),
@@ -192,11 +189,6 @@ static PANES_AND_LISTS: &[Binding] = &[
 static EXTEND: &[Binding] = &[
     Binding::new(Key::plain(KeyCode::Esc), &[Action::StopExtending]),
     Binding::new(Key::char('v'), &[Action::StopExtending]),
-];
-
-static GOTO_MENU: &[Binding] = &[
-    Binding::new(Key::char('g'), &[Action::First]),
-    Binding::new(Key::char('e'), &[Action::Last]),
 ];
 
 static LISTS_MENU: &[Binding] = &[
@@ -239,7 +231,6 @@ static VIEW: &[Binding] = &[
     Binding::new(Key::char('u'), &[Action::HalfPageUp]),
     Binding::new(Key::plain(KeyCode::PageDown), &[Action::PageDown]),
     Binding::new(Key::plain(KeyCode::PageUp), &[Action::PageUp]),
-    // The same keys as in the go-to menu, since view mode is for looking around the pane.
     Binding::new(Key::char('g'), &[Action::First]),
     Binding::new(Key::char('e'), &[Action::Last]),
     Binding::new(Key::char('t'), &[Action::AlignTop]),

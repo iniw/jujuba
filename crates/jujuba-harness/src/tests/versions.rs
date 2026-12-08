@@ -501,7 +501,7 @@ async fn rewritten_after_the_review_of_two_commits(state_dir: &Path) -> (TestRep
     repo.edit(&fresh);
     app.wait_until(|screen| screen.contains("fresh")).await;
     app.settle().await;
-    app.keys("ggjj").await;
+    press(&mut app, "zg\x1bjj").await;
     assert!(focused_commit_row(&mut app).contains("older"), "{}", app.screen());
 
     (repo, app)
@@ -606,7 +606,7 @@ async fn a_version_stays_the_same_kind_of_version_on_another_commit(#[case] keys
 async fn a_version_keeps_the_file_that_the_files_pane_selects() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys("lge").await;
+    press(&mut app, "lze\x1b").await;
     assert!(focus_path(&mut app).ends_with("› z.rs"), "{}", app.screen());
 
     app.keys("[").await;
