@@ -501,3 +501,20 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
         app.screen()
     );
 }
+
+/// Pressing `esc` in a list opened from the tree returns the selection to where it was, while keeping the list shown in
+/// the list panel.
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_in_a_list_keeps_that_list_shown_in_the_list_panel() {
+    let repo = stack();
+    let mut app = Harness::launch(repo.root()).await;
+    let before = focus_path(&mut app);
+
+    app.keys("su").await;
+    assert_ne!(focus_path(&mut app), before, "{}", app.screen());
+    app.key(KeyCode::Esc).await;
+
+    let screen = app.screen();
+    assert_eq!(focus_path(&mut app), before, "{screen}");
+    assert!(screen.contains("┌ Unreviewed ·"), "{screen}");
+}

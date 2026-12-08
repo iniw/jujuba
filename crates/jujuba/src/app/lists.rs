@@ -71,12 +71,10 @@ pub(crate) struct OpenList {
     under: UnderList,
 }
 
-/// Where the user was when a list opened, which `esc` returns to: the selection, the list that the list panel showed,
-/// and the place of the list's kind. The list's cursor moves the selection and the place, so the list keeps them as
-/// they were.
+/// Where the user was when a list opened, which `esc` returns to: the selection and the place of the list's kind. The
+/// list's cursor moves the selection and the place, so the list keeps them as they were.
 pub(super) struct UnderList {
     selection: SavedSelection,
-    shown_kind: ListKind,
     place: ListPlace,
 }
 
@@ -678,19 +676,20 @@ impl App {
     pub(super) fn under_list(&self, kind: ListKind) -> UnderList {
         UnderList {
             selection: self.saved(&self.selection),
-            shown_kind: self.lists.shown_kind,
             place: self.lists.places.get(kind).clone(),
         }
     }
 
-    /// Leaves the open list, back to what it opened over: the selection, the list that the list panel showed, and the
-    /// list's place.
+    /// Leaves the open list, back to what it opened over: the selection, the list's place, and any list still open
+    /// under it. When no list remains open, the list panel keeps showing the list that was just active.
     pub(super) fn leave_list(&mut self) {
         let Some((kind, OpenList { under, .. })) = self.modes.leave_list() else {
             return;
         };
         self.selection = self.restored(&under.selection);
-        self.lists.shown_kind = under.shown_kind;
+        if let Some(outer) = self.list() {
+            self.lists.shown_kind = outer.kind();
+        }
         *self.lists.places.get_mut(kind) = under.place;
     }
 

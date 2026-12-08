@@ -122,10 +122,6 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", "L", "H"),
         ("", "v", "v"),
         ("", "s", ESC),
-        ("", "su", ESC),
-        ("", "sc", ESC),
-        ("", "se", ESC),
-        ("", "s/", ESC),
         ("", "z", ESC),
         ("", "/", ESC),
         ("", "/b", ESC),
@@ -161,6 +157,11 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
     let escape = [("", ESC, "v")]
         .into_iter()
         .filter(|_| matches!(state, StartingState::Extend));
+    // Opening a list over another open list and pressing `esc` returns to the outer list. From the tree, `esc` keeps
+    // the opened list shown in the list panel.
+    let nested_lists = [("", "su", ESC), ("", "sc", ESC), ("", "se", ESC), ("", "s/", ESC)]
+        .into_iter()
+        .filter(|_| matches!(state, StartingState::List));
     // `enter` in a list goes to its items rather than opening a folder.
     let folders = [("", "\r", "\x7f")]
         .into_iter()
@@ -175,7 +176,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
     };
     let mut app = launch().await;
     let mut failures = Vec::new();
-    for (setup, action, opposite) in moves.chain(escape).chain(folders).chain(pairs) {
+    for (setup, action, opposite) in moves.chain(escape).chain(nested_lists).chain(folders).chain(pairs) {
         let start = match setup.is_empty() {
             true => None,
             false => Some(RoundTrip::of(&mut app).await),
@@ -746,6 +747,7 @@ async fn horizontal_scrolling_stops_at_the_last_column() {
     press(&mut app, "zh\x1b").await;
     assert_ne!(app.screen().pane("Stack").rows, at_end, "{}", app.screen());
 }
+
 /// `zd` scrolls the pane with the focus by half a page and moves the selection with it, so that the selection stays
 /// on its screen row, on the file that shows there now, and where the pane can't scroll further, moves the selection
 /// to the last file.
