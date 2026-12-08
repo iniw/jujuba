@@ -66,7 +66,7 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect) {
         frame.buffer_mut(),
         body,
         lines.lines.len(),
-        first,
+        Pane::Stack,
         count_width,
         |line| {
             let (commit, comment) = match lines.lines[line] {
@@ -279,13 +279,12 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect) {
         frame.buffer_mut(),
         body,
         lines.count(),
-        first,
+        Pane::Files,
         count_width,
         |line| {
             match lines.line(line) {
                 FilesLine::Separator => DrawnLine {
-                    label: "─".repeat(usize::from(body.width.saturating_sub(count_width + 1))),
-                    style: theme::DIM,
+                    separator: true,
                     ..DrawnLine::default()
                 },
                 FilesLine::Row(_) => row_line(lines.row(line).expect("a row of the files pane is in the tree")),
@@ -339,6 +338,7 @@ struct DrawnLine {
     /// The pulse of the line's commit or file, which a reload changed, while it fades.
     pulse: Option<Pulse>,
     progress: Option<Progress>,
+    separator: bool,
 
     /// The comment that the line shows after its label, which is then the graph's edges or empty.
     comment: Option<CommentId>,
@@ -397,17 +397,20 @@ fn progress_width(body: Rect, max_total: usize) -> u16 {
     (2 * digits + 1).min(body.width / 2)
 }
 
-/// Draws the lines of a list of `count` lines that fit in `area`, from the line `first`. `line` builds the line at an
+/// Draws the lines of `pane` that fit in `area`, from its scroll position. `line` builds the line at an
 /// index, and only the drawn lines are built.
 fn draw_lines(
     app: &App,
     buffer: &mut Buffer,
     area: Rect,
     count: usize,
-    first: usize,
+    pane: Pane,
     count_width: u16,
     line: impl Fn(usize) -> DrawnLine,
 ) {
+    let scrolls = app.scrolls();
+    let first = scrolls.first(pane) as usize;
+    let column = scrolls.column(pane);
     for (index, y) in (first..count).zip(area.top()..area.bottom()) {
         let line = line(index);
         let row = Rect { y, height: 1, ..area };
@@ -419,28 +422,29 @@ fn draw_lines(
 
         if let Some(progress) = line.progress {
             let count = progress.to_string();
-            let count = format!("{count:>width$}", width = usize::from(count_width));
-            text::write(
-                buffer,
-                Rect {
-                    width: count_width,
-                    ..row
-                },
-                &count,
-                |_| theme::progress(progress, theme::DIM),
-            );
+            let width = u16::try_from(count.len()).unwrap_or(u16::MAX).min(count_width);
+            let counter = Rect {
+                x: row.x + count_width - width,
+                width,
+                ..row
+            };
+            text::write(buffer, counter, &count, |_| theme::progress(progress, theme::DIM));
         }
         // The indentation stops at a third of the row, so the names in deep directories stay visible.
         let label = text::from_column(
             row,
             row.x + count_width + 1 + line.depth.saturating_mul(2).min(row.width / 3),
         );
-        if let Some(id) = line.comment {
-            let x = text::write(buffer, label, &line.label, |_| line.style);
-            comments::draw_line(app, buffer, text::from_column(label, x), id, 0, "");
+        if line.separator {
+            text::write(buffer, label, &"─".repeat(usize::from(label.width)), |_| theme::DIM);
             continue;
         }
-        text::write(buffer, label, &line.label, |byte| {
+        if let Some(id) = line.comment {
+            let x = text::write(buffer, label, &line.label, |_| line.style);
+            comments::draw_line(app, buffer, text::from_column(label, x), id, 0, "", column);
+            continue;
+        }
+        text::write_scrolled(buffer, label, &line.label, column, |byte| {
             let style = line
                 .styles
                 .iter()

@@ -344,6 +344,8 @@ impl App {
         // The texts that a search looks through change with a new stack and a new listing of a document's files.
         let changes_sources = matches!(event, Event::StackLoaded(_) | Event::FilesListed { .. });
         let selection_before = is_input.then(|| self.selection.clone());
+        let list_before = (is_input && self.scrolls.column(Pane::List) != 0)
+            .then(|| (self.list_panel_kind(), self.evolution_list_change().cloned()));
         // A wake does the work that waited for the time, but asks for a frame only if what it shows changed with the
         // time, and a listing asks for one only if what it listed shows.
         let mut redraws = true;
@@ -544,15 +546,23 @@ impl App {
             if released_keys || selection_before.as_ref().is_some_and(changed) {
                 self.scrolls.free = false;
             }
-            // A scroll offset from the previous entries can leave the new entries' text out of view.
-            if self.scrolls.diff_column != 0
-                && selection_before.as_ref().is_some_and(|before| {
-                    before.commits() != self.selection.commits()
-                        || before.entry() != self.selection.entry()
-                        || before.entries() != self.selection.entries()
-                })
+            if let Some(before) = &selection_before {
+                // The panes may show shorter text after the selection changes what they display.
+                let changed_commit =
+                    || before.commits() != self.selection.commits() || before.entry() != self.selection.entry();
+                if self.scrolls.column(Pane::Files) != 0 && changed_commit() {
+                    *self.scrolls.column_mut(Pane::Files) = 0;
+                }
+                if self.scrolls.column(Pane::Diff) != 0
+                    && (changed_commit() || before.entries() != self.selection.entries())
+                {
+                    *self.scrolls.column_mut(Pane::Diff) = 0;
+                }
+            }
+            if let Some((kind_before, evolution_before)) = list_before
+                && (kind_before != self.list_panel_kind() || evolution_before.as_ref() != self.evolution_list_change())
             {
-                self.scrolls.diff_column = 0;
+                *self.scrolls.column_mut(Pane::List) = 0;
             }
             self.place_panes();
             self.request_highlights();
@@ -955,7 +965,9 @@ impl App {
             }
             Action::ScrollRows(rows) => self.scroll(rows),
             Action::ScrollColumns(columns) => {
-                self.scrolls.diff_column = self.scrolls.diff_column.saturating_add_signed(columns);
+                let pane = self.scrolled_pane();
+                let column = self.scrolls.column_mut(pane);
+                *column = column.saturating_add_signed(columns);
             }
             Action::ScrollPage(direction) => self.scroll_page(direction),
             Action::MoveHalfPage(direction) => self.move_half_page(direction),

@@ -109,6 +109,36 @@ pub(crate) fn write_spans<'a>(
     area.x
 }
 
+/// Writes styled spans from `column` on. Tab stops count from the start of the text.
+pub(crate) fn write_scrolled_spans<'a>(
+    buffer: &mut Buffer,
+    area: Rect,
+    column: u16,
+    spans: impl IntoIterator<Item = (&'a str, Style)>,
+) {
+    if column == 0 {
+        write_spans(buffer, area, spans);
+        return;
+    }
+    // Keep enough extra bytes for the writer to tell that it cut the text at its scan limit.
+    let limit = (usize::from(area.width) + usize::from(column)) * BYTES_PER_CELL + 4;
+    let mut joined = String::new();
+    let mut styles = Vec::new();
+    for (text, style) in spans.into_iter().filter(|(text, _)| !text.is_empty()) {
+        let end = text.floor_char_boundary(limit - joined.len());
+        joined.push_str(&text[..end]);
+        styles.push((joined.len(), style));
+        if end < text.len() {
+            break;
+        }
+    }
+    let mut styles = styles.into_iter().peekable();
+    write_scrolled(buffer, area, &joined, column, |byte| {
+        while styles.next_if(|&(end, _)| end <= byte).is_some() {}
+        styles.peek().map_or_else(Style::new, |&(_, style)| style)
+    });
+}
+
 /// The part of `area` from the column `x` on.
 pub(crate) fn from_column(area: Rect, x: u16) -> Rect {
     let x = x.clamp(area.x, area.right());

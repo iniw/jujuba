@@ -24,6 +24,7 @@ impl App {
             | Action::Last
             | Action::SelectLevel
             | Action::ScrollRows(_)
+            | Action::ScrollColumns(_)
             | Action::ScrollPage(_)
             | Action::MoveHalfPage(_)
             | Action::Align(_)
@@ -95,10 +96,6 @@ impl App {
             Action::CycleDiffMode | Action::CycleSplitMode => {
                 require(depth == Depth::Diff, Unavailability::Only(Place::DiffPane))
             }
-            Action::ScrollColumns(_) => require(
-                list.is_none() && depth == Depth::Diff,
-                Unavailability::Only(Place::DiffPane),
-            ),
         }
     }
 }

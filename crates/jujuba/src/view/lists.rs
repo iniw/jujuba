@@ -10,6 +10,7 @@ use keymap::ListKind;
 use model::{ChangeId, RepoPath, Side};
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::{Position, Rect},
     style::{Color, Modifier, Style},
 };
@@ -56,7 +57,9 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
         return;
     }
 
-    let offset = app.scrolls().first(Pane::List) as usize;
+    let scrolls = app.scrolls();
+    let offset = scrolls.first(Pane::List) as usize;
+    let column = scrolls.column(Pane::List);
     Scrollbar {
         count: index32(len),
         first: index32(offset),
@@ -64,7 +67,8 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
     }
     .draw(frame, area, focused);
     let shown = offset..(offset + usize::from(body.height)).min(len);
-    let widths = app.list_panel_columns().widths(usize::from(body.width));
+    let columns = app.list_panel_columns();
+    let widths = (column == 0).then(|| columns.widths(usize::from(body.width)));
     let buffer = frame.buffer_mut();
     for (index, y) in shown.zip(body.top()..body.bottom()) {
         let cells = list.items.get(index).map_or_else(Vec::new, |item| item_row(app, &item));
@@ -79,8 +83,12 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
             None if list.head == Some(index) => buffer.set_style(row, REMEMBERED),
             _ => {}
         }
+        let Some(widths) = &widths else {
+            draw_scrolled_row(buffer, row, column, &cells, columns);
+            continue;
+        };
         let mut area = row;
-        for (cell, width) in cells.into_iter().zip(&widths) {
+        for (cell, width) in cells.into_iter().zip(widths) {
             let Some(width) = *width else { continue };
             let spans = cell.fit(width);
             text::write_spans(buffer, area, spans.iter().map(|(text, style)| (text.as_str(), *style)));
@@ -89,6 +97,33 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect) {
                 area.x.saturating_add(u16::try_from(width + 2).unwrap_or(u16::MAX)),
             );
         }
+    }
+}
+
+/// Draws the part of the row between `column` and the right edge of `row`, with space for all of its columns.
+fn draw_scrolled_row(buffer: &mut Buffer, row: Rect, column: u16, cells: &[Cell], columns: &fields::Columns) {
+    let first = usize::from(column);
+    let end = first + usize::from(row.width);
+    let mut left = 0;
+    for (cell, width) in cells.iter().zip(columns.natural_widths()) {
+        if left >= end {
+            break;
+        }
+        let (start, right) = (left.max(first), (left + width).min(end));
+        if start < right {
+            let area = Rect {
+                x: row.x + (start - first) as u16,
+                width: (right - start) as u16,
+                ..row
+            };
+            text::write_scrolled_spans(
+                buffer,
+                area,
+                (start - left) as u16,
+                cell.spans.iter().map(|(text, style)| (text.as_str(), *style)),
+            );
+        }
+        left += width + 2;
     }
 }
 

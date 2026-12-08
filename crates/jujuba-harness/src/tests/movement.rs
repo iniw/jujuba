@@ -571,6 +571,80 @@ fn files_pane_row(app: &mut Harness, path: &str) -> Option<usize> {
         .position(|row| row.split_whitespace().last() == Some(name))
 }
 
+#[rstest]
+#[case::stack("", "Stack", 4, "title-tail", Some("0/2"))]
+#[case::files("l tj", "Files", 4, "tail.rs", Some("0/1"))]
+#[case::list("su", "Unreviewed", 9, "title-tail", None)]
+#[tokio::test(flavor = "multi_thread")]
+async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
+    #[case] keys: &str,
+    #[case] pane: &str,
+    #[case] steps: usize,
+    #[case] tail: &str,
+    #[case] count: Option<&str>,
+) {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let commit = repo.commit(
+        &[&trunk],
+        "review 12345678901234567890 title-tail",
+        &[("folder/12345678901234567890-path-tail.rs", Some("fn a() {}\n"))],
+    );
+    repo.edit(&commit);
+    let mut app = Harness::launch(repo.root()).await;
+    app.keys(keys).await;
+    let before = app.screen().pane(pane).rows;
+    let path = focus_path(&mut app);
+    assert!(before.iter().all(|row| !row.contains(tail)), "{}", app.screen());
+
+    press(&mut app, &format!("z{}\x1b", "L".repeat(steps))).await;
+    let screen = app.screen();
+    let rows = screen.pane(pane).rows;
+    assert!(
+        rows.iter().any(|row| {
+            row.contains(tail) && count.is_none_or(|count| row.split_whitespace().next() == Some(count))
+        }),
+        "{screen}"
+    );
+    assert_eq!(focus_path(&mut app), path);
+
+    press(&mut app, &format!("z{}\x1b", "H".repeat(steps))).await;
+    assert_eq!(app.screen().pane(pane).rows, before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_the_active_list_resets_its_horizontal_scroll() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let commit = repo.commit(
+        &[&trunk],
+        "commit",
+        &[("folder/12345678901234567890-path-tail.rs", Some("fn a() {}\n"))],
+    );
+    repo.edit(&commit);
+    let mut app = Harness::launch(repo.root()).await;
+    app.keys("su").await;
+    let before = app.screen().pane("Unreviewed").rows;
+
+    press(&mut app, "zLL\x1b").await;
+    assert!(
+        app.screen()
+            .pane("Unreviewed")
+            .rows
+            .iter()
+            .any(|row| row.contains("path-tail.rs")),
+        "{}",
+        app.screen()
+    );
+
+    // Switching to another list and leaving it back to Unreviewed resets the horizontal scroll.
+    app.keys("sc").await;
+    app.key(KeyCode::Esc).await;
+    assert_eq!(app.screen().pane("Unreviewed").rows, before, "{}", app.screen());
+}
+
 /// `zd` scrolls the pane with the focus by half a page and moves the selection with it, so that the selection stays
 /// on its screen row, on the file that shows there now, and where the pane can't scroll further, moves the selection
 /// to the last file.

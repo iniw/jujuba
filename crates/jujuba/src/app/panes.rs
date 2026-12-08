@@ -17,7 +17,7 @@ use crate::{
     view::{self, Panes},
 };
 
-/// The first line of each pane and the first column of diff text. The Diff pane counts its lines from the
+/// The first line and text column of each pane. The Diff pane counts its lines from the
 /// start of its window.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Scrolls {
@@ -26,8 +26,8 @@ pub(crate) struct Scrolls {
     files: u32,
     diff: u32,
 
-    /// The first column of text in the Diff pane, excluding its gutters.
-    pub(crate) diff_column: u16,
+    /// The first column of each pane's scrollable text.
+    columns: [u16; 4],
 
     /// Whether view mode scrolled a pane since the selection last changed, so that the panes keep their scrolls
     /// wherever the selection is.
@@ -35,6 +35,15 @@ pub(crate) struct Scrolls {
 }
 
 impl Scrolls {
+    /// The first column of text that `pane` shows.
+    pub(crate) fn column(&self, pane: Pane) -> u16 {
+        self.columns[pane as usize]
+    }
+
+    pub(super) fn column_mut(&mut self, pane: Pane) -> &mut u16 {
+        &mut self.columns[pane as usize]
+    }
+
     /// The first line that `pane` shows.
     pub(crate) fn first(&self, pane: Pane) -> u32 {
         match pane {

@@ -457,7 +457,7 @@ fn draw_item<'a>(
             };
             fill(buffer, node);
             let selected = tokens.of(node);
-            let column = app.scrolls().diff_column;
+            let column = app.scrolls().column(Pane::Diff);
             // An interdiff shows the change of the description as a diff, which is drawn as a file's hunk is.
             if let DescriptionLines::Diff(diff) = &model.lines {
                 if let Some(row) = diff.hunk().row(line as usize) {
@@ -635,7 +635,15 @@ fn draw_item<'a>(
                 }
                 None => area,
             };
-            comments::draw_line(app, buffer, area, placed.id, offset, "    ");
+            comments::draw_line(
+                app,
+                buffer,
+                area,
+                placed.id,
+                offset,
+                "    ",
+                app.scrolls().column(Pane::Diff),
+            );
         }
     }
 }
@@ -809,7 +817,7 @@ fn draw_row(
         matches: app.matches_on(app.document_key(), line, MatchText::File(file.shown_key())),
         commented: &commented,
         selected,
-        column: app.scrolls().diff_column,
+        column: app.scrolls().column(Pane::Diff),
     };
     let x = draw_diff_row(
         buffer,

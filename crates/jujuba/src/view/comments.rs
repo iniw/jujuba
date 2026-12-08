@@ -15,7 +15,15 @@ use crate::{
 
 /// Draws the line `line` of the comment `id` in `area`, a line of a pane, after `indent`. The bar before the text is
 /// brighter on the comment that the next `cd` deletes.
-pub(super) fn draw_line(app: &App, buffer: &mut Buffer, area: Rect, id: CommentId, line: u32, indent: &str) {
+pub(super) fn draw_line(
+    app: &App,
+    buffer: &mut Buffer,
+    area: Rect,
+    id: CommentId,
+    line: u32,
+    indent: &str,
+    column: u16,
+) {
     let Some(comment) = app.comments().get(id) else {
         return;
     };
@@ -36,9 +44,10 @@ pub(super) fn draw_line(app: &App, buffer: &mut Buffer, area: Rect, id: CommentI
         let first = lines.next().unwrap_or_default();
         let more = if lines.next().is_some() { " …" } else { "" };
         let changed = if outdated { "lines changed · " } else { "" };
-        text::write_spans(
+        text::write_scrolled_spans(
             buffer,
             area,
+            column,
             [
                 (indent, theme::DIM),
                 ("┃ ", bar(theme::DIM)),
@@ -56,9 +65,10 @@ pub(super) fn draw_line(app: &App, buffer: &mut Buffer, area: Rect, id: CommentI
         None => "",
     };
 
-    text::write_spans(
+    text::write_scrolled_spans(
         buffer,
         area,
+        column,
         [
             (indent, theme::COMMENT),
             ("┃ ", bar(theme::COMMENT)),

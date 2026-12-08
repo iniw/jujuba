@@ -361,6 +361,11 @@ impl Cell {
 pub(crate) struct Columns(Vec<(usize, bool)>);
 
 impl Columns {
+    /// The width of each column before any are cut or dropped.
+    pub(crate) fn natural_widths(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().map(|&(width, _)| width)
+    }
+
     /// The columns of the table of `rows`.
     pub(crate) fn of(rows: impl IntoIterator<Item = Vec<Cell>>) -> Self {
         let mut columns: Vec<(usize, bool)> = Vec::new();
