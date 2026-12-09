@@ -293,8 +293,7 @@ pub trait Host<B: Backend> {
         text: String,
     ) -> impl Future<Output = Result<Result<String, EditorError>, Self::Error>>;
 
-    /// Opens the file at `path`, an absolute path, in `$EDITOR` at the line `line`, counted from 1, and returns once
-    /// the editor exits. The editor has the terminal meanwhile.
+    /// Opens the absolute `path` at the one-based `line`. The editor has the terminal until it exits.
     fn open(
         &mut self,
         session: &mut Session<B>,

@@ -849,7 +849,6 @@ impl crate::Host<TestBackend> for Host {
         line: u32,
     ) -> Result<Result<(), EditorError>, Infallible> {
         self.opened.push((path, line));
-
         Ok(Ok(()))
     }
 

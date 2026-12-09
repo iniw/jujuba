@@ -1,17 +1,22 @@
-//! Opening the selected location in the user's editor. The app offers it only while the file on disk is the version
-//! that the diff pane shows, because only then is the selected line the same line in the editor. A worker reads the
-//! version of the file in the working copy before the editor opens.
+//! Opens the selected file, hunk or line in the working copy.
 
-use std::path::PathBuf;
+use std::{
+    fs,
+    io::{self, Read as _},
+    iter,
+    path::PathBuf,
+    sync::Arc,
+};
 
+use diff::{FileDiff, RowKind};
 use itertools::Itertools as _;
-use model::{LineNumber, RepoPath, Side};
-use outline::{Key, Level};
-use repo::{BackendError, FileVersion, Stack, WorkingCopyFiles};
+use model::{LineNumber, Side};
+use outline::{Key, Level, Within};
+use repo::FileKind;
 
 use crate::{
     app::{App, Effect, notice::Warning},
-    commits::DiffState,
+    content::PreparedDiff,
 };
 
 /// Why the selected location can't open in the editor.
@@ -20,65 +25,109 @@ pub enum OpenInEditorError {
     #[error("Select a file to open")]
     NoFile,
 
-    #[error("Removed lines aren't in the file")]
+    #[error("Select a line on the new side of the diff")]
     RemovedLines,
 
-    #[error("The diff of {0} is updating, so try again in a moment")]
-    DiffUpdating(RepoPath),
+    #[error("The file is missing from the working copy")]
+    MissingFile,
 
-    #[error("The version shown deletes this file")]
-    Deleted,
+    #[error("Wait for the diff to load")]
+    DiffLoading,
 
-    #[error("The working copy isn't in the range under review")]
-    NoWorkingCopy,
+    #[error("The working copy no longer has the selected hunk")]
+    HunkMissing,
 
-    #[error("The working copy isn't snapshotted yet")]
-    NotSnapshotted,
+    #[error("The working copy no longer has the selected line")]
+    LineMissing,
 
-    #[error("The working copy is stale")]
-    Stale,
+    #[error("The working-copy file is too large to match the selection")]
+    TooLarge,
 
-    #[error("The snapshot of the working copy failed")]
-    SnapshotFailed,
+    #[error("Failed to read the working-copy file")]
+    Read(#[source] io::Error),
 
-    #[error("This file differs from the working copy")]
-    Differs,
-
-    #[error("Failed to read the working copy's version of the file")]
-    Read(#[source] BackendError),
+    #[error("The working-copy file contains invalid UTF-8")]
+    Encoding(#[source] std::str::Utf8Error),
 }
 
-/// A request to open the file at `path` in the editor at `line`, once a worker found that the working copy of `stack`
-/// has `version` of the file.
+/// A selection to locate in the file on disk.
 #[derive(Debug)]
 pub(crate) struct OpenRequest {
-    pub(crate) stack: Stack,
-    pub(crate) path: RepoPath,
-    pub(crate) version: FileVersion,
-    pub(crate) line: LineNumber,
+    path: PathBuf,
+    target: OpenTarget,
+}
+
+#[derive(Debug)]
+enum OpenTarget {
+    File,
+    Hunk {
+        diff: Arc<PreparedDiff>,
+        index: usize,
+        line: Option<LineNumber>,
+        read_limit: u64,
+    },
 }
 
 impl OpenRequest {
-    /// The file in the workspace and the line to open it at, or why it can't open: when the working copy has another
-    /// version of the file.
-    pub(crate) async fn check(&self) -> Result<(PathBuf, LineNumber), OpenInEditorError> {
-        let version = self
-            .stack
-            .working_copy_version(&self.path)
-            .await
-            .map_err(OpenInEditorError::Read)?;
-        if version.as_ref() != Some(&self.version) {
-            return Err(OpenInEditorError::Differs);
+    /// Resolves the selection to a file and line in the working copy.
+    pub(crate) fn locate(self) -> Result<(PathBuf, LineNumber), OpenInEditorError> {
+        let metadata = fs::metadata(&self.path).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => OpenInEditorError::MissingFile,
+            _ => OpenInEditorError::Read(error),
+        })?;
+        if !metadata.is_file() {
+            return Err(OpenInEditorError::MissingFile);
         }
 
-        Ok((self.stack.workspace().root().join(self.path.as_ref()), self.line))
+        let OpenTarget::Hunk {
+            diff,
+            index,
+            line,
+            read_limit,
+        } = self.target
+        else {
+            return Ok((self.path, LineNumber::from_index(0)));
+        };
+        if metadata.len() > read_limit {
+            return Err(OpenInEditorError::TooLarge);
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(&self.path)
+            .and_then(|file| file.take(read_limit.saturating_add(1)).read_to_end(&mut bytes))
+            .map_err(OpenInEditorError::Read)?;
+        if bytes.len() as u64 > read_limit {
+            return Err(OpenInEditorError::TooLarge);
+        }
+        let current = String::from_utf8(bytes).map_err(|error| OpenInEditorError::Encoding(error.utf8_error()))?;
+        let text = diff.text.as_ref().expect("a text hunk has a text diff");
+        let hunk = text
+            .diff
+            .hunk(index)
+            .expect("the selected hunk is in the displayed diff");
+        let changes = FileDiff::with_context(text.new.clone(), current, 0).map_err(|_| OpenInEditorError::TooLarge)?;
+
+        // The added lines identify the hunk. Its context can change, so open at the first line that survives.
+        let mut start = None;
+        for row in hunk.rows() {
+            let mapped = match row.kind {
+                RowKind::Added { new } => {
+                    Some(changes.find_equivalent_line(new).ok_or(OpenInEditorError::HunkMissing)?)
+                }
+                RowKind::Context { new, .. } => changes.find_equivalent_line(new),
+                RowKind::Removed { .. } => None,
+            };
+            start = start.or(mapped);
+        }
+        let start = start.ok_or(OpenInEditorError::HunkMissing)?;
+        let line = match line {
+            Some(line) => changes.find_equivalent_line(line).ok_or(OpenInEditorError::LineMissing)?,
+            None => start,
+        };
+        Ok((self.path, line))
     }
 }
 
 impl App {
-    /// Asks a worker to check that the working copy has the version of the selected file that the diff pane shows, so
-    /// that [`open_checked`](Self::open_checked) can open the selected line in the user's editor, or tells why it can't
-    /// open.
     pub(super) fn open_in_editor(&mut self) {
         match self.open_request() {
             Ok(request) => self.effects.push(Effect::CheckOpen(Box::new(request))),
@@ -86,7 +135,6 @@ impl App {
         }
     }
 
-    /// Opens the location that a worker checked in the user's editor, or tells why it can't open.
     pub(super) fn open_checked(&mut self, result: Result<(PathBuf, LineNumber), OpenInEditorError>) {
         match result {
             Ok((path, line)) => self.effects.push(Effect::OpenFile { path, line: line.get() }),
@@ -94,30 +142,8 @@ impl App {
         }
     }
 
-    /// The request to open the selection in the editor: at the first line on the new side from the start of the
-    /// selection, or at line 1 when a file is selected.
     fn open_request(&self) -> Result<OpenRequest, OpenInEditorError> {
         let stack = &self.stack.as_ref().ok_or(OpenInEditorError::NoFile)?.stack;
-        let (path, version, line) = self.selected_location()?;
-        let version = version.ok_or(OpenInEditorError::Deleted)?;
-        let working_copy = stack.working_copy().ok_or(OpenInEditorError::NoWorkingCopy)?;
-        match working_copy.files {
-            WorkingCopyFiles::Snapshot { .. } => {}
-            WorkingCopyFiles::Pending => return Err(OpenInEditorError::NotSnapshotted),
-            WorkingCopyFiles::Stale => return Err(OpenInEditorError::Stale),
-            WorkingCopyFiles::Failed { .. } => return Err(OpenInEditorError::SnapshotFailed),
-        }
-
-        Ok(OpenRequest {
-            stack: stack.clone(),
-            path: path.clone(),
-            version: version.clone(),
-            line,
-        })
-    }
-
-    /// The path, the new version and the line of the selection, in the document that the panes show.
-    fn selected_location(&self) -> Result<(&RepoPath, Option<&FileVersion>, LineNumber), OpenInEditorError> {
         let document = self.document();
         let tree = &document.tree;
         let (first, last) = match self.selection.nodes().filter(|nodes| nodes.is_in(tree)) {
@@ -126,32 +152,49 @@ impl App {
         };
         let entry = first.ancestor(Level::Entry).ok_or(OpenInEditorError::NoFile)?;
         let (_, file) = document.file_of(entry).ok_or(OpenInEditorError::NoFile)?;
-        let version = file.key.after.as_ref();
-        if first.level() == Level::Entry {
-            return Ok((&file.path, version, LineNumber::from_index(0)));
+        let path = stack.workspace().root().join(file.path.as_ref());
+        let version = file.shown_key().after.as_ref().or(file.shown_key().before.as_ref());
+        if first.level() == Level::Entry
+            || !file.shows_text()
+            || version.is_some_and(|version| version.kind() == FileKind::Symlink)
+        {
+            return Ok(OpenRequest {
+                path,
+                target: OpenTarget::File,
+            });
         }
-        if matches!(file.diff, DiffState::Outdated { .. }) {
-            return Err(OpenInEditorError::DiffUpdating(file.path.clone()));
-        }
+        let diff = file.full.as_ref().ok_or(OpenInEditorError::DiffLoading)?;
 
-        // The lines from the first end of the selection to the last, within the first end's file.
-        let first_line = first
-            .ancestor(Level::Line)
-            .or_else(|| first.descendants(Level::Line).next())
-            .ok_or(OpenInEditorError::RemovedLines)?;
-        let last_line = last
-            .ancestor(Level::Line)
-            .or_else(|| last.descendants(Level::Line).next_back());
-        let line = entry
-            .descendants(Level::Line)
-            .skip_while(|line| line.id() != first_line.id())
-            .take_while_inclusive(|line| last_line.is_none_or(|last_line| line.id() != last_line.id()))
-            .find_map(|line| match line.key() {
-                Key::Line(key) if key.side == Side::New => Some(key.number),
-                _ => None,
-            })
-            .ok_or(OpenInEditorError::RemovedLines)?;
-
-        Ok((&file.path, version, line))
+        let (hunk, line) = if first.level() == Level::Hunk {
+            (first, None)
+        } else {
+            let first_line = first.ancestor(Level::Line).expect("a line or token has a line");
+            let last_line = last.ancestor(Level::Line).expect("a line or token has a line");
+            let (node, number) = iter::once(first_line)
+                .chain(Within::Node(entry).nodes_after(first_line, Level::Line))
+                .take_while_inclusive(|line| line.id() != last_line.id())
+                .find_map(|line| match line.key() {
+                    Key::Line(key) if key.side == Side::New => Some((line, key.number)),
+                    _ => None,
+                })
+                .ok_or(OpenInEditorError::RemovedLines)?;
+            (
+                node.ancestor(Level::Hunk).expect("a diff line has a hunk"),
+                Some(number),
+            )
+        };
+        let index = hunk.index_in_parent();
+        let target = if diff.text.as_ref().and_then(|text| text.diff.hunk(index)).is_some() {
+            OpenTarget::Hunk {
+                diff: diff.clone(),
+                index,
+                line,
+                read_limit: self.limits().diff as u64,
+            }
+        } else {
+            // A mode change has a row of its own and opens the whole file.
+            OpenTarget::File
+        };
+        Ok(OpenRequest { path, target })
     }
 }

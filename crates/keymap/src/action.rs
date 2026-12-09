@@ -101,8 +101,7 @@ pub enum Action {
     #[strum(message = "Edit")]
     EditComment,
 
-    /// Opens the file of the selection in the user's editor, at the selected line, when the file on disk is the version
-    /// that the view shows.
+    /// Opens the selected file in the editor, at the matching hunk or line in the working copy.
     #[strum(message = "Open in $EDITOR")]
     OpenInEditor,
 

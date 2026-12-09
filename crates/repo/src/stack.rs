@@ -204,25 +204,6 @@ impl Stack {
         self.working_copy.as_ref()
     }
 
-    /// The version of the file at `path` in the files that the stack shows for the working-copy commit, such as those
-    /// of a snapshot of the working copy, or `None` if they have no file there or the working-copy commit isn't in the
-    /// range.
-    ///
-    /// It reads the trees, which takes a read of the store per directory of `path` that isn't cached yet.
-    pub async fn working_copy_version(&self, path: &RepoPath) -> Result<Option<FileVersion>, BackendError> {
-        let Some(working_copy) = &self.working_copy else {
-            return Ok(None);
-        };
-        let tree = self.commits[working_copy.index].tree();
-        let value = tree.path_value(convert::jj_repo_path(path)).await?;
-
-        Ok(FileVersion::new(
-            value,
-            tree.labels(),
-            self.workspace.conflict_options(),
-        ))
-    }
-
     /// The repository at the stack's operation.
     pub(crate) fn repo(&self) -> &Arc<ReadonlyRepo> {
         &self.repo

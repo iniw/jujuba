@@ -6,8 +6,8 @@ use repo_fixture::TestRepo;
 use rstest::rstest;
 
 use crate::{
-    Config, Contents, CopyKind, CopySource, FileChange, FileKind, LoadError, Parent, Range, RangeEnd, RangeError,
-    Revset, RevsetError, Workspace,
+    Config, CopyKind, CopySource, FileChange, FileKind, LoadError, Parent, Range, RangeEnd, RangeError, Revset,
+    RevsetError, Workspace,
     test_support::{Merges, change_ids, contents, index_of, load, open, revset},
 };
 
@@ -285,40 +285,6 @@ async fn a_prefix_needs_to_be_unique_only_among_the_commits_that_jj_log_shows() 
         .expect("the prefix names the commit that jj log shows");
 
     assert_eq!(change_ids(live.stack()), [shown.change_id().to_string()]);
-}
-
-#[tokio::test]
-async fn the_working_copy_version_of_a_path_is_its_version_in_the_working_copy_commit_s_tree() {
-    let mut repo = TestRepo::init();
-    let old_trunk = repo.commit(&[&repo.root_commit()], "old trunk", &[("f", Some("1\n2\n"))]);
-    let new_trunk = repo.commit(&[&old_trunk], "new trunk", &[("f", Some("top\n1\n2\n"))]);
-    repo.set_trunk(&new_trunk);
-    let feature = repo.commit(&[&old_trunk], "feature", &[("f", Some("1\ntwo\n"))]);
-    // The merge with the trunk changes no file against the merge of its parents, so no commit of the stack has the
-    // version of the working copy, which has the trunk's line and the feature's.
-    let merge = repo.commit(&[&feature, &new_trunk], "merge", &[]);
-    repo.edit(&merge);
-
-    let stack = load(repo.root(), Range::default()).await;
-    let version = stack
-        .working_copy_version(&RepoPath::new("f"))
-        .await
-        .expect("the tree reads")
-        .expect("the working copy has the file");
-    let contents = stack
-        .workspace()
-        .read(&RepoPath::new("f"), &version, u64::MAX)
-        .await
-        .expect("the version reads");
-
-    assert_matches!(contents, Contents::Bytes(bytes) if bytes == b"top\n1\ntwo\n");
-    assert_eq!(
-        stack
-            .working_copy_version(&RepoPath::new("absent"))
-            .await
-            .expect("the tree reads"),
-        None
-    );
 }
 
 #[tokio::test]

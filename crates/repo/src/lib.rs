@@ -90,5 +90,4 @@ fn _assert_futures_are_send(
     assert_send(stack.folded_files(0));
     assert_send(stack.interdiff(entry));
     assert_send(stack.entry_changes_commit(0, entry));
-    assert_send(stack.working_copy_version(path));
 }

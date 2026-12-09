@@ -1349,10 +1349,10 @@ pub(crate) enum Effect {
     /// Let the user edit this text in `$EDITOR`.
     EditComment(String),
 
-    /// Check that the working copy has the version of the file that the request opens.
+    /// Find the selected file or line in the working copy.
     CheckOpen(Box<open::OpenRequest>),
 
-    /// Open the file at `path` in `$EDITOR`, at the line `line`, counted from 1.
+    /// Open the working-copy file at the resolved line in `$EDITOR`.
     OpenFile {
         path: PathBuf,
         line: u32,
@@ -1570,9 +1570,8 @@ pub enum Event {
     /// to.
     Yanked(Result<(), YankError>),
 
-    /// A worker checked that the working copy has the version of a file that `o` opens, with the file and the line
-    /// to open, or found why it can't open.
-    OpenChecked(Result<(PathBuf, model::LineNumber), open::OpenInEditorError>),
+    /// A worker found the file and line that `o` opens, or why the selection can't open.
+    OpenChecked(Result<(PathBuf, model::LineNumber), OpenInEditorError>),
 
     /// A task of the runtime panicked, with this message, so the work that it did stopped.
     TaskPanicked(String),

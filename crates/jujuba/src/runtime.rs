@@ -231,7 +231,7 @@ impl Runtime {
             }
             Effect::CheckOpen(request) => {
                 let job = self.outbox.start();
-                tokio::spawn(async move { job.send(Event::OpenChecked(request.check().await)) });
+                tokio::task::spawn_blocking(move || job.send(Event::OpenChecked(request.locate())));
             }
             Effect::Highlight(request) => syntax::Parser::highlight(self.outbox.start(), *request),
             Effect::DropTrees(trees) => syntax::Parser::drop_trees(trees),

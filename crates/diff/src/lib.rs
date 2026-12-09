@@ -302,6 +302,27 @@ impl FileDiff {
         self.added_line_count
     }
 
+    /// Maps an existing line of the old text to the new text, ignoring line endings. Returns `None` if the line was
+    /// removed or rewritten.
+    pub fn find_equivalent_line(&self, old: LineNumber) -> Option<LineNumber> {
+        let before = self.line_changes.partition_point(|change| change.old.end <= old);
+        if self
+            .line_changes
+            .get(before)
+            .is_some_and(|change| change.old.start <= old)
+        {
+            return None;
+        }
+
+        Some(match before.checked_sub(1) {
+            Some(index) => {
+                let change = &self.line_changes[index];
+                LineNumber::from_index(old.index() - change.old.end.index() + change.new.end.index())
+            }
+            None => old,
+        })
+    }
+
     /// The changes from the old text to the new text, in order, which comments follow to the new position of their
     /// text.
     ///
