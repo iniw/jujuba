@@ -19,6 +19,7 @@
 //! is the change since that version.
 
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -67,6 +68,9 @@ pub(crate) struct Evolution {
     /// leaves an empty list of entries.
     pub(crate) entries: Option<Arc<[EvolutionEntry]>>,
 
+    /// The position of each entry in the current listing.
+    entry_indices: HashMap<EntryId, usize>,
+
     /// The revision of the entries, which changes with each listing that the app takes.
     pub(crate) revision: Revision,
 
@@ -89,7 +93,8 @@ pub(crate) struct Evolution {
 impl Evolution {
     /// The index and the entry with the identity `id`, if the listed entries have it.
     pub(crate) fn entry(&self, id: &EntryId) -> Option<(usize, &EvolutionEntry)> {
-        self.entries.as_ref()?.iter().find_position(|entry| entry.id() == id)
+        let index = *self.entry_indices.get(id)?;
+        Some((index, &self.entries.as_ref()?[index]))
     }
 
     /// The identity of the entry that the change since the review starts from.
@@ -224,6 +229,7 @@ impl App {
                     self.evolutions.listed.push(Evolution {
                         change: change.clone(),
                         entries: None,
+                        entry_indices: HashMap::new(),
                         revision: Revision::next(),
                         listed_for: listed_for.clone(),
                         listing: None,
@@ -300,6 +306,10 @@ impl App {
             if *since_review.id() == EntryId::SinceReview && is_reviewed(before));
         let evolution = &mut self.evolutions.listed[index];
         evolution.listing = None;
+        evolution.entry_indices.clear();
+        for (index, entry) in entries.iter().enumerate() {
+            evolution.entry_indices.entry(entry.id().clone()).or_insert(index);
+        }
         let old = evolution.entries.replace(entries.clone());
         evolution.revision = Revision::next();
         evolution.base = base;

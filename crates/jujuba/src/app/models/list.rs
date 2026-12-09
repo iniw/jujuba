@@ -52,31 +52,47 @@ impl ListRow {
             .join(" ")
     }
 
-    /// The row of `item`, as the list panel of `app` shows it, without cells for an item that is gone.
-    pub(crate) fn of(app: &App, item: &ListItem) -> Self {
+    /// The item at `index` and its row, with empty cells for an item that is gone.
+    pub(crate) fn at(app: &App, items: ListItems<'_>, index: usize) -> Option<(ListItem, Self)> {
+        let item = items.get(index)?;
+        let row = Self::of(app, &item, index);
+
+        Some((item, row))
+    }
+
+    fn of(app: &App, item: &ListItem, index: usize) -> Self {
         let cells = match item {
             ListItem::Comment(id) => app
                 .comments()
                 .get(*id)
                 .map_or_else(Vec::new, |comment| Self::comment_cells(app, comment)),
-            ListItem::Unreviewed { commit, target } => {
-                let model = app.commits().get(*commit);
-                match target {
-                    ReviewTarget::Description(change) => Self::description(change, model).cells,
-                    ReviewTarget::Hunk(hunk) => Self::hunk(&hunk.change, model, &hunk.path).cells,
-                }
-            }
+            ListItem::Unreviewed { commit, target } => Self::unreviewed(app, *commit, target).cells,
             ListItem::Match(found) => Self::match_cells(app, found),
             ListItem::Evolution { change, entry } => app
-                .evolution_entries(change)
-                .and_then(|entries| {
-                    let index = entries.iter().position(|listed| listed.id() == entry)?;
+                .evolutions
+                .get(change)
+                .and_then(|evolution| {
+                    let entries = evolution.entries.as_deref()?;
+                    // Search results can still refer to an entry after its position changed.
+                    let index = if entries.get(index).is_some_and(|listed| listed.id() == entry) {
+                        index
+                    } else {
+                        evolution.entry(entry)?.0
+                    };
                     Some(Self::evolution_cells(app, change, entries, index))
                 })
                 .unwrap_or_default(),
         };
 
         Self { cells }
+    }
+
+    pub(crate) fn unreviewed(app: &App, commit: usize, target: &ReviewTarget) -> Self {
+        let model = app.commits().get(commit);
+        match target {
+            ReviewTarget::Description(change) => Self::description(change, model),
+            ReviewTarget::Hunk(hunk) => Self::hunk(&hunk.change, model, &hunk.path),
+        }
     }
 
     /// The cells of the entry at `index` of `entries`, the evolution of the commit of `change`: its version, with a
@@ -168,7 +184,7 @@ impl ListRow {
         };
         let line = |text: &str, line: u32| text.lines().nth(line as usize).unwrap_or_default().to_owned();
         let (commit, place, text): (_, Cow<'static, str>, _) = match source {
-            Source::Item { item, .. } => return Self::of(app, item).highlighted(&found.ranges).cells,
+            Source::Item { item, index, .. } => return Self::of(app, item, *index).highlighted(&found.ranges).cells,
             Source::Description { entry, text } => (commit(entry.commit), "description".into(), line(text, found.line)),
             Source::Path { entry, path } => (commit(entry.commit), "path".into(), path.to_string()),
             Source::Folder { commit: index, .. } => (
@@ -338,8 +354,7 @@ impl<'a> PaneModel for ListPanel<'a> {
     }
 
     fn line(&self, index: usize) -> Option<ListLine> {
-        let item = self.list.items.get(index)?;
-        let row = ListRow::of(self.app, &item);
+        let (item, row) = ListRow::at(self.app, self.list.items, index)?;
         // While the search prompt looks through the list, its rows show the matches.
         let row = match self.app.row_matches(index, &row.text()) {
             [] => row,
@@ -380,8 +395,8 @@ pub struct ListHeader<'a> {
     /// The query of the last search, in the search list.
     pub query: Option<&'a SearchQuery>,
 
-    /// The place of the head among the matches of the last search, in the search list, as
-    /// [`App::search_place`] says it. `None` without a search or until its matches arrive.
+    /// The position and total number of matches in the search list, or `searching…` while a search takes a while.
+    /// A `+` after the total means the search reached its limit.
     pub search_place: Option<String>,
 
     /// In the evolution list, the commit whose evolution it lists, while the stack has it, and the place of the head

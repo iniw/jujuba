@@ -17,6 +17,7 @@
 //! The list panel shows the open list, or else the last list that was open, on the item that it was left on.
 
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
     iter,
@@ -57,9 +58,20 @@ pub(crate) struct Lists {
     /// The commit whose evolution the evolution list lists: the one that it last opened on.
     evolution: Option<ChangeId>,
 
+    /// The age labels of the last measured evolution.
+    evolution_ages: Cell<Option<EvolutionAges>>,
+
     /// For each kind of list, the revision and the number of the items that its places and cursors are on, which
     /// tells when the items changed under them.
     carried: [(Option<Revision>, usize); 4],
+}
+
+#[derive(Clone, Copy)]
+struct EvolutionAges {
+    revision: Option<Revision>,
+    measured_at: i128,
+    expires_at: i128,
+    fingerprint: u64,
 }
 
 /// An open list, which the mode stack holds with its kind: the anchor of its cursor, and where the user was when it
@@ -198,6 +210,9 @@ pub(crate) struct ListPanelRows {
     /// Marks don't change them, and a reload measures them again only for the commits that changed.
     commits: Vec<CommitRows>,
 
+    /// The widest unreviewed columns and the document revision that produced them.
+    unreviewed: Option<(Revision, Columns)>,
+
     columns: Columns,
 }
 
@@ -218,7 +233,7 @@ pub(crate) enum ListItems<'a> {
     },
 }
 
-impl<'a> ListItems<'a> {
+impl ListItems<'_> {
     pub(crate) fn len(self) -> usize {
         match self {
             Self::Comments(ids) => ids.len(),
@@ -246,11 +261,6 @@ impl<'a> ListItems<'a> {
                 entry: entries?.get(index)?.id().clone(),
             }),
         }
-    }
-
-    /// The items, in order.
-    pub(crate) fn iter(self) -> impl Iterator<Item = ListItem> + 'a {
-        (0..self.len()).filter_map(move |index| self.get(index))
     }
 }
 
@@ -734,30 +744,71 @@ impl App {
         kind.hash(&mut hasher);
         self.items_revision(kind).hash(&mut hasher);
         // The change IDs, hunks, descriptions and line counts of the commits.
-        self.commits().len().hash(&mut hasher);
-        for commit in self.commits() {
-            commit.revision().hash(&mut hasher);
-        }
+        self.stack_document.revision().hash(&mut hasher);
         // The comments and their places.
         self.comments.all_revision().hash(&mut hasher);
         // The counts of the progress, which change with the marks, such as of the reviewed version that the evolution
         // marks.
         self.progress.revision().hash(&mut hasher);
         if kind == ListKind::Evolution {
-            // The dates of the entries relative to now, which change as the time passes.
-            let entries = self
-                .lists
-                .evolution
-                .as_ref()
-                .and_then(|change| self.evolution_entries(change));
-            for entry in entries.into_iter().flat_map(|entries| entries.iter()) {
-                let date = entry.timestamp.as_ref();
-                date.map(|date| age(date.timestamp(), self.now.timestamp).fieldwise())
-                    .hash(&mut hasher);
-            }
+            self.evolution_age_fingerprint().hash(&mut hasher);
         }
 
         hasher.finish()
+    }
+
+    /// Measures the age labels again when the listed entries change or a label could change.
+    fn evolution_age_fingerprint(&self) -> u64 {
+        let revision = self.items_revision(ListKind::Evolution);
+        let now = self.now.timestamp;
+        let measured_at = now.as_nanosecond();
+        if let Some(ages) = self.lists.evolution_ages.get()
+            && ages.revision == revision
+            && (ages.measured_at..ages.expires_at).contains(&measured_at)
+        {
+            return ages.fingerprint;
+        }
+
+        let entries = self
+            .lists
+            .evolution
+            .as_ref()
+            .and_then(|change| self.evolution_entries(change));
+        let mut expires_at = i128::MAX;
+        let mut hasher = DefaultHasher::new();
+        for date in entries
+            .into_iter()
+            .flat_map(|entries| entries.iter())
+            .filter_map(|entry| entry.timestamp.as_ref())
+        {
+            let then = date.timestamp();
+            let age_label = age(then, now);
+            age_label.fieldwise().hash(&mut hasher);
+            const MINUTE: i128 = 60_000_000_000;
+            const HOUR: i128 = 60 * MINUTE;
+            const DAY: i128 = 24 * HOUR;
+            let period = if age_label.get_years() != 0 || age_label.get_months() != 0 || age_label.get_days() != 0 {
+                // A calendar calculation uses both the UTC date and the timestamp's time of day.
+                expires_at = expires_at.min((measured_at.div_euclid(DAY) + 1) * DAY);
+                DAY
+            } else if age_label.get_hours() != 0 {
+                HOUR
+            } else {
+                MINUTE
+            };
+            let start = then.as_nanosecond();
+            let age = (measured_at - start).max(0);
+            expires_at = expires_at.min(start + (age / period + 1) * period);
+        }
+        let fingerprint = hasher.finish();
+        self.lists.evolution_ages.set(Some(EvolutionAges {
+            revision,
+            measured_at,
+            expires_at,
+            fingerprint,
+        }));
+
+        fingerprint
     }
 
     /// Measures the columns of the list panel again if what its rows show changed.
@@ -769,12 +820,26 @@ impl App {
         }
 
         self.list_panel_rows.columns = if kind == ListKind::Unreviewed {
-            // The widest of the columns of each commit, so that a mark or a reload measures only the commits that
-            // changed.
-            self.update_unreviewed_rows();
-            Columns::widest(self.list_panel_rows.commits.iter().map(|rows| &rows.columns))
+            let revision = self.stack_document.revision();
+            if self
+                .list_panel_rows
+                .unreviewed
+                .as_ref()
+                .is_none_or(|(measured, _)| *measured != revision)
+            {
+                self.update_unreviewed_rows();
+                let columns = Columns::widest(self.list_panel_rows.commits.iter().map(|rows| &rows.columns));
+                self.list_panel_rows.unreviewed = Some((revision, columns));
+            }
+            self.list_panel_rows
+                .unreviewed
+                .as_ref()
+                .expect("the columns were measured")
+                .1
+                .clone()
         } else {
-            Columns::of(self.panel_list().items.iter().map(|item| ListRow::of(self, &item)))
+            let items = self.list_items(kind);
+            Columns::of((0..items.len()).filter_map(|index| ListRow::at(self, items, index).map(|(_, row)| row)))
         };
         self.list_panel_rows.content = Some(content);
     }
@@ -928,13 +993,6 @@ impl App {
         let index = *self.stack.as_ref()?.indices.get(change)?;
 
         self.stack_document.commits.get(index)
-    }
-
-    /// The node of the commit of `change`, if the tree has it.
-    pub(super) fn commit_node(&self, change: &ChangeId) -> Option<Node<'_, HunkId>> {
-        let commit = *self.stack.as_ref()?.indices.get(change)?;
-
-        self.stack_document.tree.root().child(commit)
     }
 
     /// The entry of the description of the commit at `commit` of the stack, if the tree has it.

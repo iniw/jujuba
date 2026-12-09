@@ -280,7 +280,12 @@ pub(crate) enum Source {
     },
 
     /// The row of a list's item, as the list panel shows it.
-    Item { item: ListItem, text: Arc<str> },
+    Item {
+        item: ListItem,
+        /// The position of the item when the search took its text.
+        index: usize,
+        text: Arc<str>,
+    },
 }
 
 impl Source {
@@ -1220,22 +1225,27 @@ impl App {
                     ListItems::Unreviewed(_) if self.stack_document.tree_is_stale => return None,
                     ListItems::Unreviewed(unreviewed) => unreviewed
                         .iter()
-                        .map(|(commit, target)| {
+                        .enumerate()
+                        .map(|(index, (commit, target))| {
                             let item = ListItem::Unreviewed {
                                 commit,
                                 target: target.clone(),
                             };
                             Source::Item {
-                                text: ListRow::of(self, &item).text().into(),
+                                text: ListRow::unreviewed(self, commit, target).text().into(),
                                 item,
+                                index,
                             }
                         })
                         .collect(),
-                    items => items
-                        .iter()
-                        .map(|item| Source::Item {
-                            text: ListRow::of(self, &item).text().into(),
-                            item,
+                    items => (0..items.len())
+                        .filter_map(|index| {
+                            let (item, row) = ListRow::at(self, items, index)?;
+                            Some(Source::Item {
+                                text: row.text().into(),
+                                item,
+                                index,
+                            })
                         })
                         .collect(),
                 };

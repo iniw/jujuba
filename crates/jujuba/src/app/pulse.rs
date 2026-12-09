@@ -34,6 +34,9 @@ pub(crate) struct Pulses {
     files: hashbrown::HashMap<(ChangeId, RepoPath), Instant>,
     hunks: hashbrown::HashMap<(ChangeId, RepoPath, HunkId), Instant>,
 
+    /// The earliest time a pulse can expire.
+    next_expiry: Option<Instant>,
+
     /// Whether the app asked to be woken for the next frame of a fade.
     wakes: bool,
 
@@ -65,32 +68,50 @@ impl Pulses {
     /// Starts a pulse of the commit of `change` at `now`.
     pub(super) fn start_commit(&mut self, change: ChangeId, now: Instant) {
         self.commits.insert(change, now);
+        self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the description of the commit of `change` at `now`.
     pub(super) fn start_description(&mut self, change: ChangeId, now: Instant) {
         self.descriptions.insert(change, now);
+        self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the file at `path` of the commit of `change` at `now`.
     pub(super) fn start_file(&mut self, change: ChangeId, path: RepoPath, now: Instant) {
         self.files.insert((change, path), now);
+        self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the hunk `hunk` of the file at `path` of the commit of `change` at `now`.
     pub(super) fn start_hunk(&mut self, change: ChangeId, path: RepoPath, hunk: HunkId, now: Instant) {
         self.hunks.insert((change, path, hunk), now);
+        self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Drops the pulses that faded out at `now`, and returns whether any is still fading.
     fn prune(&mut self, now: Instant) -> bool {
-        let fades = |since: &mut Instant| now - *since < PULSE_DURATION;
+        let Some(expiry) = self.next_expiry else { return false };
+        if now < expiry {
+            return true;
+        }
+
+        let mut next_expiry: Option<Instant> = None;
+        let mut fades = |since: &mut Instant| {
+            let expiry = *since + PULSE_DURATION;
+            if now >= expiry {
+                return false;
+            }
+            next_expiry = Some(next_expiry.map_or(expiry, |next| next.min(expiry)));
+            true
+        };
         self.commits.retain(|_, since| fades(since));
         self.descriptions.retain(|_, since| fades(since));
         self.files.retain(|_, since| fades(since));
         self.hunks.retain(|_, since| fades(since));
 
-        !(self.commits.is_empty() && self.descriptions.is_empty() && self.files.is_empty() && self.hunks.is_empty())
+        self.next_expiry = next_expiry;
+        next_expiry.is_some()
     }
 }
 
