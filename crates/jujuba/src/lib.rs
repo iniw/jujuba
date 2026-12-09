@@ -8,9 +8,11 @@
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
 use crossterm::event::{Event as TerminalEvent, MouseEventKind};
-use ratatui::{Terminal, backend::Backend, style::Color};
+use ratatui::{Terminal, backend::Backend};
 use review::CommentId;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::tests::{Screen, TestApp};
 use crate::{app::Effect, runtime::Runtime};
 pub use crate::{
     app::{
@@ -24,15 +26,15 @@ pub use crate::{
     commits::FileStatus,
     content::SizeLimits,
     runtime::{Clock, Shutdown},
-    tests::{Screen, TestApp},
 };
 
 mod app;
 mod commits;
 mod content;
 mod runtime;
+#[cfg(any(test, feature = "test-support"))]
 pub mod tests;
-mod view;
+pub mod view;
 
 /// The app, its runtime and the terminal that it draws on.
 pub struct Session<B: Backend> {
@@ -283,7 +285,8 @@ pub trait Host<B: Backend> {
     type Error;
 
     /// Starts putting `text` on the clipboard, and returns the result if the host has it at once. Otherwise the host
-    /// passes the result to the session as [`Event::Yanked`] once it has it.
+    /// passes the result to the session as [`Event::Yanked`] once it has it. The session waits for the result before
+    /// asking the host to yank again.
     fn yank(&mut self, text: String) -> Option<Result<(), YankError>>;
 
     /// Lets the user edit `text` in `$EDITOR`, which has the terminal meanwhile, and returns the edited text.
@@ -305,26 +308,3 @@ pub trait Host<B: Backend> {
     /// continued it.
     fn suspend(&mut self, session: &mut Session<B>) -> impl Future<Output = Result<(), Self::Error>>;
 }
-
-/// The style that the syntax highlighting gives text of `kind`, by which a test can check the highlighted rows.
-pub fn syntax_style(kind: syntax::Kind) -> ratatui::style::Style {
-    view::theme::syntax(kind)
-}
-
-/// The background of the selected rows, by which a test can tell them.
-pub const SELECTION_BACKGROUND: Color = view::SELECTION_BACKGROUND;
-
-/// The background of the rows that hold the position, by which a test can tell them.
-pub const POSITION_BACKGROUND: Color = view::POSITION_BACKGROUND;
-
-/// The background of the changed text of an added row, by which a test can tell what a diff mode highlights.
-pub const ADDED_CHANGE_BACKGROUND: Color = view::ADDED_CHANGE_BACKGROUND;
-
-/// The colour of the focus border, by which a test can tell which element has the focus.
-pub const FOCUS_BORDER_COLOR: Color = view::FOCUS_BORDER_COLOR;
-
-/// The background of a match of the search, by which a test can tell the matches.
-pub const MATCH_BACKGROUND: Color = view::MATCH_BACKGROUND;
-
-/// The colour of the bar of the comment that the next `cd` deletes, by which a test can tell it.
-pub const NEXT_DELETED_COMMENT_COLOR: Color = view::NEXT_DELETED_COMMENT_COLOR;

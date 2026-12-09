@@ -9,8 +9,9 @@ use rstest::rstest;
 
 use super::{TestApp, support::*};
 use crate::{
-    EvolutionPlace, Focused, Info, MATCH_BACKGROUND, Notice, Pane,
+    EvolutionPlace, Focused, Info, Notice, Pane,
     models::{PaneModel, PathStep, StackLine},
+    view::MATCH_BACKGROUND,
 };
 
 #[tokio::test(flavor = "multi_thread")]

@@ -134,7 +134,7 @@ fn commit_title(commit: &repo::CommitMetadata) -> (&str, Style) {
 }
 
 /// The colours and styles of the view.
-pub(crate) mod theme {
+pub mod theme {
     use keymap::{Mode, Overlay};
     use ratatui::style::{Color, Modifier, Style};
 
@@ -257,7 +257,7 @@ pub(crate) mod theme {
 
     /// The style of text that the syntax highlighting gives `kind`, which only sets the foreground and modifiers, so
     /// that the diff's highlights stay visible as backgrounds.
-    pub(crate) fn syntax(kind: syntax::Kind) -> Style {
+    pub fn syntax(kind: syntax::Kind) -> Style {
         use syntax::Kind;
 
         let color = |color| Style::new().fg(color);
@@ -281,22 +281,22 @@ pub(crate) mod theme {
 }
 
 /// The background of the selected rows.
-pub(crate) const SELECTION_BACKGROUND: Color = Color::Indexed(237);
+pub const SELECTION_BACKGROUND: Color = Color::Indexed(237);
 
 /// The background of the rows that hold the position, a lighter shade of the selection's.
-pub(crate) const POSITION_BACKGROUND: Color = Color::Indexed(240);
+pub const POSITION_BACKGROUND: Color = Color::Indexed(240);
 
 /// The background of the changed text of an added row.
-pub(crate) const ADDED_CHANGE_BACKGROUND: Color = Color::Indexed(22);
+pub const ADDED_CHANGE_BACKGROUND: Color = Color::Indexed(22);
 
 /// The colour of the focus border, the border of the element where the keys act.
-pub(crate) const FOCUS_BORDER_COLOR: Color = Color::Cyan;
+pub const FOCUS_BORDER_COLOR: Color = Color::Cyan;
 
 /// The background of a match of the search.
-pub(crate) const MATCH_BACKGROUND: Color = Color::Yellow;
+pub const MATCH_BACKGROUND: Color = Color::Yellow;
 
 /// The colour of the bar of the comment that the next `cd` deletes.
-pub(crate) const NEXT_DELETED_COMMENT_COLOR: Color = Color::LightYellow;
+pub const NEXT_DELETED_COMMENT_COLOR: Color = Color::LightYellow;
 
 /// Draws the panel of `menu`, the innermost menu, or of view mode if `None`, with its keys, above the right end of the
 /// statusline. The keys that don't fit the height of the screen continue in another column.

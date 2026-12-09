@@ -185,7 +185,7 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
             spans
                 .iter()
                 .find(|span| span.range.contains(&byte))
-                .and_then(|span| crate::syntax_style(span.kind).fg)
+                .and_then(|span| crate::view::theme::syntax(span.kind).fg)
                 .unwrap_or(Color::Reset)
         });
         let drawn = cells[text_start..]
@@ -316,7 +316,7 @@ async fn a_reload_keeps_the_selected_line_on_its_row(
     let selected_row = |app: &mut TestApp| {
         app.cells().iter().position(|row| {
             let start = row.windows(2).rposition(|pair| pair[0].0 == "│" && pair[1].0 == "│");
-            start.is_some_and(|start| row[start + 2].1.bg == Some(crate::SELECTION_BACKGROUND))
+            start.is_some_and(|start| row[start + 2].1.bg == Some(crate::view::SELECTION_BACKGROUND))
         })
     };
     let row = selected_row(&mut app);

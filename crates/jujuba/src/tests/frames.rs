@@ -463,7 +463,7 @@ async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
 impl TestApp {
     /// Records the screen in `frames` if any row of a Rust file draws `fn ` without its keyword colour.
     fn record_frame_without_syntax(&mut self, frames: &mut Vec<String>) {
-        let keyword = crate::syntax_style(syntax::Kind::Keyword).fg;
+        let keyword = crate::view::theme::syntax(syntax::Kind::Keyword).fg;
         let cells = self.cells();
         let plain = cells.iter().any(|row| {
             row.windows(3).any(|cells| {

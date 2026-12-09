@@ -9,6 +9,9 @@ publish.workspace = true
 name = "jjb"
 path = "src/main.rs"
 
+[features]
+test-support = []
+
 [dependencies]
 arboard.workspace = true
 clap.workspace = true
@@ -60,14 +63,17 @@ rstest.workspace = true
 [[bench]]
 name = "frame"
 harness = false
+required-features = ["test-support"]
 
 [[bench]]
 name = "large_commits"
 harness = false
+required-features = ["test-support"]
 
 [[bench]]
 name = "stack"
 harness = false
+required-features = ["test-support"]
 
 [lints]
 workspace = true

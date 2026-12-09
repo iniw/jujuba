@@ -1,12 +1,12 @@
 //! Runs jujuba headlessly, so that a test can drive it as a user does and check what it shows.
 //!
-//! [`Harness::launch`] starts the real app, with its runtime and workers, on ratatui's [`TestBackend`], on a repository
+//! [`TestApp::launch`] starts the real app, with its runtime and workers, on ratatui's [`TestBackend`], on a repository
 //! that the test built, for example with `repo-fixture`. The test sends keys, and the methods that send them wait until
 //! the app is idle: until no work that the app asked for is still running, the app handled every result, and no timer
 //! that the app waits for is pending. Like the binary, the harness handles each result with the results that wait
 //! behind it, does what they ask of the host through the same worklist, and draws a frame whenever the app's state
 //! changed. Work that the app didn't ask for, such as a change that the watcher reports after the test wrote a file,
-//! can arrive later, so [`Harness::wait_for`] waits until the screen shows a text.
+//! can arrive later, so [`TestApp::wait_for`] waits until the screen shows a text.
 //!
 //! The app runs on a virtual clock, which stands still while the app works, so that no test depends on how fast the
 //! machine runs. The harness doesn't wait for the app's timers, such as the delay before the app saves a draft: once
@@ -28,12 +28,12 @@ use crossterm::event::{
 use futures::FutureExt as _;
 use itertools::Itertools as _;
 use crate::{
-    App, Clock, EditorError, Event, Notice, Options, POSITION_BACKGROUND, ReviewRange, SELECTION_BACKGROUND, Session,
-    Shutdown, SizeLimits, YankError,
+    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, YankError,
     models::{
         CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, ListPanel, PaneModel, RowSides,
         SearchModel, SelectionModel, Shown, SideLine, StackLine, StackPane,
     },
+    view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
 };
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
 use review::Progress;

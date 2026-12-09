@@ -239,13 +239,13 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     let cells = &app.cells()[usize::from(start.y)];
     assert_eq!(
         cells[usize::from(start.x)].1.bg,
-        Some(crate::SELECTION_BACKGROUND),
+        Some(crate::view::SELECTION_BACKGROUND),
         "{screen}"
     );
     let removed = app.position_of("-fn a() -> u32 { 1 }").expect("the removed line shows");
     assert_ne!(
         cells[usize::from(removed.x)].1.bg,
-        Some(crate::SELECTION_BACKGROUND),
+        Some(crate::view::SELECTION_BACKGROUND),
         "{screen}"
     );
 
@@ -291,7 +291,7 @@ async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
     for offset in 0..4 {
         assert_eq!(
             cells[usize::from(gutter.x) + offset].1.bg,
-            Some(crate::SELECTION_BACKGROUND),
+            Some(crate::view::SELECTION_BACKGROUND),
             "gutter cell {offset} is not highlighted:\n{screen}"
         );
     }
