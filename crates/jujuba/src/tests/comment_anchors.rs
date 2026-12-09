@@ -384,11 +384,11 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
         ] if path.as_ref() == "f"
     );
 
-    // The quoted lines are those of the newer commit, which removed the line `tmp` that the older one added.
+    // The exported heading names the hunk's lines in the combined diff, after the newer commit removed `tmp`.
     app.keys(["%y"]).await;
     let yanked = app.yanked().join("");
     assert!(
-        yanked.contains("(2 commits)") && yanked.contains("Y18") && !yanked.contains("tmp"),
+        yanked.contains("(2 commits)") && yanked.contains("## f:15-20\n") && yanked.contains("Why Y18?"),
         "{yanked}"
     );
 }

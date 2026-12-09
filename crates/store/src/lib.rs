@@ -5,8 +5,8 @@
 //! change to it queues a write, which the store applies on a task of its own, so the UI never waits for a write.
 //!
 //! The queries are checked at compile time against the schema, with the query data in `.sqlx/`, so a build needs no
-//! database. After a change to a query or a migration, run `cargo sqlx prepare` in this crate's directory, with
-//! `DATABASE_URL` set to a database that `sqlx migrate run` created, to regenerate the data.
+//! database. After a change to a query or a migration, run `cargo sqlx prepare -- --tests` in this crate's directory,
+//! with `DATABASE_URL` set to a database that `sqlx migrate run` created, to regenerate the data.
 
 use std::{
     io,

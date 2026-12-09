@@ -482,10 +482,7 @@ async fn stored_rows_decode_as_they_were_written() {
 
     let reviewed = marks.of(&change()).unwrap();
     assert!(reviewed.is_description_reviewed(DescriptionHash::of("wip: fix cursor\n")));
-    assert!(reviewed.is_hunk_reviewed(
-        &repo_path("src/a.rs"),
-        0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f
-    ));
+    assert!(reviewed.is_hunk_reviewed(&repo_path("src/a.rs"), 0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f));
     assert_eq!(
         comments,
         [Comment {
@@ -504,43 +501,26 @@ async fn stored_rows_decode_as_they_were_written() {
     );
 }
 
-/// The schema doesn't check paths, change IDs and comment IDs, so another program may have written invalid ones, and
-/// the reads report them.
+/// SQLite only checks the length of the ID, so reads also verify that it is a version 7 UUID.
 #[tokio::test]
-async fn reads_report_invalid_paths_change_ids_and_comment_ids() {
+async fn reads_report_invalid_comment_ids() {
     let directory = TempDir::new().unwrap();
     let store = store_in(&directory).await.unwrap();
-    sqlx::query(
-        "INSERT INTO hunk_marks VALUES ('kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu', 'src//a.rs', \
-            x'000102030405060708090a0b0c0d0e0f')",
+    let id = 0x019a_0000_0000_4000_8000_0000_0000_0001u128.to_be_bytes();
+    let change_id = change();
+    let commit_id = commit_id();
+    sqlx::query!(
+        "INSERT INTO comments (id, change_ids, commit_id, target, body) \
+        VALUES (?, json_array(?), ?, 'commits', 'Why?')",
+        id.as_slice(),
+        change_id.as_ref(),
+        commit_id.as_ref(),
     )
     .execute(&store.pool)
     .await
     .unwrap();
 
-    let comments_of_row = async |id: u128, change_id: &str, target: &str, path: Option<&str>| {
-        let directory = TempDir::new().unwrap();
-        let store = store_in(&directory).await.unwrap();
-        sqlx::query(
-            "INSERT INTO comments (id, change_ids, commit_id, target, path, body) \
-            VALUES (?1, json_array(?2), '0123456789abcdef0123456789abcdef01234567', ?3, ?4, 'Why?')",
-        )
-        .bind(id.to_be_bytes().to_vec())
-        .bind(change_id)
-        .bind(target)
-        .bind(path)
-        .execute(&store.pool)
-        .await
-        .unwrap();
-
-        store.comments().await
-    };
-    let v4 = 0x019a_0000_0000_4000_8000_0000_0000_0001;
-
-    assert_matches!(
-        comments_of_row(v4, change().as_ref(), "commits", None).await,
-        Err(Error::InvalidCommentId(_))
-    );
+    assert_matches!(store.comments().await, Err(Error::InvalidCommentId(_)));
 }
 
 #[tokio::test]

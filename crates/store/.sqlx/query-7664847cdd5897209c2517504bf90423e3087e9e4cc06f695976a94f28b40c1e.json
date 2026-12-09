@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO comments (id, change_ids, commit_id, target, body) VALUES (?, json_array(?), ?, 'commits', 'Why?')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7664847cdd5897209c2517504bf90423e3087e9e4cc06f695976a94f28b40c1e"
+}
