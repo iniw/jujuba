@@ -28,7 +28,7 @@ async fn s_c_percent_y_d_yanks_the_comments_as_markdown_and_clears_them() {
     assert_eq!(
         app.yanked(),
         [formatdoc! {r#"
-            # Review of {} "two files"
+            # Review of {}
 
             ## a.rs:1
 
@@ -171,7 +171,7 @@ async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column() {
     assert_eq!(
         app.yanked(),
         [formatdoc! {r#"
-            # Review of {} "two files"
+            # Review of {}
 
             ## a.rs:1:4
 

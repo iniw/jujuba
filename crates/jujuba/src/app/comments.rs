@@ -28,8 +28,7 @@ use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side};
 use outline::{EntryKey, Level, LineKey, Node, OwnedKey, Part, SelectionKeys, Step};
 use repo::{ContentId, FileVersion, Parent};
 use review::{
-    Anchor, ChangeRange, Comment, CommentId, CommentTarget, Location, Markdown, StackCommit, TextVersion,
-    in_stack_order,
+    Anchor, ChangeRange, Comment, CommentId, CommentTarget, Location, Markdown, TextVersion, in_stack_order,
 };
 
 use crate::{
@@ -487,14 +486,7 @@ impl App {
             return self.notify(Warning::NoComments);
         }
 
-        let stack = self
-            .commits()
-            .iter()
-            .map(|commit| StackCommit {
-                change: &commit.change,
-                description: commit.description().map_or("", |description| &description.text),
-            })
-            .collect_vec();
+        let stack = self.commits().iter().map(|commit| &commit.change).collect_vec();
         let markdown = Markdown::new(
             &stack,
             ids.iter().filter_map(|&id| self.comments.get(id)),

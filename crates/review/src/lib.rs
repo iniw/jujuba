@@ -16,4 +16,4 @@ pub use mark::{
     CarriedFile, ChangeMarks, DescriptionHash, FileMarks, FoldStep, Marks, Progress, ReviewedInChange, ReviewedVersion,
     Unmarking, whole_file_hunk,
 };
-pub use markdown::{Markdown, StackCommit};
+pub use markdown::Markdown;

@@ -10,9 +10,9 @@ mod tests;
 
 /// Comments as Markdown, for the user to hand to the agent. Its [`Display`](fmt::Display) impl writes the text.
 ///
-/// Each range of commits gets a level-1 heading: one commit with its change ID and title, and several commits with the
-/// change IDs of their ends and their number. Each comment gets a level-2 heading that says what it refers to, which
-/// names, among others:
+/// Each range of commits gets a level-1 heading: one commit with its change ID, and several commits with the change IDs
+/// of their ends and their number. Each comment gets a level-2 heading that says what it refers to, which names, among
+/// others:
 ///
 /// - The commit of a description in a range of several commits.
 /// - A directory, by its path with a `/`.
@@ -24,7 +24,7 @@ mod tests;
 /// no current place. The comments come in the order of [`in_stack_order`].
 ///
 /// ````markdown
-/// # Review of kxqzvrmn "wip: fix cursor"
+/// # Review of kxqzvrmn
 ///
 /// ## Description
 ///
@@ -39,31 +39,27 @@ mod tests;
 /// ````
 #[derive(Clone, Debug)]
 pub struct Markdown<'a> {
-    /// The position of each commit of the stack, newest first, and its description.
-    stack: HashMap<&'a ChangeId, (usize, &'a str), foldhash::fast::RandomState>,
+    /// The position of each commit of the stack, newest first.
+    stack: HashMap<&'a ChangeId, usize, foldhash::fast::RandomState>,
 
     /// The comments, in the order that the Markdown lists them, each with whether it is outdated.
     comments: Vec<(&'a Comment, bool)>,
 }
 
 impl<'a> Markdown<'a> {
-    /// The Markdown of `comments`. `stack` holds the commits under review, newest first, and gives the headings their
-    /// titles and the numbers of commits. Comments on ranges with an end that isn't in `stack` come last. `position`
-    /// orders the comments on text, as for [`in_stack_order`], and `is_outdated` says which comments on text are
-    /// outdated.
+    /// The Markdown of `comments`. `stack` holds the commits under review, newest first, and gives the headings the
+    /// numbers of commits. Comments on ranges with an end that isn't in `stack` come last. `position` orders the
+    /// comments on text, as for [`in_stack_order`], and `is_outdated` says which comments on text are outdated.
     pub fn new<P: Ord>(
-        stack: &[StackCommit<'a>],
+        stack: &[&'a ChangeId],
         comments: impl IntoIterator<Item = &'a Comment>,
         position: impl Fn(&Comment) -> P,
         is_outdated: impl Fn(&Comment) -> bool,
     ) -> Self {
-        let comments = in_stack_order(stack.iter().map(|commit| commit.change), comments, position);
+        let comments = in_stack_order(stack.iter().copied(), comments, position);
 
         Self {
-            stack: (0..)
-                .zip(stack)
-                .map(|(position, commit)| (commit.change, (position, commit.description)))
-                .collect(),
+            stack: (0..).zip(stack.iter().copied()).map(|(position, change)| (change, position)).collect(),
             comments: comments
                 .into_iter()
                 .map(|comment| (comment, is_outdated(comment)))
@@ -84,9 +80,8 @@ impl fmt::Display for Markdown<'_> {
             let newest = self.stack.get(commits.newest());
             if commits.is_one() {
                 let id = short(commits.newest());
-                match newest.map(|(_, description)| description.lines().next().unwrap_or_default()) {
-                    Some("") => writeln!(f, "# Review of {id} (no description set)")?,
-                    Some(title) => writeln!(f, "# Review of {id} \"{}\"", Escaped(title))?,
+                match newest {
+                    Some(_) => writeln!(f, "# Review of {id}")?,
                     None => writeln!(f, "# Review of {id} (not in the stack)")?,
                 }
             } else {
@@ -97,7 +92,7 @@ impl fmt::Display for Markdown<'_> {
                     short(commits.newest())
                 )?;
                 match newest.zip(self.stack.get(commits.oldest())) {
-                    Some(((newest, _), (oldest, _))) => writeln!(f, " ({} commits)", oldest.abs_diff(*newest) + 1)?,
+                    Some((newest, oldest)) => writeln!(f, " ({} commits)", oldest.abs_diff(*newest) + 1)?,
                     None => writeln!(f, " (not in the stack)")?,
                 }
             }
@@ -157,15 +152,6 @@ impl fmt::Display for Markdown<'_> {
     }
 }
 
-/// A commit of the stack, which the Markdown names in the heading of its comments.
-#[derive(Clone, Copy, Debug)]
-pub struct StackCommit<'a> {
-    pub change: &'a ChangeId,
-
-    /// The commit's current description, whose first line is its title.
-    pub description: &'a str,
-}
-
 /// The place of an anchored text, as a heading names it after the path: its lines, such as `9` or `9-11`, or for text
 /// within lines, the line and the column where it starts, such as `9:5`.
 struct Place<'a>(&'a Anchor);
@@ -195,8 +181,8 @@ impl fmt::Display for PlaceInWords<'_> {
     }
 }
 
-/// Text with its control characters escaped, such as a line feed as `\n`, so that a path or a title that the agent
-/// chose can't add lines, such as headings, to the Markdown.
+/// Text with its control characters escaped, such as a line feed as `\n`, so that a path that the agent chose can't
+/// add lines, such as headings, to the Markdown.
 struct Escaped<'a>(&'a str);
 
 impl fmt::Display for Escaped<'_> {

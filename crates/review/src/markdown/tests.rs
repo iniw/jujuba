@@ -5,9 +5,7 @@ use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use rstest::rstest;
 
-use crate::{
-    Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, Markdown, StackCommit, TextLevel, TextVersion,
-};
+use crate::{Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, Markdown, TextLevel, TextVersion};
 
 fn comment(change: &ChangeId, target: CommentTarget, body: &str) -> Comment {
     Comment {
@@ -54,7 +52,7 @@ fn file_text(path: &str, side: Side, text: &str, range: Range<TextPosition>) -> 
 }
 
 /// The Markdown of `comments`, ordered by where their anchors start, with the comments in `outdated` outdated.
-fn markdown(stack: &[StackCommit<'_>], comments: &[Comment], outdated: &[&Comment]) -> String {
+fn markdown(stack: &[&ChangeId], comments: &[Comment], outdated: &[&Comment]) -> String {
     Markdown::new(
         stack,
         comments,
@@ -99,15 +97,11 @@ fn comments_on_lines_quote_the_description_and_name_the_file_lines() {
             "Say why not by position.",
         ),
     ];
-    let stack = [StackCommit {
-        change: &change,
-        description,
-    }];
 
     assert_eq!(
-        markdown(&stack, &comments, &[]),
+        markdown(&[&change], &comments, &[]),
         indoc! {r#"
-            # Review of kxqzvrmn "wip: fix cursor"
+            # Review of kxqzvrmn
 
             ## Description
 
@@ -125,17 +119,17 @@ fn comments_on_lines_quote_the_description_and_name_the_file_lines() {
 
 #[test]
 fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones() {
-    let titled = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
-    let untitled = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
+    let newest = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
+    let oldest = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
     let gone = ChangeId::from("ppppppppqqqqqqqqppppppppqqqqqqqq");
     let both = |target, body| Comment {
-        commits: ChangeRange::new([titled.clone(), untitled.clone()]).unwrap(),
-        ..comment(&titled, target, body)
+        commits: ChangeRange::new([newest.clone(), oldest.clone()]).unwrap(),
+        ..comment(&newest, target, body)
     };
     let comments = [
         both(
             CommentTarget::Description {
-                change: titled.clone(),
+                change: newest.clone(),
                 anchor: anchor("review: marks\n", lines(1, 1)),
                 level: TextLevel::Line,
             },
@@ -143,43 +137,33 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
         ),
         both(CommentTarget::Commits, "Squash these."),
         comment(
-            &titled,
+            &newest,
             CommentTarget::Directory(RepoPath::new("src")),
             "Split this module.",
         ),
-        comment(&titled, CommentTarget::Commits, "Split this."),
+        comment(&newest, CommentTarget::Commits, "Split this."),
         Comment {
             sent: true,
-            ..comment(&titled, CommentTarget::Commits, "And test it.")
+            ..comment(&newest, CommentTarget::Commits, "And test it.")
         },
         comment(
-            &titled,
+            &newest,
             CommentTarget::File {
                 path: RepoPath::new("src/a.rs"),
             },
             "Rename this file.",
         ),
         comment(
-            &titled,
+            &newest,
             file_text("README", Side::Old, "old\n", lines(1, 1)),
             "Why was this removed?",
         ),
-        comment(&untitled, CommentTarget::Commits, "Describe this."),
+        comment(&oldest, CommentTarget::Commits, "Describe this."),
         comment(&gone, CommentTarget::Commits, "Gone."),
-    ];
-    let stack = [
-        StackCommit {
-            change: &titled,
-            description: "review: marks\n\nMore.\n",
-        },
-        StackCommit {
-            change: &untitled,
-            description: "",
-        },
     ];
 
     assert_eq!(
-        markdown(&stack, &comments, &[]),
+        markdown(&[&newest, &oldest], &comments, &[]),
         indoc! {r#"
             # Review of kkkkkkkk..mmmmmmmm (2 commits)
 
@@ -193,7 +177,7 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
 
             Say why.
 
-            # Review of mmmmmmmm "review: marks"
+            # Review of mmmmmmmm
 
             ## Commit
 
@@ -215,7 +199,7 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
 
             Rename this file.
 
-            # Review of kkkkkkkk (no description set)
+            # Review of kkkkkkkk
 
             ## Commit
 
@@ -242,15 +226,11 @@ fn comments_on_a_files_text_name_the_place_without_a_code_block(
 ) {
     let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let comments = [comment(&change, file_text(path, Side::New, text, range), "Why?")];
-    let stack = [StackCommit {
-        change: &change,
-        description: "wip",
-    }];
 
     assert_eq!(
-        markdown(&stack, &comments, &[]),
+        markdown(&[&change], &comments, &[]),
         formatdoc! {r#"
-            # Review of kxqzvrmn "wip"
+            # Review of kxqzvrmn
 
             {heading}
             Why?
@@ -286,15 +266,11 @@ fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
             "Rename it.",
         ),
     ];
-    let stack = [StackCommit {
-        change: &change,
-        description: "wip",
-    }];
 
     assert_eq!(
-        markdown(&stack, &comments, &comments.iter().collect_vec()),
+        markdown(&[&change], &comments, &comments.iter().collect_vec()),
         indoc! {r#"
-            # Review of kxqzvrmn "wip"
+            # Review of kxqzvrmn
 
             ## Description (lines changed, was line 2)
 
@@ -317,10 +293,10 @@ fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
     );
 }
 
-/// The agent chooses the paths and the titles, so control characters in them must not change the structure of the
-/// Markdown that the user hands back to it.
+/// The agent chooses the paths, so control characters in them must not change the structure of the Markdown that the
+/// user hands back to it.
 #[test]
-fn control_characters_in_paths_and_titles_are_escaped() {
+fn control_characters_in_paths_are_escaped() {
     let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let comments = [comment(
         &change,
@@ -329,15 +305,11 @@ fn control_characters_in_paths_and_titles_are_escaped() {
         },
         "Why?",
     )];
-    let stack = [StackCommit {
-        change: &change,
-        description: "wip\u{1b}[31m red\rcr",
-    }];
 
     assert_eq!(
-        markdown(&stack, &comments, &[]),
+        markdown(&[&change], &comments, &[]),
         indoc! {r#"
-            # Review of kxqzvrmn "wip\u{1b}[31m red\rcr"
+            # Review of kxqzvrmn
 
             ## a\n# Review of zzzzzzzz "fake"\n\n## b.rs
 
