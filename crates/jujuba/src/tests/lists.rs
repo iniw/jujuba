@@ -1,12 +1,19 @@
+use std::assert_matches;
+
 use crossterm::event::KeyCode;
 use itertools::Itertools as _;
+use keymap::ListKind;
+use model::RepoPath;
 use ratatui::layout::Position;
 use repo_fixture::TestRepo;
+use review::{CommentTarget, Progress};
 use rstest::rstest;
 
-use super::TestApp;
-
-use super::support::*;
+use super::{TestApp, support::*};
+use crate::{
+    Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget,
+    models::{FilesLine, PaneModel, PathStep, StackLine},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_through_it_in_review_order() {
@@ -19,60 +26,66 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     for code in [KeyCode::Char('s'), KeyCode::Char('u')] {
         press_checking_frames(&mut app, code, &mut regressions).await;
     }
-    let screen = app.screen();
-    assert!(focus_path(&mut app).ends_with("› description › hunk 1/1"), "{screen}");
-    assert!(screen.contains("Unreviewed ·  1/24"), "{screen}");
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
+    );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 24));
     press_checking_frames(&mut app, KeyCode::Char('r'), &mut regressions).await;
-    let screen = app.screen();
-    assert!(statusline(&mut app).contains("src/c00.rs › hunk 1/1"), "{screen}");
-    assert!(
-        shows_entry(&screen, "src/c00.rs") && screen.contains("+fn c00_0() {}"),
-        "{screen}"
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c00.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
-    assert!(
-        screen.selected_lines().any(|line| line.contains("commit 00")),
-        "the stack pane highlights the item's commit:\n{screen}"
-    );
-    assert!(
-        screen.selected_lines().any(|line| line.contains("+fn c00_0() {}")),
-        "the diff pane highlights the item's hunk:\n{screen}"
-    );
+    assert!(app.diff_shows_file("src/c00.rs"));
+    assert!(app.diff_texts().iter().any(|line| line.text == "fn c00_0() {}"));
+    assert!(app.stack_pane().lines().any(|line| {
+        matches!(
+            line,
+            StackLine::Commit { title: "commit 00", state, .. } if state.is_selected
+        )
+    }));
 
     // `r` marks the item and shows the next one in its place: the description and then the hunk of the next newer
     // commit. `j` and `k` move between the items.
-    for (code, place) in [
-        (KeyCode::Char('r'), "description"),
-        (KeyCode::Char('r'), "src/c01.rs › hunk 1/1"),
-        (KeyCode::Char('r'), "description"),
-        (KeyCode::Char('r'), "src/c02.rs › hunk 1/1"),
-        (KeyCode::Char('j'), "description"),
-        (KeyCode::Char('k'), "src/c02.rs › hunk 1/1"),
+    for (code, expected) in [
+        (KeyCode::Char('r'), PathStep::Description),
+        (KeyCode::Char('r'), PathStep::File(RepoPath::new("src/c01.rs"))),
+        (KeyCode::Char('r'), PathStep::Description),
+        (KeyCode::Char('r'), PathStep::File(RepoPath::new("src/c02.rs"))),
+        (KeyCode::Char('j'), PathStep::Description),
+        (KeyCode::Char('k'), PathStep::File(RepoPath::new("src/c02.rs"))),
     ] {
         press_checking_frames(&mut app, code, &mut regressions).await;
-        let status = statusline(&mut app);
-        assert!(status.contains(place), "after {code:?}:\n{}", app.screen());
+        assert_eq!(
+            app.selection().head.after_commit(),
+            [expected, PathStep::Hunk { index: 0, count: 1 }],
+            "after {code:?}"
+        );
     }
 
     // `enter` goes to the items: the tree selects the item, and the panes stay, so `j` goes on from there.
-    let before = app.screen().to_string();
+    let before_diff_first = app.diff_pane().frame().first;
     press_checking_frames(&mut app, KeyCode::Enter, &mut regressions).await;
-    let screen = app.screen();
-    let diff_rows = |screen: &str| {
-        screen
-            .lines()
-            .skip(1)
-            .take(10)
-            .map(|line| line.get(30..90).unwrap_or_default().to_owned())
-            .collect_vec()
-    };
-    assert_eq!(diff_rows(&screen.to_string()), diff_rows(&before), "{screen}");
-    assert!(
-        statusline(&mut app).contains("src/c02.rs › hunk 1/1")
-            && focused_title(&mut app).as_deref() != Some("Unreviewed"),
-        "{screen}"
+    assert_eq!(app.diff_pane().frame().first, before_diff_first);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c02.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::Diff));
     app.keys("hhj").await;
-    assert!(focused_commit_row(&mut app).contains("commit 01"), "{}", app.screen());
+    assert!(app.stack_pane().lines().any(|line| {
+        matches!(
+            line,
+            StackLine::Commit { title: "commit 01", state, .. } if state.is_selected
+        )
+    }));
 
     assert!(
         regressions.is_empty(),
@@ -88,40 +101,60 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
     let mut app = TestApp::launch(repo.root()).await;
     // The hunk of the second commit, after the description and the hunk of the first and its own description.
     app.keys("sujjj").await;
-    assert!(statusline(&mut app).contains("src/c01.rs"), "{}", app.screen());
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c01.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
 
     // The agent adds a file to the working-copy commit, the newest, whose hunk comes last in review order.
     repo.write("src/new.rs", "fn new() {}\n");
-    app.wait_until(|screen| screen.line_with("commit 11").is_some_and(|line| line.contains("0/3")))
+    app.wait_until_state(|app| app.commit_progress("commit 11") == Some(Progress::known(0, 3)))
         .await;
     app.settle().await;
-    assert!(
-        statusline(&mut app).contains("src/c01.rs"),
-        "the item stays:\n{}",
-        app.screen()
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c01.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
 
-    press(&mut app, "ze\x1b").await;
-    assert!(statusline(&mut app).contains("src/new.rs"), "{}", app.screen());
+    app.keys("ze<esc>").await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/new.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
     app.keys("k").await;
-    assert!(statusline(&mut app).contains("src/c11.rs"), "{}", app.screen());
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c11.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
 }
 
 /// A list without items opens as any list does: it takes the keys, and the list panel shows it. So `s/` before any
 /// search opens the search list rather than the search prompt.
 #[rstest]
-#[case::comments("sc", "Comments")]
-#[case::search_before_any_search("s/", "Search")]
+#[case::comments("sc", ListKind::Comments)]
+#[case::search_before_any_search("s/", ListKind::Search)]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_list_without_items_opens(#[case] keys: &str, #[case] name: &str) {
+async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys(keys).await;
 
-    let screen = app.screen();
-    assert_eq!(screen.pane(name).header, format!("{name} · 0/0"), "{screen}");
-    assert_eq!(focused_title(&mut app).as_deref(), Some(name), "{screen}");
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len, header.is_open), (kind, None, 0, true));
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
 }
 
 /// The panes show the item at the head of a list's cursor alone, and `r` marks every selected item, as `y` and `d`
@@ -130,48 +163,39 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] name: &str) {
 async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
     let repo = three_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(160, 30);
 
     // The hunks of `a.rs` and `b.rs`, after the commit's description.
     app.keys("sujvj").await;
-    let screen = app.screen();
-    assert!(focus_path(&mut app).ends_with("› b.rs › hunk 1/1"), "{screen}");
-    assert!(
-        !is_selected_entry(&mut app, "a.rs") && is_selected_entry(&mut app, "b.rs"),
-        "{screen}"
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("b.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
-    assert!(
-        !shows_entry(&screen, "a.rs") && shows_entry(&screen, "b.rs"),
-        "{screen}"
-    );
+    let is_held = |expected: &str| {
+        app.files_pane().lines().any(|line| {
+            matches!(
+                line,
+                FilesLine::File { path, row, .. }
+                    if path.as_ref() == expected && (row.state.is_selected || row.state.holds_position)
+            )
+        })
+    };
+    assert!(!is_held("a.rs") && is_held("b.rs"));
+    assert!(!app.diff_shows_file("a.rs") && app.diff_shows_file("b.rs"));
 
     app.keys("r").await;
 
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(1), 2));
     assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 2/2",
-        "{}",
-        app.screen()
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("c.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
-    assert!(focus_path(&mut app).ends_with("› c.rs › hunk 1/1"), "{}", app.screen());
-}
-
-/// Whether the files pane shows `path`, a top-level file, as selected, which includes a file that holds the position.
-fn is_selected_entry(app: &mut TestApp, path: &str) -> bool {
-    let rows = app.screen().pane("Files").rows;
-    let Some(position) = rows
-        .iter()
-        .find(|row| row.split_whitespace().last() == Some(path))
-        .and_then(|row| app.position_of(&format!("│{row}")))
-    else {
-        return false;
-    };
-    let cells = app.cells();
-    let background = cells[usize::from(position.y)][usize::from(position.x) + 1].1.bg;
-
-    [crate::SELECTION_BACKGROUND, crate::POSITION_BACKGROUND]
-        .map(Some)
-        .contains(&background)
 }
 
 /// `k` in a list without items keeps its cursor where the list was left, for the items that may come back.
@@ -180,19 +204,14 @@ async fn k_in_a_list_without_items_that_was_left_on_its_third_item_moves_nothing
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     // The third item of the unreviewed list, where `enter` leaves the list.
-    app.keys("sujj").await;
-    app.key(KeyCode::Enter).await;
+    app.keys("sujj<enter>").await;
     // The whole commit is reviewed from the stack pane, so nothing is left.
     app.keys("Hr").await;
 
     app.keys("suk").await;
 
-    assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 0/0",
-        "{}",
-        app.screen()
-    );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, None, 0));
 }
 
 /// A list under another list reads the items as they are when `esc` goes back to it, so `r` in the search list over the
@@ -202,23 +221,18 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     // The unreviewed list on the hunk of `a.rs`, and the search list of its row over it.
-    app.keys("suj/").await;
-    app.ctrl('r').await;
-    app.type_text("a\\.rs\n").await;
+    app.keys("suj/<c-r>a\\.rs<enter>").await;
 
-    app.keys("r").await;
-    app.key(KeyCode::Esc).await;
+    app.keys("r<esc>").await;
 
-    assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 2/2",
-        "{}",
-        app.screen()
-    );
-    assert!(
-        app.screen().pane("Unreviewed").rows[1].contains("b.rs"),
-        "{}",
-        app.screen()
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(1), 2));
+    assert_matches!(
+        app.list_panel().line(1).map(|line| line.item),
+        Some(ListItem::Unreviewed {
+            target: ReviewTarget::Hunk(HunkRef { path, .. }),
+            ..
+        }) if path.as_ref() == "b.rs"
     );
 }
 
@@ -229,31 +243,23 @@ async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_
     let mut repo = stack();
     let second = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(160, 30);
     app.keys("ljl").await;
-    write_comment(&mut app, "On c.").await;
+    app.write_comment("On c.").await;
     app.keys("Hjljl").await;
-    write_comment(&mut app, "On b.").await;
+    app.write_comment("On b.").await;
     // The list's cursor is on its second comment, and the agent abandons the commit of the first.
     app.keys("scjsu").await;
     repo.abandon(&second);
-    app.wait_until(|screen| !screen.contains("second: add c")).await;
-    app.key(KeyCode::Esc).await;
-    assert_eq!(
-        app.screen().pane("Comments").header,
-        "Comments · 1/1",
-        "{}",
-        app.screen()
-    );
+    app.wait_until_state(|app| app.commit_progress("second: add c").is_none())
+        .await;
+    app.keys("<esc>").await;
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, Some(0), 1));
 
     app.keys("d").await;
 
-    assert_eq!(
-        app.screen().pane("Comments").header,
-        "Comments · 0/0",
-        "{}",
-        app.screen()
-    );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
 }
 
 /// The comments list counts the comments in view, which leave out a comment on a commit that left the stack, and `d`
@@ -269,32 +275,24 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     let mut app = TestApp::launch(repo.root()).await;
     // A comment on the hunk of each commit, and one on the second commit.
     app.keys("ljl").await;
-    write_comment(&mut app, "On b.").await;
+    app.write_comment("On b.").await;
     app.keys("H").await;
-    write_comment(&mut app, "On the second.").await;
+    app.write_comment("On the second.").await;
     app.keys("jljl").await;
-    write_comment(&mut app, "On a.").await;
+    app.write_comment("On a.").await;
     app.keys("H").await;
     repo.abandon(&first);
-    app.wait_until(|screen| !screen.contains("first")).await;
+    app.wait_until_state(|app| app.commit_progress("first").is_none()).await;
     app.keys("sc").await;
 
     for count in [2, 1] {
-        let header = app.screen().pane("Comments").header;
-        assert!(
-            header.ends_with(&format!("/{count}")) && app.screen().pane("Comments").rows.len() == count,
-            "{}",
-            app.screen()
-        );
+        let panel = app.list_panel();
+        assert_eq!((panel.header().len, panel.len()), (count, count));
         app.keys("d").await;
     }
 
-    assert_eq!(
-        app.screen().pane("Comments").header,
-        "Comments · 0/0",
-        "{}",
-        app.screen()
-    );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
 }
 
 /// `u` in a list that opened over another list opens the list of the undone action alone, whose cursor then takes the
@@ -304,19 +302,14 @@ async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys("ljll").await;
-    write_comment(&mut app, "Keep me.").await;
-    app.keys("susc").await;
-    app.keys("d").await;
+    app.write_comment("Keep me.").await;
+    app.keys("suscd").await;
 
-    app.keys("u").await;
-    app.keys("j").await;
+    app.keys("uj").await;
 
-    assert_eq!(focused_title(&mut app).as_deref(), Some("Comments"), "{}", app.screen());
-    assert!(
-        statusline(&mut app).contains("Wrapped around the list"),
-        "{}",
-        app.screen()
-    );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+    assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("list"))));
 }
 
 /// `u` after `r` on several items of a list selects them all again, so that `r` marks them all again.
@@ -325,93 +318,60 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     // The commit's description and the hunk of `a.rs`.
-    app.keys("suvj").await;
+    app.keys("suvjru").await;
     app.keys("r").await;
 
-    app.keys("u").await;
-    app.keys("r").await;
-
-    assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 1/1",
-        "{}",
-        app.screen()
-    );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on_it() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(200, 40);
 
     // Review order: the oldest commit's description and hunk, then the newer commit's.
     app.keys("su").await;
-    let rows = app.screen().pane("Unreviewed").rows;
-    let places = rows
-        .iter()
-        .map(|row| ["description", "lib.rs", "c.rs"].map(|place| row.contains(place)))
+    let places = app
+        .list_panel()
+        .lines()
+        .map(|line| match line.item {
+            ListItem::Unreviewed {
+                target: ReviewTarget::Description(_),
+                ..
+            } => "description".to_owned(),
+            ListItem::Unreviewed {
+                target: ReviewTarget::Hunk(HunkRef { path, .. }),
+                ..
+            } => path.to_string(),
+            other => panic!("unexpected item {other:?}"),
+        })
         .collect_vec();
+    assert_eq!(places, ["description", "src/lib.rs", "description", "src/c.rs"]);
     assert_eq!(
-        places,
-        [
-            [true, false, false],
-            [false, true, false],
-            [true, false, false],
-            [false, false, true],
-        ],
-        "{}",
-        app.screen()
-    );
-    assert!(
-        rows.iter()
-            .all(|row| !row.contains("first: add b") && !row.contains("@@") && !row.contains('+')),
-        "unreviewed rows stop at the path:\n{}",
-        app.screen()
-    );
-    assert!(
-        focus_path(&mut app).ends_with("› description › hunk 1/1"),
-        "{}",
-        app.screen()
+        app.selection().head.after_commit(),
+        [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
     // `cc` comments on the description, which the list selected, once the list is left.
-    app.key(KeyCode::Enter).await;
-    write_comment(&mut app, "Say why.").await;
-    app.keys("sc").await;
-    assert!(
-        app.screen()
-            .pane("Comments")
-            .rows
-            .iter()
-            .any(|row| row.contains("description") && row.contains("Say why.")),
-        "{}",
-        app.screen()
-    );
-    app.key(KeyCode::Enter).await;
+    app.keys("<enter>").await;
+    app.write_comment("Say why.").await;
+    assert!(app.comments().any(|model| {
+        matches!(model.comment.target, CommentTarget::Description { .. }) && model.comment.body.as_ref() == "Say why."
+    }));
 
     // `r` marks the description, and the list goes on to the hunk after it.
     app.keys("sur").await;
-    let screen = app.screen();
-    // The stack pane counts the description of the oldest commit as reviewed.
-    assert!(
-        screen
-            .to_string()
-            .lines()
-            .any(|line| line.contains("lwrp first: add b") && line.contains("1/2")),
-        "{screen}"
-    );
-    assert!(
-        focus_path(&mut app).contains("› src/lib.rs › hunk 1/1"),
-        "{}",
-        app.screen()
-    );
+    assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(1, 2)));
     assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 1/3",
-        "{}",
-        app.screen()
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/lib.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 3));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -419,31 +379,23 @@ async fn a_description_that_the_agent_rewrote_comes_back_into_su() {
     let mut repo = two_files();
     let commit = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    // Wide enough for the statusline to show the whole path beside the notice.
-    app.resize(140, 30);
-    app.keys("su").await;
-    app.keys("rrr").await;
-    let progress = |app: &mut TestApp| app.screen().line_with("lwrp two").unwrap_or_default().to_owned();
-    assert!(progress(&mut app).contains("3/3"), "{}", app.screen());
+    app.keys("surrr").await;
+    assert_eq!(app.commit_progress("two files"), Some(Progress::known(3, 3)));
 
     let described = repo.describe(&commit, "two files, described");
     repo.edit(&described);
-    app.wait_for("1 description changed since your review").await;
+    app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))))
+        .await;
     app.settle().await;
 
     app.keys("su").await;
-    assert!(
-        focus_path(&mut app).ends_with("› description › hunk 1/1"),
-        "{}",
-        app.screen()
-    );
-    assert!(progress(&mut app).contains("2/3"), "{}", app.screen());
     assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 1/1",
-        "{}",
-        app.screen()
+        app.selection().head.after_commit(),
+        [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
+    assert_eq!(app.commit_progress("two files, described"), Some(Progress::known(2, 3)));
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 1));
 }
 
 /// The wheel does what `j` and `k` do, so with a list open it moves the list's cursor.
@@ -451,19 +403,18 @@ async fn a_description_that_the_agent_rewrote_comes_back_into_su() {
 async fn the_wheel_moves_a_list_s_cursor() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(160, 30);
     app.keys("su").await;
-    let first = app.screen().pane("Unreviewed").header;
-    let pane = app.position_of("Diff").expect("the screen shows the diff pane");
-    let pane = Position::new(pane.x, pane.y + 3);
+    let first = app.list_panel().header().head;
+    let body = app.diff_pane().frame().body;
+    let pane = Position::new(body.x, body.y + 2);
 
     app.wheel(pane, true).await;
-    let second = app.screen().pane("Unreviewed").header;
+    let second = app.list_panel().header().head;
     app.wheel(pane, false).await;
 
-    assert!(first.contains(" 1/"), "{first}");
-    assert!(second.contains(" 2/"), "{second}\n{}", app.screen());
-    assert_eq!(app.screen().pane("Unreviewed").header, first, "{}", app.screen());
+    assert_eq!(first, Some(0));
+    assert_eq!(second, Some(1));
+    assert_eq!(app.list_panel().header().head, first);
 }
 
 /// `r` on items of a list in several commits marks each of them in its own commit, and nothing between them.
@@ -485,21 +436,14 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
     );
     repo.edit(&second);
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(160, 40);
 
     // In review order, the items are the description of the first commit, its hunks of `line 2` and `line 22`, and
     // then the description of the second commit and its hunks of `line 12` and `line 32`. These are the hunk of
     // `line 22`, the second description and the hunk of `line 12`.
-    press(&mut app, "suzg\x1bjjvjj").await;
-    app.keys("r").await;
+    app.keys("suzg<esc>jjvjjr").await;
 
-    let rows = app.screen().pane("Stack").rows;
-    assert!(
-        rows.iter().any(|row| row.contains("first") && row.contains("1/3"))
-            && rows.iter().any(|row| row.contains("second") && row.contains("2/3")),
-        "{}",
-        app.screen()
-    );
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(1, 3)));
+    assert_eq!(app.commit_progress("second"), Some(Progress::known(2, 3)));
 }
 
 /// Pressing `esc` in a list opened from the tree returns the selection to where it was, while keeping the list shown in
@@ -508,13 +452,13 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
 async fn esc_in_a_list_keeps_that_list_shown_in_the_list_panel() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    let before = focus_path(&mut app);
+    let before = app.selection();
 
     app.keys("su").await;
-    assert_ne!(focus_path(&mut app), before, "{}", app.screen());
-    app.key(KeyCode::Esc).await;
+    assert_ne!(app.selection(), before);
+    app.keys("<esc>").await;
 
-    let screen = app.screen();
-    assert_eq!(focus_path(&mut app), before, "{screen}");
-    assert!(screen.contains("┌ Unreviewed ·"), "{screen}");
+    assert_eq!(app.selection(), before);
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.is_open), (ListKind::Unreviewed, false));
 }

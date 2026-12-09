@@ -530,6 +530,15 @@ impl SearchPrompt {
         }
     }
 
+    /// The matches that the preview search found so far, if a preview search is running or finished.
+    #[cfg(test)]
+    pub(crate) fn preview_matches(&self) -> Option<&[SearchMatch]> {
+        match &self.preview {
+            Preview::Search(search) => Some(&search.results.matches),
+            Preview::Idle(_) | Preview::Invalid { .. } => None,
+        }
+    }
+
     /// What the prompt says of its query at `now`: how many matches the preview found, or the error of the regex.
     pub(crate) fn status(&self, now: Instant) -> Option<Result<String, String>> {
         match &self.preview {

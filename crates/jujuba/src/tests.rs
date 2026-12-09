@@ -32,7 +32,7 @@ use crate::{
     Shutdown, SizeLimits, YankError,
     models::{
         CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, ListPanel, PaneModel, RowSides,
-        SelectionModel, Shown, SideLine, StackLine, StackPane,
+        SearchModel, SelectionModel, Shown, SideLine, StackLine, StackPane,
     },
 };
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
@@ -421,6 +421,105 @@ impl TestApp {
 
     pub fn comments(&self) -> impl Iterator<Item = CommentModel<'_>> {
         CommentModel::all(self.state())
+    }
+
+    pub fn search(&self) -> Option<SearchModel<'_>> {
+        SearchModel::last(self.state())
+    }
+
+    /// Presses `code` without waiting until the app is idle, as when the user types ahead.
+    pub fn key_ahead(&mut self, code: KeyCode) {
+        self.send_key(code, KeyModifiers::NONE);
+    }
+
+    /// Handles the events that arrive, but holds back those that `hold` accepts, until an event arrives that `last`
+    /// accepts, and returns the held events, oldest first.
+    pub async fn hold_events(
+        &mut self,
+        mut hold: impl FnMut(&Event) -> bool,
+        mut last: impl FnMut(&Event) -> bool,
+    ) -> Vec<Event> {
+        let mut held = Vec::new();
+        loop {
+            let event = self.next_result().await;
+            let is_last = last(&event);
+            if hold(&event) {
+                held.push(event);
+            } else {
+                self.handle(event);
+            }
+            if is_last {
+                return held;
+            }
+        }
+    }
+
+    /// Handles the events that arrive until a new stack arrives, holding back the diffs that the workers prepare.
+    pub async fn reload_holding_diffs(&mut self) -> Vec<Event> {
+        self.hold_events(
+            |event| matches!(event, Event::Diffed(_)),
+            |event| matches!(event, Event::StackLoaded(_)),
+        )
+        .await
+    }
+
+    /// Starts the app with `options`, delivering the stacks before the review if `stack_first` or after it otherwise.
+    pub async fn launch_in_order(options: Options, stack_first: bool) -> Self {
+        let mut app = Self::start(options);
+        let (mut review, mut stack) = (false, false);
+        let mut events = app
+            .hold_events(
+                |event| matches!(event, Event::ReviewLoaded(_) | Event::StackLoaded(_)),
+                |event| {
+                    review |= matches!(event, Event::ReviewLoaded(_));
+                    stack |= matches!(event, Event::StackLoaded(_));
+                    review && stack
+                },
+            )
+            .await;
+        // The sort is stable, so the stacks keep their order.
+        events.sort_by_key(|event| matches!(event, Event::ReviewLoaded(_)) == stack_first);
+        for event in events {
+            app.handle(event);
+        }
+        app.settle().await;
+
+        app
+    }
+
+    /// Marks every commit of `series` as reviewed, from the stack pane, which leaves the selection on the third commit.
+    pub async fn review_the_series(&mut self) {
+        self.keys("rrrr").await;
+        assert_eq!(self.review_progress(), Progress::known(10, 10));
+    }
+
+    /// The view state that the app saved in the store for the default workspace, if it saved one.
+    pub async fn saved_view_state(&self) -> Option<Vec<u8>> {
+        let state_dir = self._state_dir.as_ref().expect("the test app made the state directory");
+        let store = Self::saved_store(state_dir.path()).await?;
+        let state = store.ui_state("view default").await.expect("the store reads");
+        store.close().await;
+
+        state
+    }
+
+    /// The comments that the store holds for the app with the state directory `state_dir`.
+    pub async fn saved_comments(state_dir: &Path) -> Vec<review::Comment> {
+        let store = Self::saved_store(state_dir).await.expect("the app made the store");
+        let comments = store.comments().await.expect("the store reads");
+        store.close().await;
+
+        comments
+    }
+
+    async fn saved_store(state_dir: &Path) -> Option<store::Store> {
+        let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).ok()?;
+        let Ok(repo) = repos.exactly_one() else {
+            panic!("the app reviews one repository");
+        };
+        let database = repo.expect("the directory can be read").path().join("review.db");
+
+        Some(store::Store::open(&database, 1000).await.expect("the store opens"))
     }
 
     /// The progress of the commit with `title` in the stack pane.
