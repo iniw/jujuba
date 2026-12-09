@@ -77,7 +77,7 @@ impl PickerState {
         }
     }
 
-    fn query_mut(&mut self) -> &mut TextArea<'static> {
+    pub(super) fn query_mut(&mut self) -> &mut TextArea<'static> {
         match self {
             Self::Workspace(picker) => &mut picker.query,
             Self::Branch(picker) => &mut picker.query,
@@ -389,21 +389,6 @@ impl App {
             )))));
     }
 
-    /// Inserts `text` in the open picker's query.
-    pub(super) fn paste_in_picker(&mut self, text: &str) {
-        if let Some(picker) = self.picker_mut() {
-            picker.query_mut().insert_str(text.replace(['\r', '\n'], " "));
-            self.picker_query_changed();
-        }
-    }
-
-    /// Passes `key` to the open picker's query.
-    pub(super) fn input_in_picker(&mut self, key: crossterm::event::KeyEvent) {
-        if self.picker_mut().is_some_and(|picker| picker.query_mut().input(key)) {
-            self.picker_query_changed();
-        }
-    }
-
     /// Takes the commits that a worker resolved for the request `id`, unless the picker closed or the query changed,
     /// and picks the selected row if the user pressed `enter` meanwhile. Returns whether it took them.
     pub(super) fn resolved(
@@ -554,7 +539,7 @@ impl App {
 
     /// Filters the open picker's entries by its query after the user changed it, and resolves the query of a picker
     /// of the range, unless it is empty.
-    fn picker_query_changed(&mut self) {
+    pub(super) fn picker_query_changed(&mut self) {
         let id = self.requests.next();
         let deadline = self.now.instant + REVSET_DEADLINE;
         match self.picker_mut() {

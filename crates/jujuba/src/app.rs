@@ -14,11 +14,12 @@ use keymap::{Action, Focus, Input, ListKind, Menu, Mode, ModeStack, Overlay, Pic
 use model::{ChangeId, CommitId, DiffMode, RepoPath};
 use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
 use ratatui::layout::{Position, Rect, Size};
+use ratatui_textarea::TextArea;
 use repo::{LoadError, OpenError, RangeEnd, Stack};
 use review::{Anchor, CommentId, Location, Marks, TextVersion};
 
 use crate::{
-    ReviewRange,
+    ReviewRange, TextEditRequest,
     commits::{CommitModel, DiffError, DiffKey, Revision},
     content::{PreparedDiff, SizeLimits},
 };
@@ -212,6 +213,9 @@ pub struct App {
     /// pane holds a range of its own. The mode stack closes it itself when the focus moves between the lists.
     modes: ModeStack<lists::OpenList, OverlayState, Pane>,
 
+    /// The external edit whose result still applies to the focused input.
+    pending_text_edit: Option<u64>,
+
     /// The keys that the user pressed while a worker listed the files of the document whose rows the keys move, which
     /// act once it has them, in order, so that a key such as `%` in the files pane acts on all of them.
     held_keys: VecDeque<KeyEvent>,
@@ -325,6 +329,7 @@ impl App {
             counted_stack_revision: Revision::default(),
             marks_changed: HashSet::new(),
             modes: ModeStack::default(),
+            pending_text_edit: None,
             held_keys: VecDeque::new(),
             next_deleted: None,
             lists: lists::Lists::default(),
@@ -512,8 +517,8 @@ impl App {
                 self.folds_found(found);
                 true
             }
-            Event::CommentEdited(result) => {
-                self.edited(result);
+            Event::TextEdited { id, result } => {
+                self.text_edited(id, result);
                 true
             }
             // The host cleared the terminal that the editor had, so the next frame draws all of it again.
@@ -907,25 +912,31 @@ impl App {
 
     /// Inserts the pasted `text` in the open text input, if any.
     fn paste(&mut self, text: &str) {
-        match self.modes.input_mut() {
-            Some(OverlayState::Editor(editor)) => {
-                // Terminals send a carriage return for each line break of a paste, as the enter key does.
-                editor
-                    .textarea
-                    .insert_str(text.replace("\r\n", "\n").replace('\r', "\n"));
-            }
-            // A query is one line.
-            Some(OverlayState::Search(prompt)) => {
-                prompt.query.insert_str(text.replace(['\r', '\n'], " "));
-                self.preview_search();
-            }
-            Some(OverlayState::Picker(_)) => self.paste_in_picker(text),
-            None => {}
+        let Some(input) = self.modes.input_mut() else {
+            return;
+        };
+        // A terminal may send carriage returns for line breaks in a paste.
+        let text = if input.accepts_newlines() {
+            text.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            text.replace(['\r', '\n'], " ")
+        };
+        input.textarea_mut().insert_str(text);
+        self.input_changed();
+    }
+
+    fn input_changed(&mut self) {
+        match self.modes.input() {
+            Some(OverlayState::Search(_)) => self.preview_search(),
+            Some(OverlayState::Picker(_)) => self.picker_query_changed(),
+            Some(OverlayState::Editor(_)) | None => {}
         }
     }
 
     /// Ends the startup, before the app handles the user's input: a key, a click or a paste.
     fn begin_input(&mut self) {
+        // A new interaction can close or change the input while the host still has the text.
+        self.pending_text_edit = None;
         self.end_startup();
         self.refresh();
     }
@@ -1014,18 +1025,13 @@ impl App {
                     editor.textarea.insert_newline();
                 }
             }
-            Action::EditExternally => {
-                if let Some(OverlayState::Editor(editor)) = self.modes.input() {
-                    self.effects
-                        .push(Effect::EditComment(editor.textarea.lines().join("\n")));
-                }
-            }
             Action::Input(key) => match self.modes.input_mut() {
-                Some(OverlayState::Editor(editor)) => {
-                    editor.textarea.input(key);
-                }
                 Some(OverlayState::Search(_)) => self.input_in_prompt(key),
-                Some(OverlayState::Picker(_)) => self.input_in_picker(key),
+                Some(input) => {
+                    if input.textarea_mut().input(key) {
+                        self.input_changed();
+                    }
+                }
                 None => {}
             },
             Action::OpenPicker(Picker::Base) => self.open_range_picker(RangeEnd::Base),
@@ -1357,7 +1363,7 @@ pub(crate) enum Effect {
     Yank(String),
 
     /// Let the user edit this text in `$EDITOR`.
-    EditComment(String),
+    EditText(TextEditRequest),
 
     /// Find the selected file or line in the working copy.
     CheckOpen(Box<open::OpenRequest>),
@@ -1570,8 +1576,11 @@ pub enum Event {
     /// A worker found the carried files of commits of the stack that jj folded other changes into, or failed to.
     FoldsFound(Vec<FoundFold>),
 
-    /// The external editor closed, with the new text of the comment.
-    CommentEdited(Result<String, EditorError>),
+    /// The external editor closed, with the new text of the input.
+    TextEdited {
+        id: u64,
+        result: Result<String, EditorError>,
+    },
 
     /// The editor that opened a file of the workspace exited, or failed to start.
     FileEditorExited(Result<(), EditorError>),
@@ -1686,6 +1695,20 @@ pub(crate) enum OverlayState {
     Search(Box<SearchPrompt>),
 
     Picker(Box<PickerState>),
+}
+
+impl OverlayState {
+    fn textarea_mut(&mut self) -> &mut TextArea<'static> {
+        match self {
+            Self::Editor(editor) => &mut editor.textarea,
+            Self::Search(prompt) => &mut prompt.query,
+            Self::Picker(picker) => picker.query_mut(),
+        }
+    }
+
+    fn accepts_newlines(&self) -> bool {
+        matches!(self, Self::Editor(_))
+    }
 }
 
 impl keymap::TextInput for OverlayState {

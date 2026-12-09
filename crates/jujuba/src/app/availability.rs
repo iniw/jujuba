@@ -39,7 +39,6 @@ impl App {
             | Action::Pick
             | Action::SaveComment
             | Action::InsertNewline
-            | Action::EditExternally
             | Action::Input(_)
             | Action::ToggleFilesPane
             | Action::ToggleStackPane
@@ -71,7 +70,7 @@ impl App {
                 Unavailability::Only(Place::FilesPane),
             ),
             Action::OpenInEditor => require(
-                list.is_some() || depth > Depth::Stack,
+                self.modes.input().is_some() || list.is_some() || depth > Depth::Stack,
                 Unavailability::Only(Place::Files),
             ),
             Action::GoToItems => require(list.is_some(), Unavailability::Only(Place::List)),

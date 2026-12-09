@@ -9,7 +9,7 @@ expression: app.screen()
 ▌│  0/3┊ ○ lwrp first           ││  0/1┊ lib.rs         ││ 9  9┊ // a 9                                     │ // a 9                                            │
 ▌│                              ││                      ││10   ┊-// a 10                                    │                                                   │
 ▌│                              ││                      ││   10┊                                            │+fn ten() {}                                       │
- │                              ││                      │┌ Comment · a.rs:7-10 ────────── enter Save · shift-enter Newline · esc Close · ctrl-g Edit in $EDITOR ┐
+ │                              ││                      │┌ Comment · a.rs:7-10 ────────── enter Save · shift-enter Newline · esc Close · ctrl-g Open in $EDITOR ┐
  │                              ││                      ││A comment                                                                                             │
  │                              ││                      ││                                                                                                      │
  │                              ││                      ││                                                                                                      │

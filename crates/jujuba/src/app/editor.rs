@@ -10,7 +10,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 use review::{Anchor, AnchorError, Body, ChangeRange, Comment, CommentId, CommentTarget, TextLevel, TextVersion};
 
 use crate::{
-    app::{App, Depth, Document, EditorError, OverlayState, models::ChangeLabel, notice::Warning},
+    app::{App, Depth, Document, OverlayState, models::ChangeLabel, notice::Warning},
     commits::{DescriptionModel, Entry, FileModel},
 };
 
@@ -120,16 +120,6 @@ impl App {
             }
         });
         self.record(summary.to_owned(), changes, place);
-    }
-
-    /// Replaces the text of the editor with the text from the external editor.
-    pub(super) fn edited(&mut self, result: Result<String, EditorError>) {
-        match (result, self.modes.input_mut()) {
-            (Ok(text), Some(OverlayState::Editor(editor))) => editor.textarea = text_area(&text),
-            // The editor closed while the comment was in the external editor.
-            (Ok(_), Some(OverlayState::Search(_) | OverlayState::Picker(_)) | None) => {}
-            (Err(error), _) => self.report(&error),
-        }
     }
 
     /// The comment that `cc` edits, as [`comment_to_edit`](Self::comment_to_edit) finds it, or else what a new comment

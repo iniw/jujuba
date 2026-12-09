@@ -101,7 +101,7 @@ pub enum Action {
     #[strum(message = "Edit")]
     EditComment,
 
-    /// Opens the selected file in the editor, at the matching hunk or line in the working copy.
+    /// Opens the focused text at its cursor, or the selected file at the matching hunk or line in the working copy.
     #[strum(message = "Open in $EDITOR")]
     OpenInEditor,
 
@@ -248,10 +248,6 @@ pub enum Action {
     #[strum(message = "Newline")]
     InsertNewline,
 
-    /// Opens the comment in `$EDITOR`. The comment editor stays open, with the text from `$EDITOR`.
-    #[strum(message = "Edit in $EDITOR")]
-    EditExternally,
-
     /// Edits the text of the open text input, which is the comment editor, the search prompt or a picker's query,
     /// with this key.
     Input(KeyEvent),
@@ -307,8 +303,7 @@ impl Action {
             | Self::DeleteComments
             | Self::DeleteNearestComment
             | Self::SaveComment
-            | Self::InsertNewline
-            | Self::EditExternally => Group::Comments,
+            | Self::InsertNewline => Group::Comments,
 
             Self::OpenMenu(crate::Menu::Lists)
             | Self::OpenList(_)

@@ -39,6 +39,6 @@ expression: app.screen()
  │ypyp┊ a.rs                    ││                      ││                                                                                                      │
  │ypyp┊ lib.rs                  ││                      ││                                                                                                      │
  │wvzw┊ description             ││                      ││                                                                                                      │
- ┌ Search · regex · no matches · Stack ──────────────────────────────────────────────────────────────────────── enter Search · ctrl-r Regex ↔ fuzzy · esc Close ┐
+ ┌ Search · regex · no matches · Stack ─────────────────────────────────────────────── enter Search · ctrl-r Regex ↔ fuzzy · esc Close · ctrl-g Open in $EDITOR ┐
  │fn                                                                                                                                                            │
  └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘

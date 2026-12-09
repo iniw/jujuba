@@ -8,6 +8,7 @@
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
 use crossterm::event::{Event as TerminalEvent, MouseEventKind};
+use model::TextPosition;
 use ratatui::{Terminal, backend::Backend};
 use review::CommentId;
 
@@ -110,7 +111,10 @@ impl<B: Backend> Session<B> {
             let result = match request {
                 HostRequest::Quit => return Ok(ControlFlow::Break(())),
                 HostRequest::Yank(text) => host.yank(text).map(Event::Yanked),
-                HostRequest::EditComment(text) => Some(Event::CommentEdited(host.edit(self, text).await?)),
+                HostRequest::EditText(edit) => Some(Event::TextEdited {
+                    id: edit.id,
+                    result: host.edit(self, edit).await?,
+                }),
                 HostRequest::OpenFile { path, line } => {
                     Some(Event::FileEditorExited(host.open(self, path, line).await?))
                 }
@@ -270,12 +274,25 @@ pub enum HostRequest {
     Quit,
 
     Yank(String),
-    EditComment(String),
+    EditText(TextEditRequest),
     OpenFile {
         path: PathBuf,
         line: u32,
     },
     Suspend,
+}
+
+/// The text of an input and where its cursor starts in the external editor.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TextEditRequest {
+    /// The ID that the host returns with the result.
+    pub id: u64,
+
+    pub text: String,
+    pub cursor: TextPosition,
+
+    /// The suffix of the temporary file, which the editor can use to select a language.
+    pub suffix: &'static str,
 }
 
 /// The work that a [`Session`]'s host does for the app because it needs the terminal or the system, such as `$EDITOR`
@@ -289,11 +306,11 @@ pub trait Host<B: Backend> {
     /// asking the host to yank again.
     fn yank(&mut self, text: String) -> Option<Result<(), YankError>>;
 
-    /// Lets the user edit `text` in `$EDITOR`, which has the terminal meanwhile, and returns the edited text.
+    /// Lets the user edit the text in `$EDITOR` and returns it as lines joined by `\n`.
     fn edit(
         &mut self,
         session: &mut Session<B>,
-        text: String,
+        edit: TextEditRequest,
     ) -> impl Future<Output = Result<Result<String, EditorError>, Self::Error>>;
 
     /// Opens the absolute `path` at the one-based `line`. The editor has the terminal until it exits.

@@ -86,7 +86,7 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
     if editor.reopens() {
         header.push(Field::text(Kind::State, "sent"));
     }
-    header.extend(super::hints(app, keymap::Table::CommentEditor));
+    header.extend(super::hints(app, keymap::Input::CommentEditor));
 
     Panel {
         header,

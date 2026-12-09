@@ -297,7 +297,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         let own = match overlay {
             Some(Overlay::Menu(menu)) => [menu.table(), Some(Table::Menus)],
             Some(Overlay::View) => [Some(Table::View), None],
-            Some(Overlay::Input(input)) => [Some(input.table()), None],
+            Some(Overlay::Input(input)) => input.tables().map(Some),
             None => [None, None],
         };
         // Quitting from the comment editor would lose the draft.
@@ -478,12 +478,20 @@ pub enum Input {
 }
 
 impl Input {
-    fn table(self) -> Table {
-        match self {
+    /// The bindings that the input's header shows. It omits suspend, which works in every mode.
+    pub fn hints(self, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
+        MenuRow::rows(self.tables().into_iter().flat_map(Table::bindings), |action| {
+            action != Action::Suspend && applies(action)
+        })
+    }
+
+    fn tables(self) -> [Table; 2] {
+        let own = match self {
             Self::CommentEditor => Table::CommentEditor,
             Self::SearchPrompt => Table::SearchPrompt,
             Self::Picker(_) => Table::Pickers,
-        }
+        };
+        [own, Table::TextInput]
     }
 }
 

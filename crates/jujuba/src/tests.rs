@@ -28,7 +28,7 @@ use crossterm::event::{
 use futures::FutureExt as _;
 use itertools::Itertools as _;
 use crate::{
-    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, YankError,
+    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest, YankError,
     models::{
         CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, ListPanel, PaneModel, RowSides,
         SearchModel, SelectionModel, Shown, SideLine, StackLine, StackPane,
@@ -808,7 +808,7 @@ impl TestApp {
     }
 }
 
-/// What stands in for the binary's host. The editor leaves a comment's text as it is, and a stopped process continues
+/// What stands in for the binary's host. The editor leaves the input's text as it is, and a stopped process continues
 /// at once, as after `fg`.
 struct Host {
     /// The texts that the app yanked, oldest first.
@@ -837,9 +837,9 @@ impl crate::Host<TestBackend> for Host {
     async fn edit(
         &mut self,
         _: &mut Session<TestBackend>,
-        text: String,
+        edit: TextEditRequest,
     ) -> Result<Result<String, EditorError>, Infallible> {
-        Ok(Ok(text))
+        Ok(Ok(edit.text))
     }
 
     async fn open(

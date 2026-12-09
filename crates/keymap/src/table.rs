@@ -44,6 +44,9 @@ pub enum Table {
     /// The keys of the pickers of workspaces, branches, the base and the head.
     Pickers,
 
+    /// The keys shared by all text inputs.
+    TextInput,
+
     /// The keys that apply in every mode but the comment editor, where quitting would lose the draft.
     Global,
 }
@@ -63,6 +66,7 @@ impl Table {
             Self::CommentEditor => COMMENT_EDITOR,
             Self::SearchPrompt => SEARCH_PROMPT,
             Self::Pickers => PICKERS,
+            Self::TextInput => TEXT_INPUT,
             Self::Global => GLOBAL,
         }
     }
@@ -70,12 +74,6 @@ impl Table {
     /// The rows of the table's panel, one per action that applies, in the order of the table.
     pub fn rows(self, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
         MenuRow::rows(self.bindings(), applies)
-    }
-
-    /// The rows that the header of a text input's panel hints: those of [`rows`](Self::rows) but the row of
-    /// [`Action::Suspend`], which works in every mode.
-    pub fn hints(self, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
-        self.rows(|action| action != Action::Suspend && applies(action))
     }
 }
 
@@ -270,7 +268,6 @@ static COMMENT_EDITOR: &[Binding] = &[
     Binding::new(Key::alt(KeyCode::Enter), &[Action::InsertNewline]),
     Binding::new(Key::ctrl('j'), &[Action::InsertNewline]),
     Binding::new(Key::plain(KeyCode::Esc), &[Action::Close]),
-    Binding::new(Key::ctrl('g'), &[Action::EditExternally]),
     // The editor leaves out the global keys, whose ctrl-c would lose the draft, but suspending keeps it.
     Binding::new(Key::ctrl('z'), &[Action::Suspend]),
 ];
@@ -289,6 +286,8 @@ static PICKERS: &[Binding] = &[
     Binding::new(Key::plain(KeyCode::Enter), &[Action::Pick]),
     Binding::new(Key::plain(KeyCode::Esc), &[Action::Close]),
 ];
+
+static TEXT_INPUT: &[Binding] = &[Binding::new(Key::ctrl('g'), &[Action::OpenInEditor])];
 
 static GLOBAL: &[Binding] = &[
     Binding::new(Key::ctrl('z'), &[Action::Suspend]),

@@ -12,26 +12,26 @@ expression: app.screen()
  │                              ││                      ││                                                                                                      │
  │                              ││                      ││                                                                                                      │
  │                              ││                      ││                                                                                                      │
- │                              ││       ┌ Base · 6 commits ────────── down Next · up Previous · enter Pick · esc Close ┐                                       │
- │                              ││       │                                                                              │                                       │
-▌│                              ││       │trunk()  · current                                                            │                                       │
- │                              ││       │wvzw working copy                                                             │                                       │
- │                              ││       │ypyp third                                                                    │                                       │
- │                              ││       │urvq second                                                                   │                                       │
- │                              ││       │lwrp first                                                                    │                                       │
- │                              ││       │lvxk trunk                                                                    │                                       │
- │                              ││       │zzzz root()                                                                   │                                       │
- │                              ││       │                                                                              │                                       │
- │                              ││       │                                                                              │                                       │
- │                              ││       │                                                                              │                                       │
- │                              ││       │                                                                              │                                       │
- │                              ││       │                                                                              │                                       │
- │                              ││       │                                                                              │                                       │
- └──────────────────────────────┘│       │                                                                              │                                       │
- ┌ Unreviewed ·  1/10 ──────────┐│       │                                                                              │                                       │
- │lwrp┊ description             ││       │                                                                              │                                       │
- │lwrp┊ a.rs                    ││       │                                                                              │                                       │
- │lwrp┊ lib.rs                  ││       └──────────────────────────────────────────────────────────────────────────────┘                                       │
+ │                             ┌ Base · 6 commits ───── down Next · up Previous · enter Pick · esc Close · ctrl-g Open in $EDITOR ┐                             │
+ │                             │                                                                                                  │                             │
+▌│                             │trunk()  · current                                                                                │                             │
+ │                             │wvzw working copy                                                                                 │                             │
+ │                             │ypyp third                                                                                        │                             │
+ │                             │urvq second                                                                                       │                             │
+ │                             │lwrp first                                                                                        │                             │
+ │                             │lvxk trunk                                                                                        │                             │
+ │                             │zzzz root()                                                                                       │                             │
+ │                             │                                                                                                  │                             │
+ │                             │                                                                                                  │                             │
+ │                             │                                                                                                  │                             │
+ │                             │                                                                                                  │                             │
+ │                             │                                                                                                  │                             │
+ │                             │                                                                                                  │                             │
+ └─────────────────────────────│                                                                                                  │                             │
+ ┌ Unreviewed ·  1/10 ─────────│                                                                                                  │                             │
+ │lwrp┊ description            │                                                                                                  │                             │
+ │lwrp┊ a.rs                   │                                                                                                  │                             │
+ │lwrp┊ lib.rs                 └──────────────────────────────────────────────────────────────────────────────────────────────────┘                             │
  │urvq┊ description             ││                      ││                                                                                                      │
  │urvq┊ a.rs                    ││                      ││                                                                                                      │
  │urvq┊ lib.rs                  ││                      ││                                                                                                      │

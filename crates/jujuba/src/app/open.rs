@@ -1,4 +1,4 @@
-//! Opens the selected file, hunk or line in the working copy.
+//! Opens a text input or a location in the working copy in the external editor.
 
 use std::{
     fs,
@@ -10,12 +10,14 @@ use std::{
 
 use diff::{FileDiff, RowKind};
 use itertools::Itertools as _;
-use model::{LineNumber, Side};
+use model::{LineNumber, Side, TextPosition};
 use outline::{Key, Level, Within};
+use ratatui_textarea::CursorMove;
 use repo::FileKind;
 
 use crate::{
-    app::{App, Effect, notice::Warning},
+    TextEditRequest,
+    app::{App, EditorError, Effect, OverlayState, notice::Warning},
     content::PreparedDiff,
 };
 
@@ -129,10 +131,61 @@ impl OpenRequest {
 
 impl App {
     pub(super) fn open_in_editor(&mut self) {
+        if let Some(input) = self.modes.input_mut() {
+            let suffix = match input {
+                OverlayState::Editor(_) => ".md",
+                _ => ".txt",
+            };
+            let textarea = input.textarea_mut();
+            let cursor = textarea.cursor();
+            let lines = textarea.lines();
+            let line = &lines[cursor.0];
+            let byte = line.char_indices().nth(cursor.1).map_or(line.len(), |(byte, _)| byte);
+            let id = self.requests.next();
+            self.pending_text_edit = Some(id);
+            self.effects.push(Effect::EditText(TextEditRequest {
+                id,
+                text: lines.join("\n"),
+                cursor: TextPosition {
+                    line: LineNumber::from_index(cursor.0.try_into().expect("the input has fewer than u32::MAX lines")),
+                    byte,
+                },
+                suffix,
+            }));
+            return;
+        }
+
         match self.open_request() {
             Ok(request) => self.effects.push(Effect::CheckOpen(Box::new(request))),
             Err(reason) => self.notify(Warning::CantOpen(reason)),
         }
+    }
+
+    pub(super) fn text_edited(&mut self, id: u64, result: Result<String, EditorError>) {
+        if self.pending_text_edit != Some(id) {
+            return;
+        }
+        self.pending_text_edit = None;
+
+        let text = match result {
+            Ok(text) => text,
+            Err(error) => return self.report(&error),
+        };
+        let Some(input) = self.modes.input_mut() else {
+            return;
+        };
+        let multiline = input.accepts_newlines();
+        let textarea = input.textarea_mut();
+        if text.split('\n').eq(textarea.lines().iter().map(String::as_str)) {
+            return;
+        }
+        let text = if multiline { text } else { text.replace('\n', " ") };
+        textarea.select_all();
+        // `select_all` uses a cursor jump with 16-bit coordinates, so extend to the end of longer inputs too.
+        textarea.move_cursor(CursorMove::Bottom);
+        textarea.move_cursor(CursorMove::End);
+        textarea.insert_str(text);
+        self.input_changed();
     }
 
     pub(super) fn open_checked(&mut self, result: Result<(PathBuf, LineNumber), OpenInEditorError>) {

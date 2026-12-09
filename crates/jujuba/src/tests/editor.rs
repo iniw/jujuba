@@ -1,12 +1,117 @@
 use std::{assert_matches, fs};
 
-use crossterm::event::KeyCode;
+use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
+use model::{LineNumber, TextPosition};
 use repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Event, Notice, Options, ReviewRange, Warning, app::OpenInEditorError};
+use crate::{
+    Event, HostRequest, Notice, Options, ReviewRange, TextEditRequest, Warning,
+    app::{OpenInEditorError, PickerRow},
+};
+
+#[rstest]
+#[case::comment("ccfirst<c-j>éx<left>", "first\néx", 2, 2, ".md")]
+#[case::comment_ending_in_a_blank_line("ccfirst<c-j>", "first\n", 2, 0, ".md")]
+#[case::search("/éx<left>", "éx", 1, 2, ".txt")]
+#[case::workspace(" wéx<left>", "éx", 1, 2, ".txt")]
+#[case::branch(" Béx<left>", "éx", 1, 2, ".txt")]
+#[case::base(" béx<left>", "éx", 1, 2, ".txt")]
+#[case::head(" héx<left>", "éx", 1, 2, ".txt")]
+#[case::empty("/", "", 1, 0, ".txt")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_g_opens_the_focused_text_input_at_its_cursor(
+    #[case] keys: &str,
+    #[case] text: &str,
+    #[case] line: u32,
+    #[case] byte: usize,
+    #[case] suffix: &'static str,
+) {
+    let (repo, _) = three_commits();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys([keys]).await;
+
+    let request = open_text_editor(&mut app);
+    assert_eq!(request.text, text);
+    assert_eq!(request.suffix, suffix);
+    assert_eq!(
+        request.cursor,
+        TextPosition {
+            line: LineNumber::new(line),
+            byte,
+        }
+    );
+
+    app.handle(Event::TextEdited {
+        id: request.id,
+        result: Ok(text.to_owned()),
+    });
+    let reopened = open_text_editor(&mut app);
+    assert_eq!(reopened.text, request.text);
+    assert_eq!(reopened.cursor, request.cursor);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_externally_edited_query_refreshes_the_search_preview() {
+    let (repo, _) = three_commits();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["/no matches"]).await;
+
+    finish_text_edit(&mut app, "oldest");
+    app.settle().await;
+
+    let prompt = app.state().search_prompt().expect("the search prompt stays open");
+    assert_eq!(prompt.query.lines(), ["oldest"]);
+    assert_eq!(prompt.preview_matches().map(<[_]>::len), Some(1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_externally_keeps_the_text_inputs_yank_buffer() {
+    let (repo, _) = three_commits();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["ccabc"]).await;
+    app.send_key(KeyCode::Left, KeyModifiers::SHIFT);
+    app.ctrl('x').await;
+
+    finish_text_edit(&mut app, "xy");
+    app.ctrl('y').await;
+
+    let editor = app.comment_editor().expect("the comment editor stays open");
+    assert_eq!(editor.textarea.lines(), ["xyc"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_externally_edited_revset_resolves_in_the_picker() {
+    let (repo, _) = three_commits();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys([" b"]).await;
+
+    finish_text_edit(&mut app, "@- |\n@");
+    app.settle().await;
+
+    let picker = app.picker().expect("the base picker stays open");
+    let (rows, _) = picker.rows();
+    assert_matches!(&rows[0], PickerRow::Revset { revset, commit_count: 2, .. } if revset == "@- | @");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_that_returns_after_the_input_closed_leaves_the_new_input_alone() {
+    let (repo, _) = three_commits();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["ccdraft"]).await;
+    let request = open_text_editor(&mut app);
+    app.keys(["<esc>/oldest"]).await;
+
+    app.handle(Event::TextEdited {
+        id: request.id,
+        result: Ok("edited draft".to_owned()),
+    });
+
+    let prompt = app.state().search_prompt().expect("the search prompt stays open");
+    assert_eq!(prompt.query.lines(), ["oldest"]);
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn o_opens_the_selected_line_of_the_working_copy_in_the_editor() {
@@ -144,4 +249,21 @@ async fn ctrl_z_suspends_from_the_panes_and_from_the_comment_editor() {
     assert_eq!(app.suspensions(), 2);
     let editor = app.comment_editor().expect("the comment editor stays open");
     assert_eq!(editor.textarea.lines(), ["Draft"]);
+}
+
+fn open_text_editor(app: &mut TestApp) -> TextEditRequest {
+    let key = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
+    let requests = app.session.handle(Event::Terminal(TerminalEvent::Key(key)));
+    let Ok([HostRequest::EditText(request)]) = <[HostRequest; 1]>::try_from(requests) else {
+        panic!("Ctrl-G should open the focused input in the editor");
+    };
+    request
+}
+
+fn finish_text_edit(app: &mut TestApp, text: &str) {
+    let request = open_text_editor(app);
+    app.handle(Event::TextEdited {
+        id: request.id,
+        result: Ok(text.to_owned()),
+    });
 }

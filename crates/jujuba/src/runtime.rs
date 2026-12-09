@@ -248,7 +248,7 @@ impl Runtime {
             Effect::LoadChanges(changes) => self.send_to_store(StoreCommand::LoadChanges(changes)),
             Effect::Write(write) => self.send_to_store(StoreCommand::Write(write)),
             Effect::Yank(text) => return Some(HostRequest::Yank(text)),
-            Effect::EditComment(text) => return Some(HostRequest::EditComment(text)),
+            Effect::EditText(edit) => return Some(HostRequest::EditText(edit)),
             Effect::OpenFile { path, line } => return Some(HostRequest::OpenFile { path, line }),
             Effect::Suspend => return Some(HostRequest::Suspend),
             Effect::Quit => return Some(HostRequest::Quit),

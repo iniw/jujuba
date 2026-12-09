@@ -383,7 +383,7 @@ fn draw_search_prompt(app: &App, prompt: &SearchPrompt, frame: &mut Frame) {
         Some(Err(error)) => header.push(Field::new(Kind::Note, vec![(error, theme::ERROR)])),
         None => {}
     }
-    header.extend(hints(app, Table::SearchPrompt));
+    header.extend(hints(app, Input::SearchPrompt));
 
     Panel {
         header,
@@ -402,7 +402,7 @@ fn draw_search_prompt(app: &App, prompt: &SearchPrompt, frame: &mut Frame) {
 /// no row matches it.
 fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
     /// The panel of a picker on a screen.
-    const PICKER: Placement = Placement::Middle { width: 80, height: 20 };
+    const PICKER: Placement = Placement::Middle { width: 100, height: 20 };
 
     let (rows, selected) = picker.rows();
     let error = |error: String| Field::new(Kind::Note, vec![(error, theme::ERROR)]);
@@ -511,7 +511,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
     };
 
     let mut header = vec![Field::name(name), status];
-    header.extend(hints(app, Table::Pickers));
+    header.extend(hints(app, Input::Picker(picker.kind())));
     // The typed revset is highlighted as a revset.
     let colors = match picker {
         PickerState::Range(range) => range
@@ -535,10 +535,9 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
     .draw(frame, is_focused(app, Overlay::Input(Input::Picker(picker.kind()))));
 }
 
-/// The hints of the text input whose keys `table` holds, for the end of its header: each action that applies, with its
-/// first key and its label, such as `esc Close`.
-fn hints(app: &App, table: Table) -> impl Iterator<Item = Field> {
-    table
+/// The hints at the end of the input's header, with the first key and label of each action, such as `esc Close`.
+fn hints(app: &App, input: Input) -> impl Iterator<Item = Field> {
+    input
         .hints(|action| app.availability(action).is_ok())
         .into_iter()
         .map(|row| {
