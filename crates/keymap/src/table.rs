@@ -178,7 +178,7 @@ static PANES_AND_LISTS: &[Binding] = &[
     Binding::new(Key::char('r'), &[Action::ToggleReviewed]),
     Binding::new(Key::char('u'), &[Action::Undo]),
     Binding::new(Key::char('U'), &[Action::Redo]),
-    Binding::new(Key::char('c'), &[Action::OpenMenu(Menu::Comments)]),
+    Binding::new(Key::char('c'), &[Action::OpenMenu(Menu::Comments), Action::EditComment]),
     Binding::new(Key::char('y'), &[Action::YankComments]),
     Binding::new(Key::char('d'), &[Action::DeleteComments]),
     Binding::new(Key::plain(KeyCode::Enter), &[Action::OpenFolder, Action::GoToItems]),

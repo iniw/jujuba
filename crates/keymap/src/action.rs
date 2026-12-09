@@ -97,6 +97,10 @@ pub enum Action {
     #[strum(message = "Comment")]
     Comment,
 
+    /// Opens the comment editor on the comment at the head of the comments list, reopening it on save if it was sent.
+    #[strum(message = "Edit")]
+    EditComment,
+
     /// Opens the file of the selection in the user's editor, at the selected line, when the file on disk is the version
     /// that the view shows.
     #[strum(message = "Open in $EDITOR")]
@@ -298,6 +302,7 @@ impl Action {
 
             Self::OpenMenu(crate::Menu::Comments)
             | Self::Comment
+            | Self::EditComment
             | Self::YankComments
             | Self::YankCommentsOfSelection
             | Self::DeleteComments

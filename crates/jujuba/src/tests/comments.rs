@@ -89,6 +89,39 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
 }
 
+/// `c` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
+/// reopens a sent comment, and warns when the list is empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn c_in_the_comments_list_edits_the_selected_comment() {
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // On an empty comments list, `c` warns that there are no comments.
+    app.keys(["scc"]).await;
+    assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoComments)));
+    assert!(app.comment_editor().is_none());
+
+    // Write a comment, edit it from the comments list, then yank it and reopen it via `c`.
+    app.keys(["<esc>ljll"]).await;
+    app.write_comment("first").await;
+    app.keys(["scc"]).await;
+    app.type_text(" edited").await;
+    app.keys(["<enter>"]).await;
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["first edited"]
+    );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+
+    app.keys(["yc"]).await;
+    app.type_text(" again").await;
+    app.keys(["<enter>"]).await;
+    let comment = app.comments().exactly_one().ok().expect("one comment");
+    assert_eq!(comment.comment.body.as_ref(), "first edited again");
+    assert!(!comment.comment.sent);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_comment_on_a_token_shows_under_its_line_and_marks_the_token() {
     let repo = two_files();

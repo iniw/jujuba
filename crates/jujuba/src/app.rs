@@ -953,6 +953,7 @@ impl App {
             action,
             Action::ToggleReviewed
                 | Action::Comment
+                | Action::EditComment
                 | Action::YankComments
                 | Action::YankCommentsOfSelection
                 | Action::DeleteComments
@@ -999,6 +1000,7 @@ impl App {
             Action::ToggleReviewed => self.toggle_reviewed(),
             Action::CycleDiffMode => self.cycle_diff_mode(),
             Action::Comment => self.open_editor(),
+            Action::EditComment => self.edit_selected_comment(),
             Action::SaveComment => self.save_comment(),
             Action::Align(alignment) => self.align(alignment),
             Action::InsertNewline => {

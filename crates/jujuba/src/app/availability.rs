@@ -58,7 +58,7 @@ impl App {
                 require(list.is_none(), Unavailability::Only(Place::Panes))?;
                 require(!shows_version, Unavailability::Only(Place::FullCommit))
             }
-            Action::YankComments | Action::DeleteComments => {
+            Action::YankComments | Action::DeleteComments | Action::EditComment => {
                 require(
                     list == Some(ListKind::Comments),
                     Unavailability::Only(Place::CommentsList),
@@ -153,8 +153,8 @@ pub enum Place {
     #[display("in the panes")]
     Panes,
 
-    /// `y` and `d` only yank and delete in the comments list, which shows the comments, so that a stray key acts on
-    /// nothing. The comments menu yanks and deletes the comments of the panes' selection.
+    /// `c`, `y` and `d` only edit, yank and delete in the comments list, which shows the comments, so that a stray key
+    /// acts on nothing. The comments menu edits, yanks and deletes the comments of the panes' selection.
     #[display("in the Comments list")]
     CommentsList,
 
