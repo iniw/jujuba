@@ -33,6 +33,9 @@ use crate::{
     content::{PreparedDiff, ShapeBody, TextDiff},
 };
 
+#[cfg(test)]
+mod tests;
+
 /// The syntax trees of the files around the visible rows, and the highlights of the chunks around them.
 #[derive(Default)]
 pub(crate) struct Highlighting {
@@ -772,8 +775,20 @@ impl PreparedDiff {
         let Some(text) = &self.text else {
             return Err(None);
         };
-        let language = Language::detect(path.as_ref(), &text.new).ok_or(None)?;
-        if text.old.len().max(text.new.len()) > limit {
+        let detection_text = if self.shape.new_id.is_some() {
+            &text.new
+        } else {
+            &text.old
+        };
+        let exceeds_limit = text.old.len().max(text.new.len()) > limit;
+        let language = if exceeds_limit {
+            // A known filename is enough to report the size limit, so Helm detection can skip scanning the text.
+            Language::detect(path.as_ref(), "").or_else(|| Language::detect(path.as_ref(), detection_text))
+        } else {
+            Language::detect(path.as_ref(), detection_text)
+        }
+        .ok_or(None)?;
+        if exceeds_limit {
             return Err(Some(PlainReason::AboveSyntaxLimit));
         }
         if matches!(&self.shape.body, ShapeBody::Text(shape) if shape.has_long_lines) {

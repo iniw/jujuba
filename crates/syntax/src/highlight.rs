@@ -41,7 +41,7 @@ pub enum Kind {
     Punctuation,
     String,
 
-    /// The name of an element in JSX.
+    /// The name of a markup element, such as an HTML tag.
     Tag,
 
     Type,
@@ -66,40 +66,47 @@ pub enum Kind {
 
     /// Inline code and code blocks. Their text can have other kinds on top, from the code's language.
     Code,
+
+    DiffAddition,
+    DiffDeletion,
+    DiffChange,
 }
 
 impl Kind {
-    /// The kind of a scope of mitos's queries, such as `keyword.control.import`: the kind of the longest prefix of the
+    /// The kind of a query scope, such as `keyword.control.import`: the kind of the longest prefix of the
     /// scope that has one. Some scopes have none, such as `embedded`.
     pub(crate) fn from_scope(mut scope: &str) -> Option<Self> {
         loop {
             let kind = match scope {
                 "attribute" => Self::Attribute,
                 "comment" => Self::Comment,
-                "constant" => Self::Constant,
+                "boolean" | "constant" => Self::Constant,
                 "constant.character" | "string" => Self::String,
-                "constant.character.escape" | "string.escape" => Self::Escape,
-                "constant.numeric" => Self::Number,
+                "character.special" | "constant.character.escape" | "string.escape" => Self::Escape,
+                "constant.numeric" | "float" | "number" => Self::Number,
                 "constructor" | "type.enum.variant" => Self::Constructor,
-                "function" => Self::Function,
-                "keyword" => Self::Keyword,
+                "diff.plus" => Self::DiffAddition,
+                "diff.minus" => Self::DiffDeletion,
+                "diff.delta" => Self::DiffChange,
+                "function" | "method" => Self::Function,
+                "conditional" | "include" | "keyword" | "preproc" | "repeat" => Self::Keyword,
                 "label" => Self::Label,
                 "markup.bold" => Self::Strong,
-                "markup.heading" => Self::Heading,
+                "markup.heading" | "title" => Self::Heading,
                 "markup.italic" => Self::Emphasis,
                 "markup.link" => Self::Link,
                 "markup.list" => Self::ListMarker,
                 "markup.quote" => Self::Quote,
                 "markup.raw" => Self::Code,
                 "markup.strikethrough" => Self::Strikethrough,
-                "namespace" => Self::Namespace,
+                "module" | "namespace" => Self::Namespace,
                 // The Rust queries capture the `?` operator and the `derive` of attributes as `special`.
                 "operator" | "special" => Self::Operator,
                 "punctuation" => Self::Punctuation,
                 "tag" => Self::Tag,
                 "type" => Self::Type,
-                "variable" => Self::Variable,
-                "variable.other.member" => Self::Property,
+                "parameter" | "variable" => Self::Variable,
+                "field" | "property" | "variable.member" | "variable.other.member" => Self::Property,
                 _ => {
                     scope = scope.rsplit_once('.')?.0;
                     continue;

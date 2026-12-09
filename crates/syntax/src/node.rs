@@ -4,6 +4,8 @@ use itertools::{Either, Itertools};
 use tree_house::{Injection, Layer, Syntax};
 use tree_house_bindings::Node as TreeSitterNode;
 
+use crate::{Language, language::Grammar};
+
 #[cfg(test)]
 mod tests;
 
@@ -49,6 +51,14 @@ impl<'tree> Node<'tree> {
     /// The node's type in its grammar, such as `function_item`, or for an anonymous node its text, such as `{`.
     pub fn kind(&self) -> &'tree str {
         self.node.kind()
+    }
+
+    /// The language that parsed this node, which can be an injection into the file.
+    pub fn language(&self) -> Language {
+        match Grammar::from(self.syntax.layer(self.layer).language) {
+            Grammar::Language(language) => language,
+            Grammar::MarkdownInline => Language::Markdown,
+        }
     }
 
     /// Whether the node's type has a name in its grammar. Anonymous nodes are the keywords and punctuation that a

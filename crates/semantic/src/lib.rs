@@ -63,7 +63,11 @@ pub fn highlights(
         until_check: 0,
     };
     budget.check()?;
-    let found = scope::find(diff, old, new, &mut budget)?;
+    let indentation_is_syntax = matches!(
+        old.language(),
+        Language::Yaml | Language::Markdown | Language::Helm | Language::Make | Language::Python | Language::Starlark
+    );
+    let found = scope::find(diff, old, new, indentation_is_syntax, &mut budget)?;
 
     let mut differ = Differ {
         old_text: old.text(),
@@ -72,7 +76,7 @@ pub fn highlights(
         search: Search::new(limits.vertices_per_region),
         items: Vec::new(),
         unchanged: Items::default(),
-        indentation_is_syntax: matches!(old.language(), Language::Yaml | Language::Markdown),
+        indentation_is_syntax,
         changed: Changed::default(),
         fallbacks: Fallbacks::default(),
     };

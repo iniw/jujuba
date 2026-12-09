@@ -99,6 +99,28 @@ const RUST: &str = indoc! {r#"
     ("glob", Kind::Keyword),
     ("\"wip*\"", Kind::String),
 ])]
+#[case::dockerfile(Language::Dockerfile, "FROM alpine\nRUN echo hi\n", &[
+    ("FROM", Kind::Keyword),
+    ("RUN", Kind::Keyword),
+    ("echo", Kind::Function),
+])]
+#[case::helm(Language::Helm, "name: {{ .Values.name }}\n", &[
+    ("name", Kind::Property),
+    ("Values", Kind::Property),
+])]
+#[case::starlark(Language::Starlark, "load(\"//build:rules.bzl\", \"rule\")\n", &[
+    ("load", Kind::Keyword),
+    ("\"//build:rules.bzl\"", Kind::String),
+])]
+#[case::xml(Language::Xml, "<project name=\"example\" />\n", &[
+    ("project", Kind::Tag),
+    ("name", Kind::Property),
+    ("example", Kind::String),
+])]
+#[case::diff(Language::Diff, "--- a/file\n+++ b/file\n@@ -1 +1 @@\n-before\n+after\n", &[
+    ("-before", Kind::DiffDeletion),
+    ("+after", Kind::DiffAddition),
+])]
 fn captures_map_to_kinds(#[case] language: Language, #[case] text: &str, #[case] expected: &[(&str, Kind)]) {
     let tree = parse(language, text);
 
@@ -114,8 +136,18 @@ fn captures_map_to_kinds(#[case] language: Language, #[case] text: &str, #[case]
 }
 
 #[test]
+fn a_go_declaration_after_many_line_comments_keeps_its_highlighting() {
+    let comments = "// comment\n".repeat(500);
+    let text = format!("package main\n{comments}func main() {{}}\n");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let tree = Tree::parse(Language::Go, text.into(), deadline, &AtomicBool::new(false)).unwrap();
+
+    assert!(highlighted(&tree).contains(&("func", Kind::Keyword)));
+}
+
+#[test]
 fn code_blocks_in_markdown_are_highlighted_in_their_language() {
-    let markdown = "\
+    let markdown = r#"
 ```rust,ignore
 fn main() {}
 ```
@@ -132,7 +164,24 @@ echo hi
 ```python
 def f(): pass
 ```
-";
+
+```json5
+{name: 'example',}
+```
+
+```jsonc
+{"enabled": true,}
+```
+
+```mermaid
+flowchart TD
+    A --> B
+```
+
+```fish
+set value 1
+```
+"#;
     let tree = parse(Language::Markdown, markdown);
 
     let spans = highlighted(&tree);
@@ -143,8 +192,12 @@ def f(): pass
         ("main", Kind::Function),
         ("b", Kind::Property),
         ("echo", Kind::Function),
+        ("def", Kind::Keyword),
+        ("name", Kind::Property),
+        ("\"enabled\"", Kind::Property),
+        ("flowchart", Kind::Keyword),
         // An unknown language leaves the code as it is.
-        ("\ndef f(): pass\n", Kind::Code),
+        ("\nset value 1\n", Kind::Code),
     ] {
         assert!(
             remaining.any(|span| *span == expected),

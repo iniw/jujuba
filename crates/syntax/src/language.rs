@@ -1,4 +1,4 @@
-use std::{borrow::Cow, sync::OnceLock};
+use std::{borrow::Cow, path::Path, sync::OnceLock};
 
 use strum::{EnumCount, IntoEnumIterator};
 use tree_house::{InjectionLanguageMarker, LanguageConfig, LanguageLoader};
@@ -39,54 +39,156 @@ pub enum Language {
 
     TypeScript,
     Yaml,
+
+    Batch,
+    C,
+    Cpp,
+    Css,
+    Diff,
+    Dockerfile,
+    GitIgnore,
+    Go,
+    GoMod,
+    GoSum,
+    GoTemplate,
+    GoWork,
+    Groovy,
+    Hcl,
+    Helm,
+    Html,
+    Ini,
+    Java,
+    Jinja,
+    Kotlin,
+    PowerShell,
+    Properties,
+    Protobuf,
+    Python,
+    Requirements,
+    Ruby,
+    Scss,
+    Sql,
+    Starlark,
+    Xml,
+    GitAttributes,
+    Make,
+    Json5,
+    Mermaid,
 }
 
 impl Language {
-    /// Detects the language of the file at `path`, a `/`-separated path, from its name or extension, or else from the
-    /// shebang on the first line of `text`.
+    /// Detects the language of a file from its `/`-separated path or its shebang. YAML files in a `templates`
+    /// directory can also use template actions to identify them as Helm manifests.
     pub fn detect(path: &str, text: &str) -> Option<Self> {
-        Self::from_path(path).or_else(|| Self::from_shebang(text))
+        match Self::from_path(path) {
+            Some(Self::Yaml) if Self::in_templates_directory(path) && text.contains("{{") => Some(Self::Helm),
+            Some(language) => Some(language),
+            None => Self::from_shebang(text),
+        }
     }
 
-    /// Compiles the queries of every language, which a parse otherwise does within its deadline when it first meets a
-    /// language, as the file's language or as an injected one. This takes about 230 ms, so the app should call it on a
-    /// worker at startup.
+    /// Prepares this language's parser and queries before the caller starts the parse deadline.
+    pub fn load(self) {
+        Grammar::Language(self).config();
+        if self == Self::Markdown {
+            Grammar::MarkdownInline.config();
+        }
+    }
+
+    /// Compiles every grammar's queries ahead of time for tests and benchmarks.
     pub fn load_all() {
         for language in Self::iter() {
-            Grammar::Language(language).config();
+            language.load();
         }
-
-        Grammar::MarkdownInline.config();
     }
 
     fn from_path(path: &str) -> Option<Self> {
-        let name = path.rsplit('/').next().unwrap_or(path);
+        let file_path = Path::new(path);
+        let name = file_path.file_name()?.to_str()?;
         let by_name = match name {
-            ".bash_aliases" | ".bash_login" | ".bash_logout" | ".bash_profile" | ".bashrc" | ".envrc" | ".profile"
-            | ".zlogin" | ".zlogout" | ".zprofile" | ".zshenv" | ".zshrc" | "APKBUILD" | "PKGBUILD" => Some(Self::Bash),
-            ".babelrc" | "composer.lock" | "deno.lock" | "flake.lock" => Some(Self::Json),
+            ".bash_aliases" | ".bash_login" | ".bash_logout" | ".bash_profile" | ".bashrc" | ".bazelrc" | ".envrc"
+            | ".profile" | ".zlogin" | ".zlogout" | ".zprofile" | ".zshenv" | ".zshrc" | "APKBUILD" | "PKGBUILD" => {
+                Some(Self::Bash)
+            }
+            "composer.lock" | "deno.lock" | "flake.lock" | "MODULE.bazel.lock" => Some(Self::Json),
+            ".babelrc" | "jsconfig.json" | "tsconfig.json" => Some(Self::Json5),
             "Cargo.lock" | "pdm.lock" | "poetry.lock" | "uv.lock" => Some(Self::Toml),
-            ".clang-format" | ".clang-tidy" | ".clangd" => Some(Self::Yaml),
+            ".clang-format" | ".clang-tidy" | ".clangd" | ".prettierrc" | "yarn.lock" => Some(Self::Yaml),
+            ".classpath" | ".project" => Some(Self::Xml),
+            ".dockerignore" | ".eslintignore" | ".gitignore" | ".helmignore" | ".prettierignore" | ".vscodeignore"
+            | "CODEOWNERS" => Some(Self::GitIgnore),
+            ".editorconfig" => Some(Self::Ini),
+            ".gitattributes" => Some(Self::GitAttributes),
+            "BUILD" | "WORKSPACE" | "WORKSPACE.bzlmod" => Some(Self::Starlark),
+            "Dockerfile" | "Containerfile" => Some(Self::Dockerfile),
+            "Gemfile" | "Rakefile" => Some(Self::Ruby),
+            "go.mod" => Some(Self::GoMod),
+            "go.sum" | "go.work.sum" => Some(Self::GoSum),
+            "GNUmakefile" | "Makefile" | "makefile" => Some(Self::Make),
+            "NOTES.txt" if Self::in_templates_directory(path) => Some(Self::GoTemplate),
+            "requirements.in" | "requirements.txt" => Some(Self::Requirements),
+            _ if name.starts_with("Dockerfile.") || name.starts_with("Containerfile.") => Some(Self::Dockerfile),
+            _ if name.ends_with(".gradle.template") => Some(Self::Groovy),
+            _ if name.starts_with("tsconfig.") && name.ends_with(".json") => Some(Self::Json5),
             _ => None,
         };
         by_name.or_else(|| {
-            let (_, extension) = name.rsplit_once('.')?;
+            let extension = file_path.extension()?.to_str()?;
 
             match extension.to_ascii_lowercase().as_str() {
-                "ash" | "bash" | "dash" | "ebuild" | "eclass" | "ksh" | "mksh" | "sh" | "zsh" => Some(Self::Bash),
-                "cjs" | "js" | "mjs" => Some(Self::JavaScript),
-                "geojson" | "json" | "jsonl" | "webmanifest" => Some(Self::Json),
+                "ash" | "bash" | "bazelrc" | "dash" | "ebuild" | "eclass" | "ksh" | "mksh" | "sh" | "zsh" => {
+                    Some(Self::Bash)
+                }
+                "bat" | "cmd" => Some(Self::Batch),
+                "bazel" | "bzl" | "star" => Some(Self::Starlark),
+                "c" | "h" => Some(Self::C),
+                "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" => Some(Self::Cpp),
+                "cjs" | "js" | "mjs" | "pac" => Some(Self::JavaScript),
+                "css" => Some(Self::Css),
+                "diff" | "patch" | "rej" => Some(Self::Diff),
+                "containerfile" | "dockerfile" => Some(Self::Dockerfile),
+                "geojson" | "json" | "jsonl" | "ndjson" | "webmanifest" => Some(Self::Json),
+                "go" => Some(Self::Go),
+                "gotmpl" | "tmpl" | "tpl" => Some(Self::GoTemplate),
+                "gradle" | "groovy" => Some(Self::Groovy),
+                "hcl" | "tf" | "tfvars" | "tofu" => Some(Self::Hcl),
+                "htm" | "html" | "shtml" => Some(Self::Html),
+                "iml" | "svg" | "wxs" | "xml" | "xsd" | "xsl" => Some(Self::Xml),
+                "ini" => Some(Self::Ini),
+                "java" => Some(Self::Java),
+                "j2" | "jinja" | "jinja2" => Some(Self::Jinja),
+                "code-workspace" | "json5" | "jsonc" => Some(Self::Json5),
                 "jsx" => Some(Self::Jsx),
+                "kt" | "kts" => Some(Self::Kotlin),
+                "mak" | "make" | "mk" => Some(Self::Make),
                 "markdown" | "md" | "mdown" | "mdwn" | "mkd" | "mkdn" => Some(Self::Markdown),
+                "mermaid" | "mmd" => Some(Self::Mermaid),
                 "nix" => Some(Self::Nix),
+                "properties" => Some(Self::Properties),
+                "proto" => Some(Self::Protobuf),
+                "ps1" | "psd1" | "psm1" => Some(Self::PowerShell),
+                "py" | "pyi" | "pyw" => Some(Self::Python),
+                "gemspec" | "rake" | "rb" | "ru" => Some(Self::Ruby),
                 "rs" => Some(Self::Rust),
+                "scss" => Some(Self::Scss),
+                "sql" => Some(Self::Sql),
                 "toml" => Some(Self::Toml),
                 "tsx" => Some(Self::Tsx),
                 "cts" | "mts" | "ts" => Some(Self::TypeScript),
+                "work" => Some(Self::GoWork),
+                "yaml" | "yml"
+                    if Self::in_templates_directory(path) && path.split('/').any(|part| part == "charts") =>
+                {
+                    Some(Self::Helm)
+                }
                 "yaml" | "yml" => Some(Self::Yaml),
                 _ => None,
             }
         })
+    }
+
+    fn in_templates_directory(path: &str) -> bool {
+        path.rsplit('/').skip(1).any(|directory| directory == "templates")
     }
 
     /// Detects the language from a shebang such as `#!/bin/sh` or `#!/usr/bin/env -S deno run`.
@@ -139,13 +241,18 @@ impl Language {
             "node" => Some(Self::JavaScript),
             "bun" | "deno" | "ts-node" => Some(Self::TypeScript),
             "cargo" | "rust-script" => Some(Self::Rust),
+            "groovy" => Some(Self::Groovy),
+            "kotlin" => Some(Self::Kotlin),
+            "gmake" | "make" => Some(Self::Make),
+            "powershell" | "pwsh" => Some(Self::PowerShell),
+            "pypy" | "python" => Some(Self::Python),
+            "jruby" | "ruby" => Some(Self::Ruby),
             _ => None,
         }
     }
 }
 
-/// A grammar together with mitos's queries for it. Besides the languages, Markdown's inline elements have a grammar of
-/// their own, which only Markdown injects.
+/// A grammar with its highlighting and injection queries. Markdown also injects a separate grammar for inline elements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Grammar {
     Language(Language),
@@ -160,7 +267,7 @@ impl Grammar {
     ///
     /// # Panics
     ///
-    /// If the grammar's ABI is too new for the tree-sitter library, or if the queries don't compile for the grammar.
+    /// If the grammar's ABI is incompatible with the tree-sitter library, or if the queries don't compile.
     /// The grammars and the queries are compiled into the crate, and a test loads every grammar, so neither happens in
     /// a build whose tests pass.
     pub(crate) fn config(self) -> &'static LanguageConfig {
@@ -181,6 +288,40 @@ impl Grammar {
                 Self::Language(Language::Tsx) => (tree_sitter_typescript::LANGUAGE_TSX, "tsx"),
                 Self::Language(Language::TypeScript) => (tree_sitter_typescript::LANGUAGE_TYPESCRIPT, "typescript"),
                 Self::Language(Language::Yaml) => (tree_sitter_yaml::LANGUAGE, "yaml"),
+                Self::Language(Language::Batch) => (tree_sitter_batch::LANGUAGE, "batch"),
+                Self::Language(Language::C) => (tree_sitter_c::LANGUAGE, "c"),
+                Self::Language(Language::Cpp) => (tree_sitter_cpp::LANGUAGE, "cpp"),
+                Self::Language(Language::Css) => (tree_sitter_css::LANGUAGE, "css"),
+                Self::Language(Language::Diff) => (tree_sitter_diff::LANGUAGE, "diff"),
+                Self::Language(Language::Dockerfile) => (tree_sitter_containerfile::LANGUAGE, "dockerfile"),
+                Self::Language(Language::GitIgnore) => (konomanoasa_tree_sitter_gitignore::LANGUAGE, "git-ignore"),
+                Self::Language(Language::Go) => (tree_sitter_go::LANGUAGE, "go"),
+                Self::Language(Language::GoMod) => (tree_sitter_gomod::LANGUAGE, "gomod"),
+                Self::Language(Language::GoSum) => (tree_sitter_gosum::LANGUAGE, "gosum"),
+                Self::Language(Language::GoTemplate) => (tree_sitter_go_template::LANGUAGE, "gotmpl"),
+                Self::Language(Language::GoWork) => (tree_sitter_gowork::LANGUAGE, "gowork"),
+                Self::Language(Language::Groovy) => (dekobon_tree_sitter_groovy::LANGUAGE, "groovy"),
+                Self::Language(Language::Hcl) => (tree_sitter_hcl::LANGUAGE, "hcl"),
+                Self::Language(Language::Helm) => (tree_sitter_go_template::LANGUAGE, "helm"),
+                Self::Language(Language::Html) => (tree_sitter_html::LANGUAGE, "html"),
+                Self::Language(Language::Ini) => (tree_sitter_ini::LANGUAGE, "ini"),
+                Self::Language(Language::Java) => (tree_sitter_java::LANGUAGE, "java"),
+                Self::Language(Language::Jinja) => (tree_sitter_jinja2::LANGUAGE, "jinja"),
+                Self::Language(Language::Kotlin) => (tree_sitter_kotlin::LANGUAGE, "kotlin"),
+                Self::Language(Language::PowerShell) => (tree_sitter_powershell::LANGUAGE, "powershell"),
+                Self::Language(Language::Properties) => (tree_sitter_properties::LANGUAGE, "properties"),
+                Self::Language(Language::Protobuf) => (tree_sitter_proto::LANGUAGE, "protobuf"),
+                Self::Language(Language::Python) => (tree_sitter_python::LANGUAGE, "python"),
+                Self::Language(Language::Requirements) => (tree_sitter_requirements::LANGUAGE, "pip-requirements"),
+                Self::Language(Language::Ruby) => (tree_sitter_ruby::LANGUAGE, "ruby"),
+                Self::Language(Language::Scss) => (tree_sitter_scss_modern::LANGUAGE, "scss"),
+                Self::Language(Language::Sql) => (tree_sitter_sequel::LANGUAGE, "sql"),
+                Self::Language(Language::Starlark) => (tree_sitter_starlark::LANGUAGE, "starlark"),
+                Self::Language(Language::Xml) => (tree_sitter_xml::LANGUAGE_XML, "xml"),
+                Self::Language(Language::GitAttributes) => (tree_sitter_gitattributes::LANGUAGE, "git-attributes"),
+                Self::Language(Language::Make) => (tree_sitter_make::LANGUAGE, "make"),
+                Self::Language(Language::Json5) => (tree_sitter_json5_orchard::LANGUAGE, "json5"),
+                Self::Language(Language::Mermaid) => (tree_sitter_mermaid::LANGUAGE, "mermaid"),
                 Self::MarkdownInline => (tree_sitter_md::INLINE_LANGUAGE, "markdown.inline"),
             };
             let tree_sitter_grammar = TreeSitterGrammar::try_from(language_fn)
@@ -209,16 +350,50 @@ impl Grammar {
         let language = match name.as_str() {
             "markdown.inline" => return Some(Self::MarkdownInline),
             "bash" | "sh" | "shell" | "zsh" => Language::Bash,
+            "bat" | "batch" | "cmd" => Language::Batch,
+            "c" => Language::C,
+            "c++" | "cc" | "cpp" => Language::Cpp,
+            "css" => Language::Css,
+            "diff" | "patch" => Language::Diff,
+            "containerfile" | "dockerfile" => Language::Dockerfile,
+            "git-attributes" | "gitattributes" => Language::GitAttributes,
+            "codeowners" | "git-ignore" | "gitignore" => Language::GitIgnore,
+            "go" | "golang" => Language::Go,
+            "go.mod" | "gomod" => Language::GoMod,
+            "go.sum" | "gosum" => Language::GoSum,
+            "gotmpl" | "gotemplate" => Language::GoTemplate,
+            "go.work" | "gowork" => Language::GoWork,
+            "gradle" | "groovy" => Language::Groovy,
+            "hcl" | "terraform" | "tf" | "tfvars" => Language::Hcl,
+            "helm" => Language::Helm,
+            "html" => Language::Html,
+            "ini" => Language::Ini,
+            "java" => Language::Java,
             "cjs" | "javascript" | "js" | "mjs" => Language::JavaScript,
+            "j2" | "jinja" | "jinja2" => Language::Jinja,
             "json" => Language::Json,
+            "json5" | "jsonc" => Language::Json5,
             "jsx" => Language::Jsx,
+            "kotlin" | "kt" | "kts" => Language::Kotlin,
+            "make" | "makefile" | "mk" => Language::Make,
             "markdown" | "md" => Language::Markdown,
+            "mermaid" | "mmd" => Language::Mermaid,
             "nix" => Language::Nix,
+            "powershell" | "ps1" | "pwsh" => Language::PowerShell,
+            "properties" => Language::Properties,
+            "proto" | "protobuf" => Language::Protobuf,
+            "py" | "python" | "python3" => Language::Python,
+            "pip-requirements" | "requirements" => Language::Requirements,
             "jjrevset" | "revset" => Language::Revset,
+            "rb" | "ruby" => Language::Ruby,
             "rs" | "rust" => Language::Rust,
+            "scss" => Language::Scss,
+            "sql" => Language::Sql,
+            "bazel" | "bzl" | "starlark" => Language::Starlark,
             "toml" => Language::Toml,
             "tsx" => Language::Tsx,
             "ts" | "typescript" => Language::TypeScript,
+            "svg" | "xml" => Language::Xml,
             "yaml" | "yml" => Language::Yaml,
             _ => return None,
         };

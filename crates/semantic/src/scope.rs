@@ -22,7 +22,7 @@ use std::ops::Range;
 
 use diff::FileDiff;
 use itertools::Itertools;
-use syntax::{Language, Node, Tree};
+use syntax::{Node, Tree};
 
 use crate::items::{AtomKind, Entry, entry_reader, is_blank, is_space};
 use crate::search::Side;
@@ -34,13 +34,13 @@ pub(crate) fn find<'tree>(
     diff: &FileDiff,
     old: &'tree Tree,
     new: &'tree Tree,
+    indentation_is_syntax: bool,
     budget: &mut Budget,
 ) -> Result<Scopes<'tree>, Unavailable> {
     let (old_text, new_text) = (old.text(), new.text());
     let trimmed = Changes::trimmed(diff);
     let old_paths = Paths::new(old.root(), trimmed.0.iter().map(|change| &change.old), budget)?;
     let new_paths = Paths::new(new.root(), trimmed.0.iter().map(|change| &change.new), budget)?;
-    let indentation_is_syntax = matches!(old.language(), Language::Yaml | Language::Markdown);
     let (pairs, mut uncovered) = pairs(
         &old_paths,
         old_text,
@@ -763,7 +763,7 @@ fn pairs<'tree>(
             && !(indentation_is_syntax && (indents(old_text, &change.old) || indents(new_text, &change.new)))
         {
             // A change of spaces between tokens changes no token, unless it is in an atom, joins or splits words of
-            // text between children, lies in an error node, or changes the indentation that nests YAML or Markdown.
+            // text between children, lies in an error node, or changes indentation that the grammar treats as syntax.
             continue;
         }
 

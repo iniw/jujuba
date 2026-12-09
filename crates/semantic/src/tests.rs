@@ -519,6 +519,24 @@ fn all_hunks(diff: &FileDiff) -> impl Iterator<Item = usize> + use<> {
         "+  «-» two",
     ],
 )]
+#[case::python_statement_moved_out_of_a_block(
+    Language::Python,
+    "if ready:\n    prepare()\n    send()\n",
+    "if ready:\n    prepare()\nsend()\n",
+    &["-    «send»()", "+«send»()"],
+)]
+#[case::starlark_statement_moved_out_of_a_function(
+    Language::Starlark,
+    "def f():\n    prepare()\n    send()\n",
+    "def f():\n    prepare()\nsend()\n",
+    &["-    «send»()", "+«send»()"],
+)]
+#[case::helm_key_moved_out_by_its_indentation(
+    Language::Helm,
+    "name: {{ .Release.Name }}\na:\n  b: 1\n  c: 2\n",
+    "name: {{ .Release.Name }}\na:\n  b: 1\nc: 2\n",
+    &["-  «c»: 2", "+«c»: 2"],
+)]
 fn the_semantic_mode_highlights_only_the_syntax_that_changed(
     #[case] language: Language,
     #[case] old: &str,
@@ -558,6 +576,18 @@ fn the_semantic_mode_highlights_only_the_syntax_that_changed(
 #[case::bash_translated_string(Language::Bash, "x=$\"a b\"\n", "x=$\"a  b\"\n", "$\"a b\"")]
 #[case::bash_heredoc(Language::Bash, "cat <<EOF\na b\nEOF\n", "cat <<EOF\na  b\nEOF\n", "a b")]
 #[case::markdown_code_span(Language::Markdown, "Run `a b` now.\n", "Run `a  b` now.\n", "`a b`")]
+#[case::go_string(
+    Language::Go,
+    "package main\nvar s = \"a b\"\n",
+    "package main\nvar s = \"a  b\"\n",
+    "\"a b\""
+)]
+#[case::hcl_string(Language::Hcl, "name = \"a b\"\n", "name = \"a  b\"\n", "\"a b\"")]
+#[case::html_attribute(Language::Html, "<p class=\"a b\">x</p>", "<p class=\"a  b\">x</p>", "\"a b\"")]
+#[case::html_text(Language::Html, "<pre>a b</pre>", "<pre>a  b</pre>", "a b")]
+#[case::hcl_heredoc(Language::Hcl, "a = <<EOF\na b\nEOF\n", "a = <<EOF\na  b\nEOF\n", "a b")]
+#[case::properties_value(Language::Properties, "key=a b\n", "key=a  b\n", "a b")]
+#[case::sql_literal(Language::Sql, "SELECT 'a b';\n", "SELECT 'a  b';\n", "'a b'")]
 fn changed_spaces_in_a_string_highlight_the_string(
     #[case] language: Language,
     #[case] old: &str,

@@ -24,6 +24,7 @@ syntax = { path = "crates/syntax" }
 arboard = "3"
 clap = { version = "4", features = ["derive"] }
 crossterm = "0.29"
+dekobon-tree-sitter-groovy = "0.7"
 derive_more = { version = "2", features = ["as_ref", "deref", "display", "from", "into"] }
 divan = "0.1"
 etcetera = "0.11"
@@ -41,6 +42,7 @@ jiff = "1"
 jj-cli = { version = "=0.48.0", default-features = false, features = ["git"] }
 jj-frontend = { version = "=0.48.0", features = ["git"] }
 jj-lib = { version = "=0.48.0", default-features = false, features = ["git"] }
+konomanoasa-tree-sitter-gitignore = "0.8"
 memchr = "2"
 notify-debouncer-mini = "0.8"
 nucleo-matcher = "0.3"
@@ -70,14 +72,45 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 tree-house = { path = "vendor/tree-house/highlighter", default-features = false }
 tree-house-bindings = { path = "vendor/tree-house/bindings", features = ["tree-sitter-language"] }
 tree-sitter-bash = "0.25"
+tree-sitter-batch = { git = "https://github.com/wharflab/tree-sitter-batch", rev = "2aa22f00d7f5bbe58556b8eef0b1fc1629508603" }
+tree-sitter-c = "0.24"
+tree-sitter-containerfile = "0.9"
+tree-sitter-cpp = { git = "https://github.com/tree-sitter/tree-sitter-cpp", rev = "c009222808634c1014f82438d4883753516a2c24" }
+tree-sitter-css = "0.25"
+tree-sitter-diff = { git = "https://github.com/the-mikedavis/tree-sitter-diff", rev = "ada384ac7bfc1307f32de474620120add29998fb" }
+tree-sitter-gitattributes = { git = "https://github.com/tree-sitter-grammars/tree-sitter-gitattributes", rev = "8aa2846322d8d4f0711156418a51edcb149ff66a" }
+tree-sitter-go = { git = "https://github.com/tree-sitter/tree-sitter-go", rev = "2346a3ab1bb3857b48b29d779a1ef9799a248cd7" }
+tree-sitter-go-template = { git = "https://github.com/neoden/tree-sitter-go-template", rev = "f52e6248b85c857df3912295df07de590dfd0668" }
+tree-sitter-gomod = { git = "https://github.com/camdencheek/tree-sitter-go-mod", rev = "2e886870578eeba1927a2dc4bd2e2b3f598c5f9a" }
+tree-sitter-gosum = { git = "https://github.com/tree-sitter-grammars/tree-sitter-go-sum", rev = "27816eb6b7315746ae9fcf711e4e1396dc1cf237" }
+tree-sitter-gowork = { git = "https://github.com/M0X-Labs/tree-sitter-go-work", rev = "acb0617bf7f4fda02c6217676cc64acb89536dc7" }
+tree-sitter-hcl = { git = "https://github.com/tree-sitter-grammars/tree-sitter-hcl", rev = "64ad62785d442eb4d45df3a1764962dafd5bc98b" }
+tree-sitter-html = { git = "https://github.com/tree-sitter/tree-sitter-html", rev = "73a3947324f6efddf9e17c0ea58d454843590cc0" }
+tree-sitter-ini = { git = "https://github.com/justinmk/tree-sitter-ini", rev = "e4018b5176132b4f3c5d6e61cea383f42288d0f5" }
+tree-sitter-java = { git = "https://github.com/tree-sitter/tree-sitter-java", rev = "e10607b45ff745f5f876bfa3e94fbcc6b44bdc11" }
 tree-sitter-javascript = "0.25"
+tree-sitter-jinja2 = "0.0"
 tree-sitter-jjrevset = { git = "https://github.com/bryceberger/tree-sitter-jjrevset", rev = "d9af23944b884ec528b505f41d81923bb3136a51" }
 tree-sitter-json = { git = "https://github.com/tree-sitter/tree-sitter-json", rev = "254c42a6476413b776221e03982ac8ae159eeb72" }
+tree-sitter-json5-orchard = "0.1"
+tree-sitter-kotlin = { git = "https://github.com/fwcd/tree-sitter-kotlin", rev = "d6af96d2e23ef0a8ff5ab512864378cf08fba311" }
+tree-sitter-make = "1.1"
 tree-sitter-md = "0.5"
+tree-sitter-mermaid = "0.3"
 tree-sitter-nix = { git = "https://github.com/numtide/tree-sitter-nix", rev = "381ec8d119d9d24fd345174e2dc7b2e90f5d2b05" }
+tree-sitter-powershell = "0.26"
+tree-sitter-properties = { git = "https://github.com/tree-sitter-grammars/tree-sitter-properties", rev = "6310671b24d4e04b803577b1c675d765cbd5773b" }
+tree-sitter-proto = "0.6"
+tree-sitter-python = { git = "https://github.com/tree-sitter/tree-sitter-python", rev = "26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64" }
+tree-sitter-requirements = "0.6"
+tree-sitter-ruby = { git = "https://github.com/tree-sitter/tree-sitter-ruby", rev = "ad907a69da0c8a4f7a943a7fe012712208da6dee" }
 tree-sitter-rust = "0.24"
+tree-sitter-scss-modern = "0.3"
+tree-sitter-sequel = "0.3"
+tree-sitter-starlark = "1"
 tree-sitter-toml-ng = "0.7"
 tree-sitter-typescript = "0.23"
+tree-sitter-xml = "0.7"
 tree-sitter-yaml = { git = "https://github.com/tree-sitter-grammars/tree-sitter-yaml", rev = "a1c4812a73ec5e089de8e441fdea3a921e8d5079" }
 unicode-segmentation = "1"
 unicode-width = "0.2"
@@ -126,10 +159,67 @@ opt-level = 2
 # map of a linked binary can't tell the grammars' archives apart, and dsymutil warns about each symbol that it looks for
 # in the wrong archive. Without debug info, the objects stay out of the debug map. Only the C code of these crates loses
 # its debug info, because their Rust code holds nothing but constants.
+[profile.dev.package.dekobon-tree-sitter-groovy]
+debug = false
+
+[profile.dev.package.konomanoasa-tree-sitter-gitignore]
+debug = false
+
 [profile.dev.package.tree-sitter-bash]
 debug = false
 
+[profile.dev.package.tree-sitter-batch]
+debug = false
+
+[profile.dev.package.tree-sitter-c]
+debug = false
+
+[profile.dev.package.tree-sitter-containerfile]
+debug = false
+
+[profile.dev.package.tree-sitter-cpp]
+debug = false
+
+[profile.dev.package.tree-sitter-css]
+debug = false
+
+[profile.dev.package.tree-sitter-diff]
+debug = false
+
+[profile.dev.package.tree-sitter-gitattributes]
+debug = false
+
+[profile.dev.package.tree-sitter-go-template]
+debug = false
+
+[profile.dev.package.tree-sitter-go]
+debug = false
+
+[profile.dev.package.tree-sitter-gomod]
+debug = false
+
+[profile.dev.package.tree-sitter-gosum]
+debug = false
+
+[profile.dev.package.tree-sitter-gowork]
+debug = false
+
+[profile.dev.package.tree-sitter-hcl]
+debug = false
+
+[profile.dev.package.tree-sitter-html]
+debug = false
+
+[profile.dev.package.tree-sitter-ini]
+debug = false
+
+[profile.dev.package.tree-sitter-java]
+debug = false
+
 [profile.dev.package.tree-sitter-javascript]
+debug = false
+
+[profile.dev.package.tree-sitter-jinja2]
 debug = false
 
 [profile.dev.package.tree-sitter-jjrevset]
@@ -138,19 +228,61 @@ debug = false
 [profile.dev.package.tree-sitter-json]
 debug = false
 
+[profile.dev.package.tree-sitter-json5-orchard]
+debug = false
+
+[profile.dev.package.tree-sitter-kotlin]
+debug = false
+
+[profile.dev.package.tree-sitter-make]
+debug = false
+
 [profile.dev.package.tree-sitter-md]
+debug = false
+
+[profile.dev.package.tree-sitter-mermaid]
 debug = false
 
 [profile.dev.package.tree-sitter-nix]
 debug = false
 
+[profile.dev.package.tree-sitter-powershell]
+debug = false
+
+[profile.dev.package.tree-sitter-properties]
+debug = false
+
+[profile.dev.package.tree-sitter-proto]
+debug = false
+
+[profile.dev.package.tree-sitter-python]
+debug = false
+
+[profile.dev.package.tree-sitter-requirements]
+debug = false
+
+[profile.dev.package.tree-sitter-ruby]
+debug = false
+
 [profile.dev.package.tree-sitter-rust]
+debug = false
+
+[profile.dev.package.tree-sitter-scss-modern]
+debug = false
+
+[profile.dev.package.tree-sitter-sequel]
+debug = false
+
+[profile.dev.package.tree-sitter-starlark]
 debug = false
 
 [profile.dev.package.tree-sitter-toml-ng]
 debug = false
 
 [profile.dev.package.tree-sitter-typescript]
+debug = false
+
+[profile.dev.package.tree-sitter-xml]
 debug = false
 
 [profile.dev.package.tree-sitter-yaml]

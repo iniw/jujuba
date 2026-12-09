@@ -10,7 +10,7 @@
 use std::{
     ops::Range,
     panic::{self, AssertUnwindSafe},
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -34,10 +34,6 @@ pub(super) struct Parser {
 
 impl Parser {
     pub(super) fn new() -> Self {
-        // Compiling the queries of every language takes about 230 ms, which the first parse of each language would
-        // spend within its deadline otherwise.
-        rayon::spawn(Language::load_all);
-
         Self {
             trees: Arc::new(super::cache(1024, 512 << 20, ByTreeWeight)),
             semantic: Arc::new(super::cache(1024, 256 << 20, BySemanticWeight)),
@@ -109,6 +105,11 @@ impl Parser {
         let text = text.as_ref().ok_or(PlainReason::Failed)?;
         let (language, cancel) = (request.language, &*request.cancel);
         let parse = || -> Result<FileTrees, ParseError> {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(ParseError::Cancelled);
+            }
+            language.load();
+
             let old = match &shape.old_id {
                 None => None,
                 Some(id) => Some(self.cached(id, language, || {

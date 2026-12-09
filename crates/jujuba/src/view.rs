@@ -279,6 +279,9 @@ pub mod theme {
             Kind::Strong => Style::new().add_modifier(Modifier::BOLD),
             Kind::Strikethrough => Style::new().add_modifier(Modifier::CROSSED_OUT),
             Kind::Link => color(Color::Cyan).add_modifier(Modifier::UNDERLINED),
+            Kind::DiffAddition => ADDED,
+            Kind::DiffDeletion => REMOVED,
+            Kind::DiffChange => color(Color::Yellow),
             Kind::Operator | Kind::Punctuation | Kind::Variable | Kind::Property => Style::new(),
         }
     }

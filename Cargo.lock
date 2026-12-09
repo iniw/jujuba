@@ -818,6 +818,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dekobon-tree-sitter-groovy"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1ceda7c631cb32508d968507a7416cf3520c57ccdfed6cacc24cbb01a16c293"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "deltae"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3088,6 +3098,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "konomanoasa-tree-sitter-gitignore"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a72d76868a9435bb0f6a5224e5601d68ab6034097c0b35b8784b2860649e7293"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5175,10 +5195,12 @@ dependencies = [
 name = "syntax"
 version = "0.1.0"
 dependencies = [
+ "dekobon-tree-sitter-groovy",
  "divan",
  "gix-imara-diff",
  "indoc",
  "itertools 0.15.0",
+ "konomanoasa-tree-sitter-gitignore",
  "proptest",
  "ropey",
  "rstest",
@@ -5187,14 +5209,45 @@ dependencies = [
  "tree-house",
  "tree-house-bindings",
  "tree-sitter-bash",
+ "tree-sitter-batch",
+ "tree-sitter-c",
+ "tree-sitter-containerfile",
+ "tree-sitter-cpp",
+ "tree-sitter-css",
+ "tree-sitter-diff",
+ "tree-sitter-gitattributes",
+ "tree-sitter-go",
+ "tree-sitter-go-template",
+ "tree-sitter-gomod",
+ "tree-sitter-gosum",
+ "tree-sitter-gowork",
+ "tree-sitter-hcl",
+ "tree-sitter-html",
+ "tree-sitter-ini",
+ "tree-sitter-java",
  "tree-sitter-javascript",
+ "tree-sitter-jinja2",
  "tree-sitter-jjrevset",
  "tree-sitter-json",
+ "tree-sitter-json5-orchard",
+ "tree-sitter-kotlin",
+ "tree-sitter-make",
  "tree-sitter-md",
+ "tree-sitter-mermaid",
  "tree-sitter-nix",
+ "tree-sitter-powershell",
+ "tree-sitter-properties",
+ "tree-sitter-proto",
+ "tree-sitter-python",
+ "tree-sitter-requirements",
+ "tree-sitter-ruby",
  "tree-sitter-rust",
+ "tree-sitter-scss-modern",
+ "tree-sitter-sequel",
+ "tree-sitter-starlark",
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
+ "tree-sitter-xml",
  "tree-sitter-yaml",
 ]
 
@@ -5617,10 +5670,167 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-batch"
+version = "0.11.1"
+source = "git+https://github.com/wharflab/tree-sitter-batch?rev=2aa22f00d7f5bbe58556b8eef0b1fc1629508603#2aa22f00d7f5bbe58556b8eef0b1fc1629508603"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-c"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-containerfile"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4811d55a5a2c32bb024b441c32b7417c3ec1af1a080a25fa20d321627b65a2b"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-cpp"
+version = "0.23.4"
+source = "git+https://github.com/tree-sitter/tree-sitter-cpp?rev=c009222808634c1014f82438d4883753516a2c24#c009222808634c1014f82438d4883753516a2c24"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-css"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-diff"
+version = "0.2.0"
+source = "git+https://github.com/the-mikedavis/tree-sitter-diff?rev=ada384ac7bfc1307f32de474620120add29998fb#ada384ac7bfc1307f32de474620120add29998fb"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-gitattributes"
+version = "0.2.0"
+source = "git+https://github.com/tree-sitter-grammars/tree-sitter-gitattributes?rev=8aa2846322d8d4f0711156418a51edcb149ff66a#8aa2846322d8d4f0711156418a51edcb149ff66a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-go"
+version = "0.25.0"
+source = "git+https://github.com/tree-sitter/tree-sitter-go?rev=2346a3ab1bb3857b48b29d779a1ef9799a248cd7#2346a3ab1bb3857b48b29d779a1ef9799a248cd7"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-go-template"
+version = "0.19.5"
+source = "git+https://github.com/neoden/tree-sitter-go-template?rev=f52e6248b85c857df3912295df07de590dfd0668#f52e6248b85c857df3912295df07de590dfd0668"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-gomod"
+version = "1.1.1"
+source = "git+https://github.com/camdencheek/tree-sitter-go-mod?rev=2e886870578eeba1927a2dc4bd2e2b3f598c5f9a#2e886870578eeba1927a2dc4bd2e2b3f598c5f9a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-gosum"
+version = "1.0.0"
+source = "git+https://github.com/tree-sitter-grammars/tree-sitter-go-sum?rev=27816eb6b7315746ae9fcf711e4e1396dc1cf237#27816eb6b7315746ae9fcf711e4e1396dc1cf237"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-gowork"
+version = "0.0.1"
+source = "git+https://github.com/M0X-Labs/tree-sitter-go-work?rev=acb0617bf7f4fda02c6217676cc64acb89536dc7#acb0617bf7f4fda02c6217676cc64acb89536dc7"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-hcl"
+version = "1.2.0"
+source = "git+https://github.com/tree-sitter-grammars/tree-sitter-hcl?rev=64ad62785d442eb4d45df3a1764962dafd5bc98b#64ad62785d442eb4d45df3a1764962dafd5bc98b"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-html"
+version = "0.23.2"
+source = "git+https://github.com/tree-sitter/tree-sitter-html?rev=73a3947324f6efddf9e17c0ea58d454843590cc0#73a3947324f6efddf9e17c0ea58d454843590cc0"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-ini"
+version = "1.4.0"
+source = "git+https://github.com/justinmk/tree-sitter-ini?rev=e4018b5176132b4f3c5d6e61cea383f42288d0f5#e4018b5176132b4f3c5d6e61cea383f42288d0f5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-java"
+version = "0.23.5"
+source = "git+https://github.com/tree-sitter/tree-sitter-java?rev=e10607b45ff745f5f876bfa3e94fbcc6b44bdc11#e10607b45ff745f5f876bfa3e94fbcc6b44bdc11"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-javascript"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-jinja2"
+version = "0.0.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "124f888283869ed15d544d840b908551d9a5d58c326395236df2492873ee1f86"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -5645,16 +5855,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-json5-orchard"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecb71fe4383d29e072892c461e5089e334aa07f9b1e61ad2b02adb11d9009863"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-kotlin"
+version = "0.4.0"
+source = "git+https://github.com/fwcd/tree-sitter-kotlin?rev=d6af96d2e23ef0a8ff5ab512864378cf08fba311#d6af96d2e23ef0a8ff5ab512864378cf08fba311"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
+name = "tree-sitter-make"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5998dc7cbcbdab19fae8aefef982bf2d6544513d8d2e69cc44aec4c63810104"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-md"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ed661bfe3c264961425f77cd89ad2998bf5d629e71ce8bab1e5d7e940d6246e"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-mermaid"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3479bf0b6149b66c2ae7783daa9366ebccc9694ac7fe8fa61779257bd939058"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -5670,10 +5919,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-powershell"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa49d15e5b291030a548447445e0547992eff1438e7cd9133bfec99a9ba962a9"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-properties"
+version = "0.3.0"
+source = "git+https://github.com/tree-sitter-grammars/tree-sitter-properties?rev=6310671b24d4e04b803577b1c675d765cbd5773b#6310671b24d4e04b803577b1c675d765cbd5773b"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-proto"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968b11baece8316bb26363c0c2c54900c35b71d4e85e5617dda2687bc4368c2d"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-python"
+version = "0.25.0"
+source = "git+https://github.com/tree-sitter/tree-sitter-python?rev=26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64#26855eabccb19c6abf499fbc5b8dc7cc9ab8bc64"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-requirements"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed29064ba695cb72a992d9f3fd9678a1000fd619954f0bc62afd937c61d9bbba"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-ruby"
+version = "0.23.1"
+source = "git+https://github.com/tree-sitter/tree-sitter-ruby?rev=ad907a69da0c8a4f7a943a7fe012712208da6dee#ad907a69da0c8a4f7a943a7fe012712208da6dee"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-rust"
 version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-scss-modern"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e8c578fc59efc3a4800927416842bf9e0b645b577049f48ac1040a2fbf6d759"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-sequel"
+version = "0.3.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "711e236e1ae0708f911d8413c3b5656f522416cba683ea91589aebc49eda1b5a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-starlark"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8934f282d085cc4b9ee28aa688aa3fbe8aa3766201c2a6252f411d45b4c3a721"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -5694,6 +6030,16 @@ name = "tree-sitter-typescript"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-xml"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e670041f591d994f54d597ddcd8f4ebc930e282c4c76a42268743b71f0c8b6b3"
 dependencies = [
  "cc",
  "tree-sitter-language",

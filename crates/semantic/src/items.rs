@@ -11,7 +11,7 @@ use std::iter;
 use std::ops::Range;
 
 use itertools::Either;
-use syntax::Node;
+use syntax::{Language, Node};
 use xxhash_rust::xxh3::{Xxh3Default, xxh3_64_with_seed};
 
 use crate::{Budget, Failure, FallbackReason};
@@ -349,33 +349,50 @@ impl AtomKind {
         }
 
         let kind = node.kind();
-        // The kinds of strings in the grammars that the `syntax` crate has, which the test
-        // `changed_spaces_in_a_string_highlight_the_string` covers by language.
-        const STRINGS: &[&str] = &[
-            "ansi_c_string",
-            "block_scalar",
-            "char_literal",
-            "code_span",
-            "double_quote_scalar",
-            "heredoc_body",
-            "indented_string_expression",
-            "raw_string",
-            "raw_string_literal",
-            "single_quote_scalar",
-            "string",
-            "string_expression",
-            "string_literal",
-            "template_string",
-            "translated_string",
-        ];
-
-        if kind.ends_with("comment") {
-            Some(Self::Comment)
-        } else if STRINGS.contains(&kind) {
-            Some(Self::String)
-        } else {
-            None
+        if kind.ends_with("comment") || kind == "Comment" {
+            return Some(Self::Comment);
         }
+
+        // Some grammars use the same name for text values that other grammars use for structured nodes.
+        let is_string = match kind {
+            "literal" => node.language() == Language::Sql,
+            "text" => matches!(node.language(), Language::GoTemplate | Language::Html),
+            "value" => matches!(node.language(), Language::Ini | Language::Properties),
+            "AttValue"
+            | "CharData"
+            | "ansi_c_string"
+            | "bare_string"
+            | "block_scalar"
+            | "char_literal"
+            | "code_span"
+            | "double_quote_scalar"
+            | "double_quoted_string"
+            | "expandable_here_string_literal"
+            | "expandable_string_literal"
+            | "heredoc_body"
+            | "indented_string_expression"
+            | "interpreted_string_literal"
+            | "json_string"
+            | "quoted_attribute_value"
+            | "quoted_string"
+            | "quoted_template"
+            | "raw_string"
+            | "raw_string_literal"
+            | "rune_literal"
+            | "single_quote_scalar"
+            | "single_quoted_string"
+            | "string"
+            | "string_expression"
+            | "string_lit"
+            | "string_literal"
+            | "string_value"
+            | "template_literal"
+            | "template_string"
+            | "translated_string" => true,
+            _ => false,
+        };
+
+        is_string.then_some(Self::String)
     }
 
     /// The hash of an atom of this kind with `text`, which is the same for atoms that the search considers unchanged.
