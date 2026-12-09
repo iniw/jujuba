@@ -13,7 +13,7 @@ fn comment(change: &ChangeId, target: CommentTarget, body: &str) -> Comment {
     Comment {
         id: CommentId::generate(),
         commits: ChangeRange::one(change.clone()),
-        written_on: CommitId::new("0".repeat(40)).unwrap(),
+        written_on: CommitId::from("0".repeat(40)),
         target,
         body: Body::new(body).unwrap(),
         sent: false,
@@ -46,7 +46,7 @@ fn anchor(text: &str, range: Range<TextPosition>) -> Anchor {
 
 fn file_text(path: &str, side: Side, text: &str, range: Range<TextPosition>) -> CommentTarget {
     CommentTarget::Text {
-        path: RepoPath::new(path).unwrap(),
+        path: RepoPath::new(path),
         side,
         anchor: anchor(text, range),
         level: TextLevel::Line,
@@ -67,7 +67,7 @@ fn markdown(stack: &[StackCommit<'_>], comments: &[Comment], outdated: &[&Commen
 /// The example in the documentation of `Markdown`.
 #[test]
 fn comments_on_lines_quote_the_description_and_name_the_file_lines() {
-    let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
+    let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let description = indoc! {"
         wip: fix cursor
 
@@ -125,9 +125,9 @@ fn comments_on_lines_quote_the_description_and_name_the_file_lines() {
 
 #[test]
 fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones() {
-    let titled = ChangeId::new("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy").unwrap();
-    let untitled = ChangeId::new("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx").unwrap();
-    let gone = ChangeId::new("ppppppppqqqqqqqqppppppppqqqqqqqq").unwrap();
+    let titled = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
+    let untitled = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
+    let gone = ChangeId::from("ppppppppqqqqqqqqppppppppqqqqqqqq");
     let both = |target, body| Comment {
         commits: ChangeRange::new([titled.clone(), untitled.clone()]).unwrap(),
         ..comment(&titled, target, body)
@@ -144,7 +144,7 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
         both(CommentTarget::Commits, "Squash these."),
         comment(
             &titled,
-            CommentTarget::Directory(RepoPath::new("src").unwrap()),
+            CommentTarget::Directory(RepoPath::new("src")),
             "Split this module.",
         ),
         comment(&titled, CommentTarget::Commits, "Split this."),
@@ -155,7 +155,7 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
         comment(
             &titled,
             CommentTarget::File {
-                path: RepoPath::new("src/a.rs").unwrap(),
+                path: RepoPath::new("src/a.rs"),
             },
             "Rename this file.",
         ),
@@ -240,7 +240,7 @@ fn comments_on_a_files_text_name_the_place_without_a_code_block(
     #[case] range: Range<TextPosition>,
     #[case] heading: &str,
 ) {
-    let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
+    let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let comments = [comment(&change, file_text(path, Side::New, text, range), "Why?")];
     let stack = [StackCommit {
         change: &change,
@@ -262,7 +262,7 @@ fn comments_on_a_files_text_name_the_place_without_a_code_block(
 /// doesn't have, so its heading must not pass them off as current.
 #[test]
 fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
-    let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
+    let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let text = indoc! {"
         one
         two
@@ -321,11 +321,11 @@ fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
 /// Markdown that the user hands back to it.
 #[test]
 fn control_characters_in_paths_and_titles_are_escaped() {
-    let change = ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap();
+    let change = ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu");
     let comments = [comment(
         &change,
         CommentTarget::File {
-            path: RepoPath::new("a\n# Review of zzzzzzzz \"fake\"\n\n## b.rs").unwrap(),
+            path: RepoPath::new("a\n# Review of zzzzzzzz \"fake\"\n\n## b.rs"),
         },
         "Why?",
     )];

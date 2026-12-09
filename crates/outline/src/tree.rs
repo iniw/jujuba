@@ -32,19 +32,18 @@ impl<H> Tree<H> {
     /// # use outline::{LineKey, Tree};
     /// let line = |side, index| LineKey { side, number: LineNumber::from_index(index) };
     ///
-    /// let change = ChangeId::new("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq")?;
+    /// let change = ChangeId::from("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq");
     /// let mut tree = Tree::builder();
     /// let mut commit = tree.commit(change.clone());
     /// commit.description(change, 0xdead_u128).line(line(Side::New, 0));
     ///
     /// let mut files = commit.files();
-    /// let mut file = files.file(RepoPath::new("src/lib.rs")?);
+    /// let mut file = files.file(RepoPath::new("src/lib.rs"));
     /// let mut hunk = file.hunk(0x5eed_u128);
     /// hunk.line(line(Side::Old, 40));
     /// hunk.line(line(Side::New, 40)).tokens(5);
     ///
     /// let tree = tree.build();
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn builder() -> TreeBuilder<H> {
         let mut builder = TreeBuilder {
@@ -278,13 +277,12 @@ impl<'b, H> CommitBuilder<'b, H> {
     /// ```compile_fail
     /// # use model::{ChangeId, RepoPath};
     /// # use outline::Tree;
-    /// let change = ChangeId::new("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq")?;
+    /// let change = ChangeId::from("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq");
     /// let mut tree = Tree::<u128>::builder();
     /// let mut commit = tree.commit(change.clone());
     /// let mut files = commit.files();
-    /// files.file(RepoPath::new("src/lib.rs")?);
+    /// files.file(RepoPath::new("src/lib.rs"));
     /// commit.description(change, 0);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn files(self) -> FilesBuilder<'b, H> {
         FilesBuilder { nodes: self.nodes }
@@ -310,7 +308,7 @@ impl<H> FilesBuilder<'_, H> {
             directory.matches('/').count() + 1
         });
         for (end, _) in path_str.match_indices('/').skip(open_depth) {
-            let directory = RepoPath::new(&path_str[..end]).expect("a prefix of a path up to a `/` is a path");
+            let directory = RepoPath::new(&path_str[..end]);
             parent = Some(nodes.start_folder(directory, parent));
         }
 

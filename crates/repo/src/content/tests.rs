@@ -17,7 +17,7 @@ use crate::{
 
 /// The path of the file `a`.
 fn path_a() -> RepoPath {
-    RepoPath::new("a").expect("the path is valid")
+    RepoPath::new("a")
 }
 
 #[tokio::test]

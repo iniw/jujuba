@@ -131,14 +131,12 @@ impl WatchedPaths {
             if let Ok(path) = path.strip_prefix(&self.root)
                 && let Some(path) = path.to_str()
             {
-                match RepoPath::new(path.replace(std::path::MAIN_SEPARATOR, "/")) {
-                    Ok(path) => {
-                        changed.insert(path);
-                    }
-
+                if path.is_empty() {
                     // The root directory has no path of a file, and its change doesn't say which of its files
                     // changed, so a snapshot examines all of them.
-                    Err(_) => root_changed = true,
+                    root_changed = true;
+                } else {
+                    changed.insert(RepoPath::new(path.replace(std::path::MAIN_SEPARATOR, "/")));
                 }
             }
         }

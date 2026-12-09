@@ -832,7 +832,8 @@ impl App {
                             let from: &str = from.as_ref();
                             let below = from.strip_prefix(written_path.as_ref() as &str)?.strip_prefix('/')?;
                             let to: &str = to.as_ref();
-                            RepoPath::new(to.strip_suffix(below)?.strip_suffix('/')?).ok()
+                            let dir = to.strip_suffix(below)?.strip_suffix('/')?;
+                            (!dir.is_empty()).then(|| RepoPath::new(dir))
                         })
                         .all_equal_value()
                         .map_or(Cow::Borrowed(written_path), Cow::Owned),

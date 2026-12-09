@@ -55,7 +55,7 @@ fn notifications_until(
 fn reports(notification: &Notification, path: &str) -> bool {
     matches!(
         &notification.paths,
-        ChangedPaths::Paths(paths) if paths.contains(&RepoPath::new(path).expect("the path is valid"))
+        ChangedPaths::Paths(paths) if paths.contains(&RepoPath::new(path))
     )
 }
 

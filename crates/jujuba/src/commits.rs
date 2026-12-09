@@ -278,7 +278,7 @@ impl CommitModel {
     pub(crate) fn add_to(&self, tree: &mut TreeBuilder<HunkId>) {
         let mut commit = tree.commit(self.change.clone());
         if let Some(model) = self.description() {
-            let mut hunk = commit.description(model.change.clone(), HunkId::from(u128::from(model.hash)));
+            let mut hunk = commit.description(model.change.clone(), u128::from(model.hash));
             match &model.lines {
                 DescriptionLines::Text { token_counts, .. } if !token_counts.is_empty() => {
                     for (index, &token_count) in token_counts.iter().enumerate() {

@@ -136,7 +136,7 @@ async fn the_first_snapshot_completes_the_stack_that_opening_returns() {
 }
 
 #[rstest]
-#[case::changed_paths(ChangedPaths::Paths([RepoPath::new("a").expect("the path is valid")].into()))]
+#[case::changed_paths(ChangedPaths::Paths([RepoPath::new("a")].into()))]
 #[case::unknown_changes(ChangedPaths::Unknown)]
 #[tokio::test]
 async fn a_snapshot_sees_a_file_written_in_the_working_copy_without_changing_jj_state(#[case] changed: ChangedPaths) {
@@ -891,7 +891,7 @@ async fn a_snapshot_finds_a_file_that_the_agent_renamed(#[case] notification: No
         .expect("the copies apply")
         .expect("the copies change the files");
     let renamed = CopySource {
-        path: RepoPath::new("old").expect("the path is valid"),
+        path: RepoPath::new("old"),
         kind: CopyKind::Rename,
     };
     assert_eq!(sources(&stack), [("new".to_owned(), Some(renamed))]);

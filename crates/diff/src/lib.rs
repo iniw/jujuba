@@ -174,7 +174,7 @@ impl FileDiff {
             rows_hashes.push(rows_hasher.digest128());
             hunks.push(HunkData {
                 // A placeholder, until the loop below knows how many hunks have the same rows.
-                id: HunkId::from(0),
+                id: 0,
                 old_lines: old_range.start + common.prefix_line_count..old_range.end + common.prefix_line_count,
                 new_lines: new_range.start + common.prefix_line_count..new_range.end + common.prefix_line_count,
                 rows: first_row..rows.len(),
@@ -193,7 +193,7 @@ impl FileDiff {
             id.update(&hunk_counts_by_rows[&rows_hash].to_le_bytes());
             id.update(&earlier_hunks.to_le_bytes());
             *earlier_hunks += 1;
-            hunk.id = HunkId::from(id.digest128());
+            hunk.id = id.digest128();
         }
 
         // An empty range of lines starts where the next line starts, or where the lines end.

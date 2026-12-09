@@ -22,7 +22,7 @@ pub(crate) fn file(path: &str, old: &[u8], new: &[u8]) -> FileModel {
     let diff = PreparedDiff::new(Some(version(&old)), Some(version(&new)), limits);
 
     FileModel {
-        path: RepoPath::new(path).expect("the path is valid"),
+        path: RepoPath::new(path),
         status: FileStatus::Modified,
         key: DiffKey {
             before: None,
@@ -36,7 +36,7 @@ pub(crate) fn file(path: &str, old: &[u8], new: &[u8]) -> FileModel {
 
 fn commit(description: &str, files: Vec<FileModel>) -> CommitModel {
     CommitModel::new(
-        ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").expect("the change ID is valid"),
+        ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu"),
         description,
         CommitDetails::default(),
         files,

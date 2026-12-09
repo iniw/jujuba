@@ -51,7 +51,7 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
     app.keys("l").await;
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/c.rs").unwrap())]
+        [PathStep::File(RepoPath::new("src/c.rs"))]
     );
     app.keys("h").await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
@@ -82,7 +82,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("m").unwrap()),
+            PathStep::File(RepoPath::new("m")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -90,7 +90,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("o").unwrap()),
+            PathStep::File(RepoPath::new("o")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -189,7 +189,7 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("f").unwrap()),
+            PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: hunk, count: 2 },
         ]
     );

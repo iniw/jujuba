@@ -79,7 +79,7 @@ fn written(paths: impl IntoIterator<Item = String>) -> Notification {
         paths: ChangedPaths::Paths(
             paths
                 .into_iter()
-                .map(|path| RepoPath::new(path).expect("the path is valid"))
+                .map(RepoPath::new)
                 .collect(),
         ),
     }

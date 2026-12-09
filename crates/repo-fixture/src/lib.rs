@@ -630,7 +630,7 @@ impl Commit {
     /// The ID of the commit's change, which stays the same when [`TestRepo::rewrite`] rewrites the commit.
     pub fn change_id(&self) -> ChangeId {
         // The repository is stored in Git, and jj's Git backend gives every change an ID of 16 bytes.
-        ChangeId::new(self.0.change_id().reverse_hex()).expect("jj's Git backend makes change IDs of 16 bytes")
+        ChangeId::from(self.0.change_id().reverse_hex())
     }
 
     /// The ID of the commit, in hex.

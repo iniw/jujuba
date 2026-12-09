@@ -566,7 +566,7 @@ pub fn whole_file_hunk(old: Option<&[u8]>, new: Option<&[u8]>) -> HunkId {
         }
     }
 
-    hasher.digest128().into()
+    hasher.digest128()
 }
 
 /// The marks of one change, as [`Marks`] holds them.

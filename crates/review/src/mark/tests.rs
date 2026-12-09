@@ -7,11 +7,11 @@ use crate::{
 };
 
 fn change() -> ChangeId {
-    ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").expect("the change ID is valid")
+    ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu")
 }
 
 fn repo_path(path: &str) -> RepoPath {
-    RepoPath::new(path).expect("the path is valid")
+    RepoPath::new(path)
 }
 
 /// The marks of the description `description`, if any, and of several hunks in each of several files.
@@ -23,14 +23,14 @@ fn marks(description: Option<&str>, files: &[(&str, &[u128])]) -> ChangeMarks {
             .iter()
             .map(|&(path, hunks)| FileMarks {
                 path: repo_path(path),
-                hunks: hunks.iter().copied().map(HunkId::from).collect(),
+                hunks: hunks.to_vec(),
             })
             .collect(),
     }
 }
 
 fn hunks(hunks: &[u128]) -> impl Iterator<Item = HunkId> {
-    hunks.iter().copied().map(HunkId::from)
+    hunks.iter().copied()
 }
 
 /// The marks of the first change, loaded with `marks`.
@@ -48,8 +48,8 @@ fn a_hunk_counts_as_reviewed_only_under_its_marked_id() {
     // A rewrite that changed hunk 2 of `a.rs` would give it a new ID, such as 4, which has no mark.
     let reviewed = all.of(&change()).unwrap();
 
-    assert!(reviewed.is_hunk_reviewed(&repo_path("a.rs"), 1.into()));
-    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 4.into()));
+    assert!(reviewed.is_hunk_reviewed(&repo_path("a.rs"), 1));
+    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 4));
     assert_eq!(
         reviewed
             .file_progress(&repo_path("a.rs"), Some(hunks(&[1, 4])))
@@ -65,15 +65,15 @@ fn a_hunk_counts_as_reviewed_only_under_its_marked_id() {
 
 #[test]
 fn a_mark_belongs_to_its_change_and_path() {
-    let other = ChangeId::new("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu").expect("the change ID is valid");
+    let other = ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu");
     let mut all = loaded(marks(None, &[("a.rs", &[1])]));
     all.load([other.clone()], Vec::new(), []);
 
-    assert!(!all.of(&other).unwrap().is_hunk_reviewed(&repo_path("a.rs"), 1.into()));
+    assert!(!all.of(&other).unwrap().is_hunk_reviewed(&repo_path("a.rs"), 1));
     assert!(
         !all.of(&change())
             .unwrap()
-            .is_hunk_reviewed(&repo_path("b.rs"), 1.into())
+            .is_hunk_reviewed(&repo_path("b.rs"), 1)
     );
 }
 
@@ -108,11 +108,11 @@ fn the_description_hash_is_stable() {
 #[test]
 fn the_whole_file_hunk_is_stable() {
     assert_eq!(
-        u128::from(whole_file_hunk(Some(b"old"), Some(b"new"))),
+        whole_file_hunk(Some(b"old"), Some(b"new")),
         0x6419_e682_06c9_0772_23bd_2bd5_a177_0215
     );
     assert_eq!(
-        u128::from(whole_file_hunk(None, Some(b"new"))),
+        whole_file_hunk(None, Some(b"new")),
         0xb198_d8dd_f78a_7308_8b85_398d_ecbb_66fd
     );
 }
@@ -137,8 +137,8 @@ fn only_loaded_changes_have_a_reviewed_state_and_loading_again_keeps_it() {
     );
 
     let reviewed = all.of(&change()).unwrap();
-    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 1.into()));
-    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 2.into()));
+    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 1));
+    assert!(!reviewed.is_hunk_reviewed(&repo_path("a.rs"), 2));
     assert_eq!(reviewed.reviewed_version(), Some(&ReviewedVersion::new(*b"version")));
 }
 
@@ -146,7 +146,7 @@ fn only_loaded_changes_have_a_reviewed_state_and_loading_again_keeps_it() {
 /// mark from the change that holds it.
 #[test]
 fn the_marks_of_a_change_rewritten_into_another_count_for_it() {
-    let squashed = ChangeId::new("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz").expect("the change ID is valid");
+    let squashed = ChangeId::from("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz");
     let mut all = Marks::default();
     let squashed_marks = ChangeMarks {
         change: squashed.clone(),
@@ -160,7 +160,7 @@ fn the_marks_of_a_change_rewritten_into_another_count_for_it() {
     all.set_rewritten([(change(), vec![squashed])]);
 
     let reviewed = all.of(&change()).unwrap();
-    assert!(reviewed.is_hunk_reviewed(&repo_path("b.rs"), 2.into()));
+    assert!(reviewed.is_hunk_reviewed(&repo_path("b.rs"), 2));
     assert!(
         reviewed
             .file_progress(&repo_path("b.rs"), Some(hunks(&[2])))
@@ -186,7 +186,7 @@ fn steps() -> [ChangeId; 4] {
         "pppppppppppppppppppppppppppppppp",
         "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
     ]
-    .map(|id| ChangeId::new(id).expect("the change ID is valid"))
+    .map(ChangeId::from)
 }
 
 /// The marks of the hunks `hunks` of `a.rs` in `change`.
@@ -204,7 +204,7 @@ fn fold(marked: &[ChangeMarks]) -> Marks {
     let [second, third, fourth, fifth] = steps();
     let step = |change: &ChangeId, hunk: u128, steps: Vec<FoldStep>| FoldStep {
         change: change.clone(),
-        hunks: vec![hunk.into()],
+        hunks: vec![hunk],
         steps,
     };
     let mut all = Marks::default();
@@ -250,7 +250,7 @@ fn a_folded_file_is_reviewed_while_each_step_is(#[case] marked: Vec<(usize, Vec<
     let all = fold(&marked);
 
     let of_change = all.of(&change()).unwrap();
-    assert_eq!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 1.into()), reviewed);
+    assert_eq!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 1), reviewed);
     assert_eq!(
         of_change
             .file_progress(&repo_path("a.rs"), Some(hunks(&[1, 2, 3])))
@@ -268,7 +268,7 @@ fn a_folded_file_follows_the_marks_of_its_steps() {
     let is_reviewed = |all: &Marks| {
         all.of(&change())
             .unwrap()
-            .is_hunk_reviewed(&repo_path("a.rs"), 2.into())
+            .is_hunk_reviewed(&repo_path("a.rs"), 2)
     };
     assert!(!is_reviewed(&all));
 
@@ -313,6 +313,6 @@ fn unmarking_a_hunk_of_a_folded_file_removes_the_marks_of_its_steps_and_keeps_it
     all.remove(&unmarking.removed);
     all.insert(&[unmarking.kept]);
     let of_change = all.of(&change()).unwrap();
-    assert!(!of_change.is_hunk_reviewed(&repo_path("a.rs"), 1.into()));
-    assert!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 2.into()));
+    assert!(!of_change.is_hunk_reviewed(&repo_path("a.rs"), 1));
+    assert!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 2));
 }

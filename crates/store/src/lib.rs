@@ -18,9 +18,7 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::{
-    ChangeId, CommitId, HunkId, InvalidChangeId, InvalidCommitId, InvalidRepoPath, LineNumber, RepoPath, TextPosition,
-};
+use model::{ChangeId, CommitId, LineNumber, RepoPath, TextPosition};
 use review::{
     Anchor, AnchorError, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks,
     InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
@@ -173,38 +171,34 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
 
-        let descriptions = descriptions.into_iter().map(|row| {
-            Ok(ChangeMarks {
-                change: ChangeId::new(row.change_id)?,
-                description_hash: Some(DescriptionHash::from(decode_u128(&row.hash))),
-                files: Vec::new(),
-            })
+        let descriptions = descriptions.into_iter().map(|row| ChangeMarks {
+            change: ChangeId::from(row.change_id),
+            description_hash: Some(DescriptionHash::from(decode_u128(&row.hash))),
+            files: Vec::new(),
         });
-        let files = files.into_iter().map(|row| {
-            Ok(ChangeMarks {
-                change: ChangeId::new(row.change_id)?,
-                description_hash: None,
-                files: vec![FileMarks {
-                    path: RepoPath::new(row.path)?,
-                    hunks: row
-                        .hunks
-                        .as_bytes()
-                        .chunks(32)
-                        .map(|hex| {
-                            let hex = str::from_utf8(hex).expect("`hex` returns ASCII");
-                            HunkId::from(u128::from_str_radix(hex, 16).expect("`hex` returns hexadecimal digits"))
-                        })
-                        .collect(),
-                }],
-            })
+        let files = files.into_iter().map(|row| ChangeMarks {
+            change: ChangeId::from(row.change_id),
+            description_hash: None,
+            files: vec![FileMarks {
+                path: RepoPath::new(row.path),
+                hunks: row
+                    .hunks
+                    .as_bytes()
+                    .chunks(32)
+                    .map(|hex| {
+                        let hex = str::from_utf8(hex).expect("`hex` returns ASCII");
+                        u128::from_str_radix(hex, 16).expect("`hex` returns hexadecimal digits")
+                    })
+                    .collect(),
+            }],
         });
 
         Ok(StoredMarks {
-            marks: descriptions.chain(files).collect::<Result<_, Error>>()?,
+            marks: descriptions.chain(files).collect(),
             versions: versions
                 .into_iter()
-                .map(|row| Ok((ChangeId::new(row.change_id)?, ReviewedVersion::new(row.version))))
-                .collect::<Result<_, Error>>()?,
+                .map(|row| (ChangeId::from(row.change_id), ReviewedVersion::new(row.version)))
+                .collect(),
         })
     }
 
@@ -232,7 +226,7 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.into_iter().map(ChangeId::new).collect::<Result<_, _>>()?)
+        Ok(rows.into_iter().map(ChangeId::from).collect())
     }
 
     /// The state of the interface that the app saved under `key`, if it saved any.
@@ -291,12 +285,6 @@ pub enum Error {
     #[error("The store stopped applying writes")]
     WriterStopped,
 
-    #[error("The database holds an invalid change ID")]
-    InvalidChangeId(#[from] InvalidChangeId),
-
-    #[error("The database holds an invalid path")]
-    InvalidPath(#[from] InvalidRepoPath),
-
     #[error("The database holds an invalid comment ID")]
     InvalidCommentId(#[from] InvalidCommentId),
 
@@ -313,15 +301,6 @@ pub enum Error {
 /// it.
 #[derive(Debug, thiserror::Error)]
 pub enum InvalidComment {
-    #[error("The comment's change ID is invalid")]
-    ChangeId(#[source] InvalidChangeId),
-
-    #[error("The comment's commit ID is invalid")]
-    CommitId(#[source] InvalidCommitId),
-
-    #[error("The comment's path is invalid")]
-    Path(#[source] InvalidRepoPath),
-
     #[error("The comment's body is blank")]
     BlankBody,
 
@@ -413,7 +392,7 @@ impl Write {
                     // One statement per file, with the hunks as a JSON array of their hexadecimal forms.
                     for file in &change.files {
                         let path: &str = file.path.as_ref();
-                        let hunks = json_strings(file.hunks.iter().map(|&hunk| format!("{:032x}", u128::from(hunk))));
+                        let hunks = json_strings(file.hunks.iter().map(|&hunk| format!("{hunk:032x}")));
                         if *set {
                             sqlx::query!(
                                 "INSERT OR IGNORE INTO hunk_marks (change_id, path, hunk) \
@@ -676,27 +655,23 @@ impl CommentRow {
 
             Ok((anchor, level))
         };
-        let path = || {
-            RepoPath::new(path.expect("the schema checks that the target has a path"))
-                .map_err(|error| invalid(InvalidComment::Path(error)))
-        };
-        let change = |id: String| ChangeId::new(id).map_err(|error| invalid(InvalidComment::ChangeId(error)));
+        let path = || RepoPath::new(path.expect("the schema checks that the target has a path"));
 
         let target = match target.as_str() {
             "commits" => CommentTarget::Commits,
             "description" => {
                 let (anchor, level) = anchor()?;
                 CommentTarget::Description {
-                    change: change(
+                    change: ChangeId::from(
                         description_change_id
                             .expect("the schema checks that a comment on a description names its commit"),
-                    )?,
+                    ),
                     anchor,
                     level,
                 }
             }
-            "directory" => CommentTarget::Directory(path()?),
-            "file" => CommentTarget::File { path: path()? },
+            "directory" => CommentTarget::Directory(path()),
+            "file" => CommentTarget::File { path: path() },
             "text" => {
                 let (anchor, level) = anchor()?;
                 CommentTarget::Text {
@@ -705,7 +680,7 @@ impl CommentRow {
                         .parse()
                         .expect("the schema checks that the side is known"),
                     anchor,
-                    path: path()?,
+                    path: path(),
                     level,
                 }
             }
@@ -714,12 +689,12 @@ impl CommentRow {
 
         let changes: Vec<String> =
             serde_json::from_str(&change_ids).expect("the schema checks that the change IDs are a JSON array");
-        let changes = changes.into_iter().map(change).collect::<Result<Vec<_>, _>>()?;
+        let changes = changes.into_iter().map(ChangeId::from).collect::<Vec<_>>();
 
         Ok(Comment {
             id,
             commits: ChangeRange::new(changes).expect("the schema checks that a comment has changes"),
-            written_on: CommitId::new(commit_id).map_err(|error| invalid(InvalidComment::CommitId(error)))?,
+            written_on: CommitId::from(commit_id),
             target,
             body: Body::new(&body).ok_or_else(|| invalid(InvalidComment::BlankBody))?,
             sent: sent != 0,

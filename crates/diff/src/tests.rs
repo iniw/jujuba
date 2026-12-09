@@ -645,7 +645,7 @@ fn hunk_id_hashes_the_documented_bytes() {
     let id = |rows: &[Vec<u8>], count: u64, index: u64| {
         let rows_hash = xxh3_128(&rows.concat());
         let counts = [count, index].map(u64::to_le_bytes).concat();
-        HunkId::from(xxh3_128(&[rows_hash.to_le_bytes().as_slice(), &counts].concat()))
+        xxh3_128(&[rows_hash.to_le_bytes().as_slice(), &counts].concat())
     };
 
     // A hunk at the start and the end of the file.

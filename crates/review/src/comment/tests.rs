@@ -30,9 +30,9 @@ fn other_uuids_arent_comment_ids(#[case] uuid: Uuid) {
 /// gives them, not of their anchors' line numbers, which belong to different versions when a comment is outdated.
 #[test]
 fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
-    let newer = ChangeId::new("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy").unwrap();
-    let older = ChangeId::new("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx").unwrap();
-    let gone = ChangeId::new("ppppppppqqqqqqqqppppppppqqqqqqqq").unwrap();
+    let newer = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
+    let older = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
+    let gone = ChangeId::from("ppppppppqqqqqqqqppppppppqqqqqqqq");
     let text = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     let anchor = |line: u32| {
         let start = TextPosition::line_start(LineNumber::from_index(line - 1));
@@ -40,7 +40,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
         Anchor::new(TextVersion::new(*b"v"), start..end, [text[line as usize - 1]]).unwrap()
     };
     let lines = |path: &str, side, line| CommentTarget::Text {
-        path: RepoPath::new(path).unwrap(),
+        path: RepoPath::new(path),
         side,
         anchor: anchor(line),
         level: TextLevel::Line,
@@ -50,7 +50,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
         let comment = Comment {
             id: CommentId::generate(),
             commits: ChangeRange::one(change.clone()),
-            written_on: CommitId::new("0".repeat(40)).unwrap(),
+            written_on: CommitId::from("0".repeat(40)),
             target,
             body: Body::new(body).unwrap(),
             sent: false,
@@ -73,7 +73,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
         comment(
             &newer,
             CommentTarget::File {
-                path: RepoPath::new("src/a.rs").unwrap(),
+                path: RepoPath::new("src/a.rs"),
             },
             0,
             "7",
@@ -82,7 +82,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
         comment(
             &newer,
             CommentTarget::File {
-                path: RepoPath::new("README").unwrap(),
+                path: RepoPath::new("README"),
             },
             0,
             "5",

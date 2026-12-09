@@ -11,107 +11,30 @@ mod tests;
 
 /// The ID of a jj change, in jj's reverse-hex form, such as `kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq`.
 ///
-/// jj's Git backend, the only one that jujuba opens, gives every change an ID of 16 bytes, which the reverse-hex form
-/// writes as 32 letters from `k` to `z`, one per half byte.
-///
 /// A change keeps its ID when it is rewritten, for example when an agent amends it, so the review of a change is
 /// stored under this ID. Cloning it only counts a reference, because every reload of the stack and of the review tree
 /// copies the IDs of all the commits.
-///
-/// It serializes as the string, and deserializing checks the string as [`ChangeId::new`] does.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, AsRef, Display, Serialize, Deserialize)]
-#[as_ref(forward)]
-#[serde(try_from = "Arc<str>")]
-pub struct ChangeId(Arc<str>);
+pub type ChangeId = Arc<str>;
 
-impl ChangeId {
-    /// Returns `id` as a change ID, if it is the full ID of a change in jj's reverse-hex form.
-    pub fn new(id: impl Into<Arc<str>>) -> Result<Self, InvalidChangeId> {
-        let id = id.into();
-        if id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'k'..=b'z')) {
-            Ok(Self(id))
-        } else {
-            Err(InvalidChangeId(id))
-        }
-    }
-}
-
-impl TryFrom<Arc<str>> for ChangeId {
-    type Error = InvalidChangeId;
-
-    fn try_from(id: Arc<str>) -> Result<Self, Self::Error> {
-        Self::new(id)
-    }
-}
-
-/// A string that isn't the full ID of a jj change in reverse-hex form.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} isn't the ID of a jj change, which is 32 letters from `k` to `z`")]
-pub struct InvalidChangeId(Arc<str>);
-
-/// The ID of a jj commit, as 40 lowercase hexadecimal digits, which is how jj's Git backend, the only one that jujuba
-/// opens, writes the ID of 20 bytes.
+/// The ID of a jj commit, as 40 lowercase hexadecimal digits.
 ///
 /// A rewrite gives a commit a new ID, so the ID names one version of a change, such as the version that a comment was
 /// written on.
-///
-/// It serializes as the string, and deserializing checks the string as [`CommitId::new`] does.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, AsRef, Display, Serialize, Deserialize)]
-#[as_ref(forward)]
-#[serde(try_from = "Arc<str>")]
-pub struct CommitId(Arc<str>);
-
-impl CommitId {
-    /// Returns `id` as a commit ID, if it is the full ID of a commit in lowercase hex.
-    pub fn new(id: impl Into<Arc<str>>) -> Result<Self, InvalidCommitId> {
-        let id = id.into();
-        if id.len() == 40 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
-            Ok(Self(id))
-        } else {
-            Err(InvalidCommitId(id))
-        }
-    }
-}
-
-impl TryFrom<Arc<str>> for CommitId {
-    type Error = InvalidCommitId;
-
-    fn try_from(id: Arc<str>) -> Result<Self, Self::Error> {
-        Self::new(id)
-    }
-}
-
-/// A string that isn't the full ID of a jj commit in hex.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} isn't the ID of a jj commit, which is 40 lowercase hexadecimal digits")]
-pub struct InvalidCommitId(Arc<str>);
+pub type CommitId = Arc<str>;
 
 /// The path of a file relative to the root of its workspace, as jj writes it: components that aren't empty, with `/`
 /// between them.
 ///
-/// These are the rules of jj's own `RepoPath` for any path but the root, so a path of a file that jj holds converts
-/// into it, and back, without failing. Like jj, it accepts any other component, also `.` and `..`, which jj only
-/// refuses when it writes the file into a working copy.
-///
 /// Paths sort component by component, as jj and the files pane list them, so `a/b` comes before `a.txt`. Cloning a
 /// path only counts a reference, for the same reason as for [`ChangeId`].
-///
-/// It serializes as the string, and deserializing checks the string as [`RepoPath::new`] does.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, AsRef, Display, Serialize, Deserialize)]
 #[as_ref(forward)]
-#[serde(try_from = "Arc<str>")]
+#[serde(transparent)]
 pub struct RepoPath(Arc<str>);
 
 impl RepoPath {
-    /// Returns `path` as the path of a file, if it is relative to the workspace root and its components, with `/`
-    /// between them, aren't empty.
-    pub fn new(path: impl Into<Arc<str>>) -> Result<Self, InvalidRepoPath> {
-        let path = path.into();
-        if path.split('/').all(|component| !component.is_empty()) {
-            Ok(Self(path))
-        } else {
-            Err(InvalidRepoPath(path))
-        }
+    pub fn new(path: impl Into<Arc<str>>) -> Self {
+        Self(path.into())
     }
 
     /// The last component of the path.
@@ -132,11 +55,9 @@ impl RepoPath {
     }
 }
 
-impl TryFrom<Arc<str>> for RepoPath {
-    type Error = InvalidRepoPath;
-
-    fn try_from(path: Arc<str>) -> Result<Self, Self::Error> {
-        Self::new(path)
+impl<T: Into<Arc<str>>> From<T> for RepoPath {
+    fn from(path: T) -> Self {
+        Self(path.into())
     }
 }
 
@@ -158,18 +79,9 @@ impl PartialOrd for RepoPath {
     }
 }
 
-/// A string that isn't the path of a file as jj writes it.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0:?} isn't the path of a file, which is components that aren't empty, with `/` between them")]
-pub struct InvalidRepoPath(Arc<str>);
-
 /// The ID of a hunk, which the `diff` crate computes from the hunk's content, so that a hunk keeps its ID when the
 /// lines around it change. Review marks store it, so the `diff` crate documents exactly which bytes it hashes.
-///
-/// Any 128-bit value converts into it, because whether a value is the hash of a hunk can't be checked without the hunk.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, From, Into, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct HunkId(u128);
+pub type HunkId = u128;
 
 /// The number of a line in a file, starting at 1.
 ///
@@ -179,6 +91,15 @@ pub struct HunkId(u128);
 pub struct LineNumber(NonZeroU32);
 
 impl LineNumber {
+    /// The 1-based line number `number`.
+    ///
+    /// # Panics
+    ///
+    /// If `number` is 0.
+    pub const fn new(number: u32) -> Self {
+        Self(NonZeroU32::new(number).expect("a line number is at least 1"))
+    }
+
     /// The number of the line at `index`, counted from 0.
     ///
     /// # Panics

@@ -30,7 +30,7 @@ pub(crate) fn paths_changed(paths: &[&str]) -> Notification {
         paths: ChangedPaths::Paths(
             paths
                 .iter()
-                .map(|&path| model::RepoPath::new(path).expect("the path is valid"))
+                .map(|&path| model::RepoPath::new(path))
                 .collect(),
         ),
     }

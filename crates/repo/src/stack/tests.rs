@@ -301,20 +301,20 @@ async fn the_working_copy_version_of_a_path_is_its_version_in_the_working_copy_c
 
     let stack = load(repo.root(), Range::default()).await;
     let version = stack
-        .working_copy_version(&RepoPath::new("f").expect("the path is valid"))
+        .working_copy_version(&RepoPath::new("f"))
         .await
         .expect("the tree reads")
         .expect("the working copy has the file");
     let contents = stack
         .workspace()
-        .read(&RepoPath::new("f").expect("the path is valid"), &version, u64::MAX)
+        .read(&RepoPath::new("f"), &version, u64::MAX)
         .await
         .expect("the version reads");
 
     assert_matches!(contents, Contents::Bytes(bytes) if bytes == b"top\n1\ntwo\n");
     assert_eq!(
         stack
-            .working_copy_version(&RepoPath::new("absent").expect("the path is valid"))
+            .working_copy_version(&RepoPath::new("absent"))
             .await
             .expect("the tree reads"),
         None
@@ -382,7 +382,7 @@ async fn a_renamed_file_comes_from_its_old_path(#[case] renamed: String, #[case]
         [(
             "new".to_owned(),
             Some(CopySource {
-                path: RepoPath::new("old").expect("the path is valid"),
+                path: RepoPath::new("old"),
                 kind: CopyKind::Rename
             }),
             changes
@@ -413,7 +413,7 @@ async fn a_copied_file_comes_from_the_file_that_it_copies() {
             (
                 "copy".to_owned(),
                 Some(CopySource {
-                    path: RepoPath::new("a").expect("the path is valid"),
+                    path: RepoPath::new("a"),
                     kind: CopyKind::Copy
                 }),
                 false

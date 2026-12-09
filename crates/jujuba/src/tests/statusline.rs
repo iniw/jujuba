@@ -33,7 +33,7 @@ async fn a_key_that_doesnt_apply_says_why() {
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("f").unwrap()),
+            PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: 0, count: 2 },
         ]
     );

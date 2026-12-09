@@ -2,7 +2,7 @@ use std::{assert_matches, ops::Range, path::Path};
 
 use futures::future::try_join_all;
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side, TextPosition};
+use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use review::{
     Anchor, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks, Marks,
     ReviewedVersion, TextLevel, TextVersion,
@@ -11,7 +11,7 @@ use sqlx::{Connection, SqliteConnection};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Error, InvalidComment, Store, Write};
+use crate::{Error, Store, Write};
 
 /// The position at `byte` of the line `number`.
 fn at(number: u32, byte: usize) -> TextPosition {
@@ -27,15 +27,15 @@ fn lines(first: u32, last: u32) -> Range<TextPosition> {
 }
 
 fn change() -> ChangeId {
-    ChangeId::new("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu").unwrap()
+    ChangeId::from("kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu")
 }
 
 fn commit_id() -> CommitId {
-    CommitId::new("0123456789abcdef0123456789abcdef01234567").unwrap()
+    CommitId::from("0123456789abcdef0123456789abcdef01234567")
 }
 
 fn repo_path(path: &str) -> RepoPath {
-    RepoPath::new(path).unwrap()
+    RepoPath::new(path)
 }
 
 fn anchor(range: Range<TextPosition>) -> Anchor {
@@ -95,7 +95,7 @@ fn comments() -> Vec<Comment> {
             "Use the logger.",
         ),
         Comment {
-            commits: ChangeRange::new([change(), ChangeId::new("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu").unwrap()]).unwrap(),
+            commits: ChangeRange::new([change(), ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu")]).unwrap(),
             ..comment(
                 CommentTarget::File {
                     path: repo_path("src/main.rs"),
@@ -105,7 +105,7 @@ fn comments() -> Vec<Comment> {
         },
         comment(CommentTarget::Directory(repo_path("src")), "Split this module."),
         Comment {
-            commits: ChangeRange::new([change(), ChangeId::new("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu").unwrap()]).unwrap(),
+            commits: ChangeRange::new([change(), ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu")]).unwrap(),
             ..comment(
                 CommentTarget::Text {
                     path: repo_path("src/main.rs"),
@@ -126,7 +126,7 @@ fn hunk_marks(change: ChangeId, hunks: &[u128]) -> ChangeMarks {
         description_hash: None,
         files: vec![FileMarks {
             path: repo_path("src/main.rs"),
-            hunks: hunks.iter().copied().map(HunkId::from).collect(),
+            hunks: hunks.to_vec(),
         }],
     }
 }
@@ -173,7 +173,7 @@ async fn a_new_database_and_its_directory_are_created_with_the_schema() {
 #[tokio::test]
 async fn what_is_saved_comes_back_after_reopening() {
     let directory = TempDir::new().unwrap();
-    let other = ChangeId::new("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu").unwrap();
+    let other = ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu");
     let mut comments = comments();
 
     let store = store_in(&directory).await.unwrap();
@@ -216,9 +216,9 @@ async fn what_is_saved_comes_back_after_reopening() {
     let path = repo_path("src/main.rs");
     assert_eq!(reviewed.reviewed_version(), Some(&ReviewedVersion::new(*b"trees")));
     assert!(reviewed.is_description_reviewed(DescriptionHash::of("wip\n")));
-    assert!(!reviewed.is_hunk_reviewed(&path, HunkId::from(1)));
-    assert!(reviewed.is_hunk_reviewed(&path, HunkId::from(2)));
-    assert!(reviewed.is_hunk_reviewed(&path, HunkId::from(u128::MAX)));
+    assert!(!reviewed.is_hunk_reviewed(&path, 1));
+    assert!(reviewed.is_hunk_reviewed(&path, 2));
+    assert!(reviewed.is_hunk_reviewed(&path, u128::MAX));
     assert!(
         saved.of(&other).is_none(),
         "only the marks of the given changes are loaded"
@@ -334,8 +334,8 @@ async fn the_marked_changes_are_those_with_marks_of_descriptions_or_hunks() {
     let directory = TempDir::new().unwrap();
     let store = store_in(&directory).await.unwrap();
     let (described, versioned) = (
-        ChangeId::new("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu").unwrap(),
-        ChangeId::new("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz").unwrap(),
+        ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu"),
+        ChangeId::from("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
     );
     let description = ChangeMarks {
         change: described.clone(),
@@ -484,7 +484,7 @@ async fn stored_rows_decode_as_they_were_written() {
     assert!(reviewed.is_description_reviewed(DescriptionHash::of("wip: fix cursor\n")));
     assert!(reviewed.is_hunk_reviewed(
         &repo_path("src/a.rs"),
-        HunkId::from(0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f)
+        0x0001_0203_0405_0607_0809_0a0b_0c0d_0e0f
     ));
     assert_eq!(
         comments,
@@ -518,8 +518,6 @@ async fn reads_report_invalid_paths_change_ids_and_comment_ids() {
     .await
     .unwrap();
 
-    assert_matches!(store.marks([&change()]).await, Err(Error::InvalidPath(_)));
-
     let comments_of_row = async |id: u128, change_id: &str, target: &str, path: Option<&str>| {
         let directory = TempDir::new().unwrap();
         let store = store_in(&directory).await.unwrap();
@@ -537,23 +535,8 @@ async fn reads_report_invalid_paths_change_ids_and_comment_ids() {
 
         store.comments().await
     };
-    let v7 = 0x019a_0000_0000_7000_8000_0000_0000_0001;
     let v4 = 0x019a_0000_0000_4000_8000_0000_0000_0001;
 
-    assert_matches!(
-        comments_of_row(v7, "kxqzvrmn", "commits", None).await,
-        Err(Error::InvalidComment {
-            source: InvalidComment::ChangeId(_),
-            ..
-        })
-    );
-    assert_matches!(
-        comments_of_row(v7, change().as_ref(), "file", Some("src/")).await,
-        Err(Error::InvalidComment {
-            source: InvalidComment::Path(_),
-            ..
-        })
-    );
     assert_matches!(
         comments_of_row(v4, change().as_ref(), "commits", None).await,
         Err(Error::InvalidCommentId(_))
@@ -578,7 +561,7 @@ async fn the_reviewed_version_can_be_forgotten_and_the_marks_stay() {
     let reviewed = reviewed.of(&change()).unwrap();
     assert_eq!(reviewed.reviewed_version(), None);
     assert!(
-        reviewed.is_hunk_reviewed(&repo_path("src/main.rs"), HunkId::from(1)),
+        reviewed.is_hunk_reviewed(&repo_path("src/main.rs"), 1),
         "the marks stay"
     );
 }

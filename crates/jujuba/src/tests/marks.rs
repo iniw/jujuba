@@ -25,7 +25,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("b.rs").unwrap()),
+            PathStep::File(RepoPath::new("b.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -45,7 +45,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("a.rs").unwrap()),
+            PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -135,7 +135,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
             PathStep::Hunk { index: 0, count: 1 },
             PathStep::Line {
                 side: Side::New,
-                number: LineNumber::from_index(0),
+                number: LineNumber::new(1),
             },
         ]
     );
@@ -145,7 +145,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("a.rs").unwrap()),
+            PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -164,18 +164,18 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     assert_eq!(
         app.selection().head.after_commit(),
         [
-            PathStep::File(RepoPath::new("a.rs").unwrap()),
+            PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
             PathStep::Line {
                 side: Side::New,
-                number: LineNumber::from_index(0),
+                number: LineNumber::new(1),
             },
         ]
     );
     app.keys("hhkr").await;
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("a.rs").unwrap())]
+        [PathStep::File(RepoPath::new("a.rs"))]
     );
     assert_eq!(app.review_progress(), Progress::known(0, 1));
 
@@ -247,7 +247,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     assert_eq!(
         selection.head.after_commit(),
         [
-            PathStep::File(RepoPath::new("src/lib.rs").unwrap()),
+            PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -274,7 +274,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     assert_eq!(
         selection.head.after_commit(),
         [
-            PathStep::File(RepoPath::new("src/c.rs").unwrap()),
+            PathStep::File(RepoPath::new("src/c.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
@@ -302,17 +302,17 @@ async fn r_in_the_files_pane_goes_forward_before_it_wraps_around() {
     app.keys("lrrrjr").await;
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f5.rs").unwrap())]
+        [PathStep::File(RepoPath::new("f5.rs"))]
     );
     app.keys("r").await;
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f6.rs").unwrap())]
+        [PathStep::File(RepoPath::new("f6.rs"))]
     );
     app.keys("r").await;
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f3.rs").unwrap())]
+        [PathStep::File(RepoPath::new("f3.rs"))]
     );
 }
 

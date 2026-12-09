@@ -20,7 +20,7 @@ fn commits() -> Vec<CommitModel> {
     let new = old.replace("2\n", "two\n").replace("19\n", "nineteen\n");
     let commit = |change: &str, description: &str, files| {
         CommitModel::new(
-            ChangeId::new(change).expect("the change ID is valid"),
+            ChangeId::from(change),
             description,
             CommitDetails::default(),
             files,
@@ -159,7 +159,7 @@ fn a_commit_that_didn_t_change_keeps_its_layout() {
     );
 
     commits[1] = CommitModel::new(
-        ChangeId::new("llllllllllllllllllllllllllllllll").expect("the change ID is valid"),
+        ChangeId::from("llllllllllllllllllllllllllllllll"),
         "a description now\n",
         CommitDetails::default(),
         Vec::new(),

@@ -38,7 +38,7 @@ impl Keys {
         Self {
             change_ids: (0..COMMITS).map(change_id).collect(),
             paths: (0..FILES_PER_COMMIT)
-                .map(|file| RepoPath::new(format!("src/module/file{file}.rs")).expect("the path is valid"))
+                .map(|file| RepoPath::new(format!("src/module/file{file}.rs")))
                 .collect(),
         }
     }
@@ -52,7 +52,7 @@ impl Keys {
         for change_id in &self.change_ids {
             let mut commit = tree.commit(change_id.clone());
             hunk_key += 1;
-            let mut description = commit.description(change_id.clone(), HunkId::from(hunk_key));
+            let mut description = commit.description(change_id.clone(), hunk_key as u128);
             for index in 0..DESCRIPTION_LINES {
                 description.line(added_line_key(index));
             }
@@ -62,7 +62,7 @@ impl Keys {
                 let mut file = files.file(path.clone());
                 for _ in 0..HUNKS_PER_FILE {
                     hunk_key += 1;
-                    let mut hunk = file.hunk(HunkId::from(hunk_key));
+                    let mut hunk = file.hunk(hunk_key as u128);
                     for index in 0..LINES_PER_HUNK {
                         hunk.line(added_line_key(index)).tokens(tokens_per_line);
                     }
@@ -80,12 +80,12 @@ fn build_wide() -> Tree<HunkId> {
     let mut tree = Tree::builder();
     let mut files = tree.commit(change_id(0)).files();
     for index in 0..WIDE_FILES {
-        let mut file = files.file(RepoPath::new(format!("src/file{index}.rs")).expect("the path is valid"));
-        file.hunk(HunkId::from(index as u128)).line(added_line_key(0));
+        let mut file = files.file(RepoPath::new(format!("src/file{index}.rs")));
+        file.hunk(index as u128).line(added_line_key(0));
     }
 
-    let mut file = files.file(RepoPath::new("src/long.rs").expect("the path is valid"));
-    let mut hunk = file.hunk(HunkId::from(u128::MAX));
+    let mut file = files.file(RepoPath::new("src/long.rs"));
+    let mut hunk = file.hunk(u128::MAX);
     for index in 0..LONG_HUNK_LINES {
         hunk.line(added_line_key(index));
     }
@@ -102,7 +102,7 @@ fn change_id(index: usize) -> ChangeId {
         .map(|digit| char::from(REVERSE_HEX[digit.to_digit(16).expect("`x` writes hex digits") as usize]))
         .collect();
 
-    ChangeId::new(id).expect("16 bytes in reverse-hex form are a change ID")
+    ChangeId::from(id)
 }
 
 /// Returns the key of the added line at `index`, counted from 0.
@@ -254,9 +254,7 @@ fn find_the_next_unreviewed_hunk(bencher: Bencher<'_, '_>) {
             _ => None,
         })
         .collect();
-    reviewed.remove(&HunkId::from(
-        u128::from(HUNKS_PER_FILE) * (COMMITS * FILES_PER_COMMIT) as u128,
-    ));
+    reviewed.remove(&(u128::from(HUNKS_PER_FILE) * (COMMITS * FILES_PER_COMMIT) as u128));
 
     bencher.bench_local(|| {
         line_node(&tree, 0)

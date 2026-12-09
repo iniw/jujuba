@@ -315,12 +315,12 @@ pub fn change_id(name: &str) -> ChangeId {
         .map(|digit| char::from(b'z' - digit))
         .collect();
 
-    ChangeId::new(id).expect("16 bytes in reverse-hex form are a change ID")
+    ChangeId::from(id)
 }
 
 /// Returns `path` as the path of a file, which it must be.
 pub fn repo_path(path: &str) -> RepoPath {
-    RepoPath::new(path).expect("the path is valid")
+    RepoPath::new(path)
 }
 
 /// Returns the name that [`change_id`] turned into `id`.

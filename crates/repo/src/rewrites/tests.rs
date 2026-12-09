@@ -90,9 +90,9 @@ async fn a_file_that_the_agent_moved_since_an_older_version_is_at_its_new_path()
     let moved = repo.rewrite(&written, &[("b", None), ("c", Some(text))]);
 
     let stack = load(repo.root(), range(&moved)).await;
-    let commit_id = model::CommitId::new(written.commit_id()).expect("the commit ID is valid");
+    let commit_id = model::CommitId::from(written.commit_id());
     let moved_files = stack.moved_files(&commit_id, 0).await.expect("the trees can be read");
 
-    let path = |path| model::RepoPath::new(path).expect("the path is valid");
+    let path = |path| model::RepoPath::new(path);
     assert_eq!(moved_files, [(path("b"), path("c"))]);
 }

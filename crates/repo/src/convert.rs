@@ -9,12 +9,12 @@ use model::{ChangeId, CommitId, RepoPath};
 /// jujuba only opens repositories that jj stores in Git, and jj's Git backend gives every change an ID of 16 bytes,
 /// which is what [`ChangeId`] requires.
 pub(crate) fn change_id(id: &backend::ChangeId) -> ChangeId {
-    ChangeId::new(id.reverse_hex()).expect("jj's Git backend makes change IDs of 16 bytes")
+    ChangeId::from(id.reverse_hex())
 }
 
 /// Returns the ID of a commit that jj read from the repository, whose Git backend gives every commit an ID of 20 bytes.
 pub(crate) fn commit_id(id: &backend::CommitId) -> CommitId {
-    CommitId::new(id.hex()).expect("jj's Git backend makes commit IDs of 20 bytes")
+    CommitId::from(id.hex())
 }
 
 /// Returns jj's ID of the commit `id`.
@@ -23,11 +23,8 @@ pub(crate) fn jj_commit_id(id: &CommitId) -> backend::CommitId {
 }
 
 /// Returns the path of a file in a tree of jj.
-///
-/// [`RepoPath`] follows the rules of jj's own paths, and the path of a file is never the root, which is the one path
-/// of jj that it rejects.
 pub(crate) fn repo_path(path: &JjRepoPath) -> RepoPath {
-    RepoPath::new(path.as_internal_file_string()).expect("jj's path of a file is a valid path")
+    RepoPath::new(path.as_internal_file_string())
 }
 
 /// Returns `path` as jj's path of the file, which never fails, because every [`RepoPath`] follows jj's rules.

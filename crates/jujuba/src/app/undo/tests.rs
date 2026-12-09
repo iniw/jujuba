@@ -1,7 +1,7 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, HunkId, RepoPath};
+use model::{ChangeId, CommitId, RepoPath};
 use proptest::prelude::*;
 use review::{
     Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks, Marks,
@@ -20,7 +20,7 @@ const PATHS: [&str; 2] = ["a.rs", "b.rs"];
 const HUNKS: u128 = 3;
 
 fn change(index: usize) -> ChangeId {
-    ChangeId::new(CHANGES[index]).expect("the change ID is valid")
+    ChangeId::from(CHANGES[index])
 }
 
 /// The marks of `hunks` of `a.rs` in the first change.
@@ -29,8 +29,8 @@ fn hunks(hunks: &[u128]) -> ChangeMarks {
         change: change(0),
         description_hash: None,
         files: vec![FileMarks {
-            path: RepoPath::new(PATHS[0]).expect("the path is valid"),
-            hunks: hunks.iter().copied().map(HunkId::from).collect(),
+            path: RepoPath::new(PATHS[0]),
+            hunks: hunks.to_vec(),
         }],
     }
 }
@@ -44,7 +44,7 @@ fn comment(body: &str, sent: bool) -> Comment {
     Comment {
         id: CommentId::generate(),
         commits: ChangeRange::one(change(0)),
-        written_on: CommitId::new("0".repeat(40)).unwrap(),
+        written_on: CommitId::from("0".repeat(40)),
         target: CommentTarget::Commits,
         body: Body::new(body).unwrap(),
         sent,
@@ -132,7 +132,7 @@ impl Shown {
                     .iter()
                     .flat_map(|path| {
                         (0..HUNKS).map(|hunk| {
-                            reviewed.is_hunk_reviewed(&RepoPath::new(*path).expect("the path is valid"), hunk.into())
+                            reviewed.is_hunk_reviewed(&RepoPath::new(*path), hunk)
                         })
                     })
                     .collect();
@@ -200,7 +200,7 @@ fn undoing_a_first_mark_forgets_the_version_and_undoing_an_unmark_keeps_it() {
 fn a_toggle_of_marks_that_arent_loaded_changes_nothing() {
     let mut state = State::with_comments([]);
     let unloaded = ChangeMarks {
-        change: ChangeId::new("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy").unwrap(),
+        change: ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy"),
         ..hunks(&[1])
     };
 
@@ -228,8 +228,8 @@ fn the_stack_keeps_only_the_last_actions() {
 
     assert_eq!(undone, super::MAX_ACTIONS);
     let reviewed = state.marks.of(&change(0)).unwrap();
-    assert!(reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]).unwrap(), 0.into()));
-    assert!(!reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]).unwrap(), 1.into()));
+    assert!(reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]), 0));
+    assert!(!reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]), 1));
 }
 
 /// An action or an undo, as the property test takes them.
@@ -359,8 +359,8 @@ proptest! {
                         change: self::change(change),
                         description_hash: description.then(|| DescriptionHash::of("wip")),
                         files: vec![FileMarks {
-                            path: RepoPath::new(PATHS[0]).expect("the path is valid"),
-                            hunks: hunks.into_iter().map(HunkId::from).collect(),
+                            path: RepoPath::new(PATHS[0]),
+                            hunks,
                         }],
                     };
                     let versions = version

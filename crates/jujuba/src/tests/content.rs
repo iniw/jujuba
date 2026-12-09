@@ -221,7 +221,7 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
 
     assert_eq!(
         app.selection().head.after_commit(),
-        [PathStep::Folder(RepoPath::new("src/a").unwrap())]
+        [PathStep::Folder(RepoPath::new("src/a"))]
     );
     let added = app
         .diff_texts()
