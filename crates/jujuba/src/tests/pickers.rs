@@ -1,13 +1,39 @@
+use std::assert_matches;
+
 use crossterm::event::KeyCode;
 use itertools::Itertools as _;
-use crate::{Options, ReviewRange};
+use keymap::ListKind;
 use repo_fixture::TestRepo;
+use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::TestApp;
+use super::{TestApp, support::*};
+use crate::{
+    Focused, Info, Notice, Options, Pane, ReviewRange,
+    app::{PickerRow, PickerState},
+    models::{FilesLine, PaneModel, RangeLabel, StackLine},
+};
 
-use super::support::*;
+/// The range label of the stack pane header as a plain string.
+fn range_label(app: &TestApp) -> String {
+    match app.stack_pane().header().range {
+        RangeLabel::Branch(name) => name.to_owned(),
+        RangeLabel::Revsets(Some(revset)) => revset.pieces().map(|(text, _)| text).collect(),
+        RangeLabel::Revsets(None) => String::new(),
+    }
+}
+
+/// The titles of the commits and base commits shown in the stack pane, in display order.
+fn stack_titles(app: &TestApp) -> Vec<&str> {
+    app.stack_pane()
+        .lines()
+        .filter_map(|line| match line {
+            StackLine::Commit { title, .. } | StackLine::Base { title, .. } => Some(title),
+            StackLine::Comment { .. } => None,
+        })
+        .collect()
+}
 
 /// A picked base that leaves the oldest commits out of the range changes no stored comment, so a comment on the three
 /// commits is on all three again with the full range.
@@ -18,24 +44,21 @@ async fn a_picked_base_changes_no_stored_comment() {
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.resize(200, 40);
     app.keys(["%"]).await;
-    write_comment(&mut app, "On all three.").await;
+    app.write_comment("On all three.").await;
     app.keys(["sc"]).await;
-    let rows = app.screen().pane("Comments").rows;
-    app.key(KeyCode::Esc).await;
-    app.settle().await;
-    let written = saved_comments(state_dir.path()).await;
+    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    app.keys(["<esc>"]).await;
+    let written = TestApp::saved_comments(state_dir.path()).await;
 
-    app.keys([" b"]).await;
-    app.type_text("@--").await;
-    app.key(KeyCode::Enter).await;
-    app.keys([" b"]).await;
-    app.type_text("trunk()").await;
-    app.key(KeyCode::Enter).await;
-    app.keys(["sc"]).await;
+    app.keys([
+        // Pick `@--` as base, then restore `trunk()` as base, and reopen the comments list.
+        " b", "@--", "<enter>", " b", "trunk()", "<enter>", "sc",
+    ])
+    .await;
 
-    assert_eq!(app.screen().pane("Comments").rows, rows, "{}", app.screen());
-    app.settle().await;
-    assert_eq!(saved_comments(state_dir.path()).await, written);
+    let after = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    assert_eq!(after, rows);
+    assert_eq!(TestApp::saved_comments(state_dir.path()).await, written);
 }
 
 /// Two instances at once, in two workspaces of a repository, keep their own views: a restart of the first restores its
@@ -47,21 +70,17 @@ async fn each_workspace_keeps_its_own_view_across_restarts() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut first = TestApp::launch_in(repo.root(), state_dir.path()).await;
     first.keys(["jj"]).await;
-    let selected = focus_path(&mut first);
+    let selected = first.selection();
 
     let mut other = TestApp::launch_in(&second, state_dir.path()).await;
-    other.keys([" b"]).await;
-    other.type_text("@--").await;
-    other.key(KeyCode::Enter).await;
-    other.keys(["q"]).await;
+    other.keys([" b", "@--", "<enter>", "q"]).await;
     other.close().await;
     first.keys(["q"]).await;
     first.close().await;
 
-    let mut first = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    let screen = first.screen();
-    assert!(screen.contains("· trunk()"), "{screen}");
-    assert_eq!(focus_path(&mut first), selected, "{screen}");
+    let first = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    assert!(range_label(&first).starts_with("trunk()"), "{}", range_label(&first));
+    assert_eq!(first.selection(), selected);
 }
 
 /// A switch to another workspace and back restores the view of the first workspace, which the other workspace's view
@@ -72,20 +91,20 @@ async fn a_switch_to_another_workspace_and_back_restores_the_view() {
     repo.add_workspace("second", &repo.working_copy());
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["jj"]).await;
-    let selected = focus_path(&mut app);
+    let selected = app.selection();
 
-    app.keys([" w"]).await;
-    app.type_text("second").await;
-    app.key(KeyCode::Enter).await;
-    app.wait_until(|screen| screen.contains("Reviewing the workspace second"))
-        .await;
-    app.keys(["k"]).await;
-    app.keys([" w"]).await;
-    app.type_text("default").await;
-    app.key(KeyCode::Enter).await;
-    app.settle().await;
+    app.keys([" w", "second", "<enter>"]).await;
+    app.wait_until_state(|app| {
+        matches!(app.notice(), Some(Notice::Info(Info::Switched(name))) if name == "second")
+    })
+    .await;
+    app.keys([
+        // Move in the second workspace, then switch back to `default`.
+        "k", " w", "default", "<enter>",
+    ])
+    .await;
 
-    assert_eq!(focus_path(&mut app), selected, "{}", app.screen());
+    assert_eq!(app.selection(), selected);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -97,21 +116,16 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
     app.keys([" h"]).await;
     // The keys arrive before the worker resolved the query, as when the user types ahead.
     for character in "@-".chars() {
-        key_ahead(&mut app, KeyCode::Char(character));
+        app.key_ahead(KeyCode::Char(character));
     }
-    key_ahead(&mut app, KeyCode::Enter);
+    app.key_ahead(KeyCode::Enter);
     app.settle().await;
-    let screen = app.screen();
-    assert!(screen.pane("Stack").header.contains(" · trunk()..@-"), "{screen}");
+    assert_eq!(range_label(&app), "trunk()..@-");
 
     // The picker is closed, so the keys reach the tree rather than a query.
     app.keys(["su"]).await;
-    assert_eq!(
-        focused_title(&mut app).as_deref(),
-        Some("Unreviewed"),
-        "{}",
-        app.screen()
-    );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -119,17 +133,17 @@ async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack()
     let (repo, _other) = long_stack_and_a_short_one();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // The oldest of the six commits.
+    // Move to the oldest of the six commits.
     app.keys(["jjjjj"]).await;
-    let screen = app.screen();
-    assert!(shows_entry(&screen, "file1.rs"), "{screen}");
+    assert!(
+        app.files_pane()
+            .lines()
+            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "file1.rs"))
+    );
 
-    app.keys([" w"]).await;
-    app.type_text("oth").await;
-    app.key(KeyCode::Enter).await;
-    let screen = app.screen();
+    app.keys([" w", "oth", "<enter>"]).await;
 
-    assert!(screen.contains("short stack"), "{screen}");
+    assert!(stack_titles(&app).contains(&"short stack"), "{:?}", stack_titles(&app));
 }
 
 /// A repository with six commits on `trunk()`, the newest of which is the working-copy commit, and a workspace `other`
@@ -159,26 +173,13 @@ async fn a_base_that_moves_above_the_selected_range_shows_the_shorter_stack() {
     let (repo, _other) = long_stack_and_a_short_one();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // The two oldest commits.
-    app.keys(["jjjjvj"]).await;
+    app.keys([
+        // Select the two oldest commits, then move the base up so the range has two commits.
+        "jjjj", "vj", " b", "@--", "<enter>",
+    ])
+    .await;
 
-    // The base moves up, so that the range has two commits.
-    // The stack pane is wide enough for its header to show the range.
-    app.resize(200, 40);
-    app.keys([" b"]).await;
-    app.type_text("@--").await;
-    app.key(KeyCode::Enter).await;
-    let screen = app.screen();
-
-    assert!(screen.pane("Stack").header.contains(" 0/4 "), "{screen}");
-}
-
-/// The titles of `titles` in the order in which `lines` show them.
-fn titles_in_order<'a>(lines: &[String], titles: &[&'a str]) -> Vec<&'a str> {
-    lines
-        .iter()
-        .filter_map(|line| titles.iter().copied().find(|title| line.contains(title)))
-        .collect()
+    assert_eq!(app.review_progress(), Progress::known(0, 4));
 }
 
 /// The stack pane shows the branch's commits and, below them, its base, which for `upper`, the branch stacked on
@@ -187,41 +188,38 @@ fn titles_in_order<'a>(lines: &[String], titles: &[&'a str]) -> Vec<&'a str> {
 async fn a_picked_branch_shows_its_commits_and_its_name() {
     let (repo, _) = stacked_branches();
     let mut app = TestApp::launch(repo.root()).await;
-    // The stack pane is wide enough for its header to name the branch.
-    app.resize(200, 40);
-    assert_eq!(stacked_titles(&mut app), ["elsewhere"], "{}", app.screen());
+    assert_eq!(stack_titles(&app), ["elsewhere"]);
 
-    pick_branch(&mut app, "upper").await;
+    app.keys([" B", "upper", "<enter>"]).await;
 
-    let screen = app.screen();
-    assert_eq!(stacked_titles(&mut app), ["upper 2", "upper 1", "lower 2"], "{screen}");
-    assert!(screen.pane("Stack").header.contains(" 0/4 "), "{screen}");
-    assert!(screen.pane("Stack").header.contains(" · upper"), "{screen}");
+    assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2"]);
+    assert_eq!(app.review_progress(), Progress::known(0, 4));
+    assert_eq!(range_label(&app), "upper");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_branch_picker_selects_the_branch_under_review_in_its_place() {
     let (repo, _) = stacked_branches();
     let mut app = TestApp::launch(repo.root()).await;
-    app.resize(200, 40);
-    pick_branch(&mut app, "upper").await;
-
-    app.keys([" B"]).await;
-    let screen = app.wait_until(|screen| screen.contains("2 bookmarks")).await;
+    app.keys([
+        // Pick the `upper` branch, then reopen the branch picker.
+        " B", "upper", "<enter>", " B",
+    ])
+    .await;
+    app.wait_until_state(|app| {
+        matches!(app.picker(), Some(PickerState::Branch(picker)) if picker.count() == 2)
+    })
+    .await;
 
     // The branch shows once, as its entry with its commits, rather than as a row of its own above the others.
-    let rows = screen.pane("Branch").rows;
-    let upper = rows.iter().filter(|row| row.contains(" upper")).collect_vec();
-    assert!(
-        matches!(upper[..], [row] if row.contains("· current") && row.contains("commits")),
-        "{screen}"
-    );
-    assert!(
-        screen
-            .selected_lines()
-            .any(|line| line.contains(" upper") && line.contains("· current")),
-        "{screen}"
-    );
+    let picker = app.picker().expect("the branch picker is open");
+    let (rows, selected) = picker.rows();
+    let upper_rows = rows
+        .iter()
+        .filter(|row| matches!(row, PickerRow::Branch(branch) if branch.name == "upper"))
+        .collect_vec();
+    assert_matches!(upper_rows.as_slice(), [PickerRow::Branch(branch)] if branch.commit_count > 0);
+    assert_matches!(&rows[selected], PickerRow::Branch(branch) if branch.name == "upper");
 }
 
 /// Two stacked branches on `trunk()`: `lower` with two commits, and `upper` with two commits on it. The working-copy
@@ -247,32 +245,17 @@ fn stacked_branches() -> (TestRepo, [repo_fixture::Commit; 4]) {
     (repo, commits)
 }
 
-/// The titles of the commits that the stack pane shows, of those of [`stacked_branches`].
-fn stacked_titles(app: &mut TestApp) -> Vec<&'static str> {
-    titles_in_order(
-        &app.screen().pane("Stack").rows,
-        &["upper 2", "upper 1", "lower 2", "lower 1", "elsewhere"],
-    )
-}
-
-/// Picks the branch that `query` matches best in the branch picker.
-async fn pick_branch(app: &mut TestApp, query: &str) {
-    app.keys([" B"]).await;
-    app.type_text(query).await;
-    app.key(KeyCode::Enter).await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn the_command_line_names_the_branch_to_review() {
     let (repo, _) = stacked_branches();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_with(Options {
+    let app = TestApp::launch_with(Options {
         review_range: ReviewRange::Branch("lower".to_owned()),
         ..TestApp::options(repo.root(), state_dir.path())
     })
     .await;
 
-    assert_eq!(stacked_titles(&mut app), ["lower 2", "lower 1"], "{}", app.screen());
+    assert_eq!(stack_titles(&app), ["lower 2", "lower 1", "trunk"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -280,46 +263,27 @@ async fn a_changed_base_shows_the_range_also_after_a_restart() {
     let (repo, _) = stacked_branches();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.resize(200, 40);
-    pick_branch(&mut app, "upper").await;
+    app.keys([
+        // Pick the `upper` branch, then change the base to `trunk()`.
+        " B", "upper", "<enter>", " b", "trunk()", "<enter>",
+    ])
+    .await;
+    assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
+    assert!(range_label(&app).starts_with("trunk()..bookmarks("), "{}", range_label(&app));
 
-    app.keys([" b"]).await;
-    app.type_text("trunk()").await;
-    app.key(KeyCode::Enter).await;
-    let screen = app.screen();
-    assert_eq!(
-        stacked_titles(&mut app),
-        ["upper 2", "upper 1", "lower 2", "lower 1"],
-        "{screen}"
-    );
-    assert!(
-        screen.pane("Stack").header.contains(" · trunk()..bookmarks("),
-        "{screen}"
-    );
     // The selection on a commit of the branch comes back too, once the branch's stack replaced the default one.
     app.click_on("upper 1").await;
-    let selected = focus_path(&mut app);
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
-    app.resize(200, 40);
-    let screen = app.screen();
-    assert_eq!(
-        stacked_titles(&mut app),
-        ["upper 2", "upper 1", "lower 2", "lower 1"],
-        "{screen}"
-    );
-    assert!(
-        screen.pane("Stack").header.contains(" · trunk()..bookmarks("),
-        "{screen}"
-    );
-    assert_eq!(focus_path(&mut app), selected, "{screen}");
+    let selected = app.selection();
+    let mut app = app.restart(repo.root(), state_dir.path()).await;
+    assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
+    assert!(range_label(&app).starts_with("trunk()..bookmarks("), "{}", range_label(&app));
+    assert_eq!(app.selection(), selected);
 
     // A picked branch survives a restart too.
-    pick_branch(&mut app, "lower").await;
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
-    app.resize(200, 40);
-    let screen = app.screen();
-    assert_eq!(stacked_titles(&mut app), ["lower 2", "lower 1"], "{screen}");
-    assert!(screen.pane("Stack").header.contains(" · lower"), "{screen}");
+    app.keys([" B", "lower", "<enter>"]).await;
+    let app = app.restart(repo.root(), state_dir.path()).await;
+    assert_eq!(stack_titles(&app), ["lower 2", "lower 1", "trunk"]);
+    assert_eq!(range_label(&app), "lower");
 }
 
 #[rstest]
@@ -332,37 +296,14 @@ async fn a_saved_range_that_no_longer_resolves_gives_way_to_the_default_range(#[
     repo.set_bookmark("base", &base);
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.resize(200, 40);
-    pick_range_end(&mut app, 'b', "base").await;
-    assert!(
-        app.screen().pane("Stack").header.contains(" · base..heads(@::)"),
-        "{}",
-        app.screen()
-    );
+    app.keys([" b", "base", "<enter>"]).await;
+    assert_eq!(range_label(&app), "base..heads(@::)");
     app.close().await;
     repo.delete_bookmark("base");
 
     // The default range of the command line loads first, and then the saved range, which fails.
-    let mut app = launch_in_order(TestApp::options(repo.root(), state_dir.path()), stack_first).await;
-    // The stack pane is wide enough for its header to show the range beside the error of the saved range.
-    app.resize(260, 40);
+    let app = TestApp::launch_in_order(TestApp::options(repo.root(), state_dir.path()), stack_first).await;
 
-    let screen = app.screen();
-    assert!(
-        screen.pane("Stack").header.contains(" · trunk()..heads(@::)"),
-        "{screen}"
-    );
-    assert!(
-        screen.contains("second: add c") && screen.contains("first: add b"),
-        "{screen}"
-    );
-}
-
-/// Types `revset` in the picker of `end` of the range, `b` or `h`, in place of the revset that it starts with, and
-/// picks it.
-async fn pick_range_end(app: &mut TestApp, end: char, revset: &str) {
-    app.keys([&format!(" {end}")]).await;
-    app.type_text(revset).await;
-    app.key(KeyCode::Enter).await;
-    app.settle().await;
+    assert_eq!(range_label(&app), "trunk()..heads(@::)");
+    assert_eq!(stack_titles(&app), ["second: add c", "first: add b"]);
 }

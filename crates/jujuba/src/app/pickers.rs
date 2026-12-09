@@ -264,6 +264,7 @@ impl PickerCommit {
 }
 
 /// A row of an open picker.
+#[derive(Debug)]
 pub(crate) enum PickerRow<'a> {
     /// What is under review now, by its name, which picking keeps.
     Current(&'a str),

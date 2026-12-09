@@ -1,12 +1,13 @@
-use crossterm::event::KeyCode;
 use indoc::indoc;
+use itertools::Itertools as _;
+use keymap::ListKind;
+use model::{LineNumber, RepoPath, Side};
 use repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::TestApp;
-
-use super::support::*;
+use super::{TestApp, support::*};
+use crate::models::{DiffItem, DiffSide, PaneModel, PathStep, RowSides, SideLine};
 
 /// Side by side, an added line shows in the row of the removed line that it pairs with, so it comes before the removed
 /// lines below that one, although the document has it after them. The search list and the ends of a selection follow
@@ -19,24 +20,26 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(200, 30);
 
-    // From the context line `one` to the added `alpha` line, whose row is that of the removed one.
-    app.keys(["ljll"]).await;
-    app.keys(["jjjj"]).await;
-    app.keys(["/"]).await;
-    app.ctrl('r').await;
-    app.type_text("compute").await;
-    app.key(KeyCode::Enter).await;
-    assert_eq!(search_place(&mut app), "4/6", "{}", app.screen());
-    app.key(KeyCode::Esc).await;
+    app.keys([
+        // Move from the commit into the hunk's context line `one`, then down to the added `alpha` line.
+        "l", "j", "ll", "jjjj",
+        // Search for "compute" by regex.
+        "/", "<c-r>", "compute", "<enter>",
+    ])
+    .await;
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(3), 6));
 
-    // From the removed `gamma` line, in extend mode, to the added `beta` line.
-    app.keys(["kvjj"]).await;
-    app.keys(["o"]).await;
+    app.keys([
+        // Leave the search list, move to the removed `gamma` line, extend to the added `beta` line, and open in editor.
+        "<esc>", "k", "v", "jj", "o",
+    ])
+    .await;
     assert_eq!(app.opened(), [(repo.root().join("f"), 2)]);
 
     app.keys(["cc"]).await;
-    let screen = app.screen();
-    assert!(screen.contains("Comment · f:"), "{screen}");
+    let editor = app.comment_editor().expect("the comment editor is open");
+    assert!(editor.place.starts_with("f:"), "{}", editor.place);
 }
 
 /// A file whose three middle lines the working-copy commit rewrites, so that side by side each removed line shares its
@@ -65,6 +68,25 @@ fn paired_lines() -> TestRepo {
     repo
 }
 
+/// Whether the diff pane renders the line containing `text` side by side (`Some(true)`), inline (`Some(false)`), or
+/// not at all (`None`).
+fn line_is_split(app: &TestApp, text: &str) -> Option<bool> {
+    app.diff_pane().lines().find_map(|line| match line.item {
+        DiffItem::Rows {
+            sides: RowSides::Split { old, new },
+            ..
+        } => {
+            let has = |side: &DiffSide<'_>| matches!(side.line, SideLine::Text(ref row) if row.text.contains(text));
+            (has(&old) || has(&new)).then_some(true)
+        }
+        DiffItem::Rows {
+            sides: RowSides::Inline(side),
+            ..
+        } => matches!(side.line, SideLine::Text(ref row) if row.text.contains(text)).then_some(false),
+        _ => None,
+    })
+}
+
 /// Side by side, a modified file shows its old and new lines next to each other, and an added file shows inline, as its
 /// old side would stay empty.
 #[tokio::test(flavor = "multi_thread")]
@@ -85,24 +107,17 @@ async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(200, 40);
 
-    let rows = app.screen().pane("Diff").rows;
-    // Side by side, a separator goes between the halves of each row.
-    let is_split = |text: &str| rows.iter().find(|row| row.contains(text)).map(|row| row.contains('│'));
-    assert_eq!(is_split("+fn a() -> u32 { 1 }"), Some(true), "{}", app.screen());
-    assert_eq!(is_split("+fn b() {}"), Some(false), "{}", app.screen());
+    assert_eq!(line_is_split(&app, "fn a() -> u32 { 1 }"), Some(true));
+    assert_eq!(line_is_split(&app, "fn b() {}"), Some(false));
 
-    app.keys(["ll v vhh"]).await;
+    app.keys([
+        // Enter the diff pane, cycle split mode twice (Auto -> Inline -> Split), and return to the stack pane.
+        "ll", " v", " v", "hh",
+    ])
+    .await;
     app.resize(120, 40);
-    let screen = app.screen();
-    assert!(
-        screen
-            .pane("Diff")
-            .rows
-            .iter()
-            .any(|row| row.contains("+fn b() {}") && row.contains('│')),
-        "{screen}"
-    );
-    assert!(!screen.contains("inline: too narrow"), "{screen}");
+    assert_eq!(line_is_split(&app, "fn b() {}"), Some(true));
+    assert!(!app.diff_pane().header().is_inline_for_width);
 }
 
 #[rstest]
@@ -114,11 +129,11 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
     let repo = rust_change(&format!("old_{rest}\n"), &format!("new_{rest}\n"));
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(width, 30);
-    app.keys(["ljl"]).await;
+    app.keys(["l", "j", "l"]).await;
     let before = app.screen().pane("Diff").rows;
-    let path = focus_path(&mut app);
+    let selection = app.selection();
 
-    press(&mut app, "zllll\x1b").await;
+    app.keys(["z", "llll", "<esc>"]).await;
     let screen = app.screen();
     let rows = screen.pane("Diff").rows;
     assert!(rows.iter().any(|row| row.starts_with("1  ┊-abcdefghijkl")), "{screen}");
@@ -127,17 +142,17 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
             .any(|row| row.starts_with("  1┊") && row.contains("+abcdefghijkl")),
         "{screen}"
     );
-    assert_eq!(focus_path(&mut app), path);
+    assert_eq!(app.selection(), selection);
 
-    press(&mut app, "zhhhh\x1b").await;
+    app.keys(["z", "hhhh", "<esc>"]).await;
     assert_eq!(app.screen().pane("Diff").rows, before);
 
-    press(&mut app, "zL\x1b").await;
+    app.keys(["z", "L", "<esc>"]).await;
     let screen = app.screen();
     assert!(screen.contains("+efghijkl"), "{screen}");
-    assert_eq!(focus_path(&mut app), path);
+    assert_eq!(app.selection(), selection);
 
-    press(&mut app, "zH\x1b").await;
+    app.keys(["z", "H", "<esc>"]).await;
     assert_eq!(app.screen().pane("Diff").rows, before);
 }
 
@@ -162,52 +177,64 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     // The diff pane of the harness's screen is too narrow for the hunks side by side, so they show inline, which the
     // pane's header says.
     app.keys(["l"]).await;
-    assert!(app.screen().contains("inline: "), "{}", app.screen());
+    assert!(app.diff_pane().header().is_inline_for_width);
     app.keys(["h"]).await;
-    assert!(
-        app.screen()
-            .line_with("-fn a()")
-            .is_some_and(|line| !line.contains("+fn a()"))
-    );
+    assert_eq!(line_is_split(&app, "fn a() -> u32 { 1 }"), Some(false));
 
     // A wider screen shows the removed line next to the added line that replaced it, the context on both sides, and the
     // inserted line on the right alone.
     app.resize(200, 30);
-    let screen = app.screen();
-    assert!(
-        screen
-            .line_with("-fn a() -> u32 { 1 }")
-            .is_some_and(|line| line.contains("+fn a() -> u32 { 2 }")),
-        "{screen}"
-    );
-    assert_eq!(
-        screen
-            .line_with(" fn b() {}")
-            .map(|line| line.matches("fn b() {}").count()),
-        Some(2),
-        "{screen}"
-    );
-    assert!(
-        screen
-            .pane("Diff")
-            .rows
-            .iter()
-            .any(|row| row.starts_with("2 2┊") && row.contains("fn b() {}")),
-        "{screen}"
-    );
-    assert!(
-        screen
-            .line_with("+fn inserted")
-            .is_some_and(|line| !line.contains("-fn")),
-        "{screen}"
-    );
+    assert!(app.diff_pane().lines().any(|line| matches!(
+        line.item,
+        DiffItem::Rows {
+            sides: RowSides::Split { ref old, ref new },
+            ..
+        } if matches!(old.line, SideLine::Text(ref row) if row.text == "fn a() -> u32 { 1 }")
+            && matches!(new.line, SideLine::Text(ref row) if row.text == "fn a() -> u32 { 2 }")
+    )));
+    assert!(app.diff_pane().lines().any(|line| matches!(
+        line.item,
+        DiffItem::Rows {
+            sides: RowSides::Split { ref old, ref new },
+            ..
+        } if matches!(old.line, SideLine::Text(ref row) if row.text == "fn b() {}")
+            && matches!(new.line, SideLine::Text(ref row) if row.text == "fn b() {}")
+    )));
+    assert!(app.diff_pane().lines().any(|line| matches!(
+        line.item,
+        DiffItem::Rows {
+            sides: RowSides::Split { ref old, ref new },
+            ..
+        } if matches!(old.line, SideLine::Empty)
+            && matches!(new.line, SideLine::Text(ref row) if row.text == "fn inserted() {}")
+    )));
 
     // The selection goes through the lines: the removed line, then the added line on the same row, on its side.
-    app.keys(["ljll"]).await;
-    assert!(statusline(&mut app).contains("› -1"), "{}", app.screen());
+    app.keys(["l", "j", "ll"]).await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/lib.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+            PathStep::Line {
+                side: Side::Old,
+                number: LineNumber::new(1),
+            },
+        ]
+    );
     app.keys(["j"]).await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/lib.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+            PathStep::Line {
+                side: Side::New,
+                number: LineNumber::new(1),
+            },
+        ]
+    );
     let screen = app.screen();
-    assert!(statusline(&mut app).contains("› 1"), "{screen}");
     let start = app.position_of("+fn a() -> u32 { 2 }").expect("the added line shows");
     let cells = &app.cells()[usize::from(start.y)];
     assert_eq!(
@@ -223,25 +250,30 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
 
     // A comment on the added line shows under its row.
-    app.keys(["cc"]).await;
-    app.type_text("Why 2?\n").await;
-    let screen = app.screen();
+    app.write_comment("Why 2?").await;
+    let lines = app.diff_pane().lines().collect_vec();
+    let added_row = lines.iter().position(|line| {
+        matches!(
+            line.item,
+            DiffItem::Rows {
+                sides: RowSides::Split { ref new, .. },
+                ..
+            } if matches!(new.line, SideLine::Text(ref row) if row.text == "fn a() -> u32 { 2 }")
+        )
+    });
     assert!(
-        row_after(screen.to_string().lines(), "+fn a() -> u32 { 2 }").is_some_and(|row| row.contains("Why 2?")),
-        "{screen}"
+        added_row.is_some_and(|row| matches!(
+            lines.get(row + 1).map(|line| &line.item),
+            Some(DiffItem::Comment { comment, .. }) if comment.comment.body.as_ref() == "Why 2?"
+        )),
+        "{lines:?}"
     );
 
     // `space v` shows the hunks inline, which survives a restart.
     app.keys([" v"]).await;
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
+    let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.resize(200, 30);
-    let screen = app.screen();
-    assert!(
-        screen
-            .line_with("-fn a() -> u32 { 1 }")
-            .is_some_and(|line| !line.contains("+fn a() -> u32 { 2 }")),
-        "{screen}"
-    );
+    assert_eq!(line_is_split(&app, "fn a() -> u32 { 1 }"), Some(false));
 }
 
 /// Side by side, a selected hunk highlights the whole gutter of its rows, including the space between the line numbers
@@ -252,7 +284,7 @@ async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(200, 30);
 
-    app.keys(["ljl"]).await;
+    app.keys(["l", "j", "l"]).await;
     let screen = app.screen();
     let gutter = app.position_of("1 1┊ one").expect("the context row shows");
     let cells = &app.cells()[usize::from(gutter.y)];

@@ -1,14 +1,17 @@
-use std::time::Instant;
+use std::{assert_matches, time::Instant};
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
-use crate::Event;
+use keymap::{Menu, Mode, Overlay};
+use model::RepoPath;
 use repo_fixture::TestRepo;
 use rstest::rstest;
 
-use super::{TestApp, TIMEOUT};
-
-use super::support::*;
+use super::{TIMEOUT, TestApp, parse_keys, support::*};
+use crate::{
+    Event,
+    models::{DiffBody, PathStep},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_pane_draws_at_any_size_down_to_one_cell() {
@@ -27,23 +30,16 @@ async fn every_pane_draws_at_any_size_down_to_one_cell() {
     // the keymaps menu. In the diff pane's settings menu, `b` works only in the stack pane and `f` isn't mapped, so
     // ` b` and ` f` only close the menu.
     draw_all_sizes(&mut app);
-    // `None` is `esc`.
-    for keys in [Some("lj"), Some("l"), Some("j"), Some("["), None] {
-        match keys {
-            Some(keys) => app.keys([keys]).await,
-            None => app.key(KeyCode::Esc).await,
-        }
+    for keys in ["lj", "l", "j", "[", "<esc>"] {
+        app.keys([keys]).await;
         draw_all_sizes(&mut app);
     }
     app.keys(["cc"]).await;
     app.type_text("a comment").await;
     draw_all_sizes(&mut app);
-    app.key(KeyCode::Enter).await;
-    for keys in [Some("sc"), None, Some(" b"), None, Some(" f"), None, Some("?"), None] {
-        match keys {
-            Some(keys) => app.keys([keys]).await,
-            None => app.key(KeyCode::Esc).await,
-        }
+    app.keys(["<enter>"]).await;
+    for keys in ["sc", "<esc>", " b", "<esc>", " f", "<esc>", "?", "<esc>"] {
+        app.keys([keys]).await;
         draw_all_sizes(&mut app);
     }
 }
@@ -57,14 +53,14 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
 
     // The files of every commit, whose listing the app doesn't take until the test settles.
     for code in ['%', 'l', 'j'] {
-        key_ahead(&mut app, KeyCode::Char(code));
+        app.key_ahead(KeyCode::Char(code));
     }
-    key_ahead(&mut app, KeyCode::Esc);
+    app.key_ahead(KeyCode::Esc);
     app.settle().await;
-    assert!(focus_path(&mut app).ends_with("› m"), "{}", app.screen());
+    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("m"))]);
 
     for code in ['%', 'l', 'j', 'q'] {
-        key_ahead(&mut app, KeyCode::Char(code));
+        app.key_ahead(KeyCode::Char(code));
     }
     assert!(app.has_quit());
 }
@@ -76,9 +72,9 @@ async fn a_range_whose_files_failed_to_list_shows_the_error() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
-    key_ahead(&mut app, KeyCode::Char('%'));
+    app.key_ahead(KeyCode::Char('%'));
     let is_listing = |event: &Event| matches!(event, Event::FilesListed { .. });
-    let held = hold_events(&mut app, is_listing, is_listing).await;
+    let held = app.hold_events(is_listing, is_listing).await;
     let Some(Event::FilesListed { id, .. }) = held.into_iter().next() else {
         unreachable!("`hold_events` returns the listing");
     };
@@ -86,8 +82,10 @@ async fn a_range_whose_files_failed_to_list_shows_the_error() {
     app.handle(Event::FilesListed { id, result: Err(error) });
     app.settle().await;
 
-    let screen = app.screen();
-    assert!(screen.contains("the object is missing"), "{screen}");
+    assert_matches!(
+        app.diff_pane().body(),
+        DiffBody::Failed(message) if message.contains("the object is missing")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -105,7 +103,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     // Down the newest commit's description, folder and files to its last file, back up three files, and then between
     // the commits.
     for key in "ljjjjjjkkkhjk".chars() {
-        key_ahead(&mut app, KeyCode::Char(key));
+        app.key_ahead(KeyCode::Char(key));
         frames_without_syntax(&mut app, &mut frames);
         app.settle_checking(|app| frames_without_syntax(app, &mut frames)).await;
     }
@@ -118,7 +116,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     );
 
     // The agent rewrites the first file of the working-copy commit, the newer one, which shows alone.
-    press(&mut app, "lzg\x1bjj").await;
+    app.keys(["l", "zg", "<esc>", "jj"]).await;
     for rewrite in 0..4 {
         let marker = format!("fn rewrite_{rewrite}");
         let above: String = (0..rewrite).map(|line| format!("fn above_{line}() {{}}\n")).collect();
@@ -146,12 +144,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 ///   the user clicks the last file in the files pane.
 /// - The evolution list shows the newest version, the one before, and the newest again, the panes then show it, and
 ///   the full commit comes back. Then the diff pane shows the descriptions of the older commit and the newer one.
-///
-/// After `setup`, each step presses its keys, where `\r` is `enter` and `\x1b` is `esc`, and checks that the screen
-/// shows its text. Then `click` clicks the text and checks that the statusline shows it.
 #[rstest]
 #[case::selecting_several_commits(three_commits().0, "", &[("vjj", "Files · 3 commits")], None)]
-#[case::far_jumps(many_rust_files(), "ljj", &[("zeg\x1bjze\x1b", "› src/f11.rs")], Some("f11.rs"))]
+#[case::far_jumps(many_rust_files(), "ljj", &[("zeg<esc>jze<esc>", "› src/f11.rs")], Some("f11.rs"))]
 #[case::switching_views(
     rewritten_rust_files(),
     "",
@@ -159,9 +154,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
         ("se", "Diff · Version 3 of 3"),
         ("j", "Diff · Version 2 of 3"),
         ("k", "Diff · Version 3 of 3"),
-        ("\r", "Diff · Version 3 of 3"),
+        ("<enter>", "Diff · Version 3 of 3"),
         // The description starts after its line number and separator.
-        ("\x1bj", "1┊older"),
+        ("<esc>j", "1┊older"),
         ("k", "1┊newer"),
     ],
     None,
@@ -174,17 +169,12 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
     #[case] click: Option<&str>,
 ) {
     let mut app = TestApp::launch(repo.root()).await;
-    press(&mut app, setup).await;
+    app.keys([setup]).await;
     assert_eq!(incompleteness(&mut app), None);
 
     let mut regressions = Vec::new();
     for (keys, expected) in steps {
-        for key in keys.chars() {
-            let code = match key {
-                '\r' => KeyCode::Enter,
-                '\x1b' => KeyCode::Esc,
-                key => KeyCode::Char(key),
-            };
+        for (code, _) in parse_keys(keys) {
             press_checking_frames(&mut app, code, &mut regressions).await;
         }
         let screen = app.screen();
@@ -205,7 +195,10 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
         app.mouse(MouseEventKind::Down(MouseButton::Left), position);
         check(&mut app);
         app.settle_checking(&mut check).await;
-        assert!(statusline(&mut app).contains(text), "{}", app.screen());
+        assert_eq!(
+            app.selection().head.after_commit(),
+            [PathStep::File(RepoPath::new(format!("src/{text}")))]
+        );
     }
 
     assert!(
@@ -378,7 +371,7 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
     let before = panes(&mut app);
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
-    let held = reload_holding_diffs(&mut app).await;
+    let held = app.reload_holding_diffs().await;
     assert_eq!(panes(&mut app), before);
 
     // The diffs arrive, and the work that they ask for ends, without the hold's timer.
@@ -390,8 +383,7 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
             app.handle(event);
         }
     }
-    let screen = app.screen();
-    assert!(screen.contains("fn new_file"), "{screen}");
+    assert!(app.diff_texts().iter().any(|line| line.text.contains("fn new_file")));
     assert_eq!(incompleteness(&mut app), None);
 }
 
@@ -411,7 +403,7 @@ async fn the_panes_draw_a_reload_whose_diffs_are_late_once_the_hold_ends() {
     let before = panes(&mut app);
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
-    let _held = reload_holding_diffs(&mut app).await;
+    let _held = app.reload_holding_diffs().await;
     assert_eq!(panes(&mut app), before);
 
     while app.session.awaits_timer() {
@@ -430,20 +422,24 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
     let repo = rust_change("fn a() -> u32 { 1 }\n", "fn a() -> u32 { 2 }\n");
     let mut app = TestApp::launch(repo.root()).await;
     let before = panes(&mut app);
-    let path = focus_path(&mut app);
+    let selection = app.selection();
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
-    let _held = reload_holding_diffs(&mut app).await;
-    key_ahead(&mut app, KeyCode::Char('l'));
+    let _held = app.reload_holding_diffs().await;
+    app.key_ahead(KeyCode::Char('l'));
     assert_eq!(panes(&mut app), before);
-    assert_ne!(focus_path(&mut app), path, "{}", app.screen());
+    assert_ne!(app.selection(), selection);
 
-    key_ahead(&mut app, KeyCode::Char('s'));
-    assert!(app.screen().contains("Lists"), "{}", app.screen());
-    key_ahead(&mut app, KeyCode::Esc);
+    app.key_ahead(KeyCode::Char('s'));
+    assert!(
+        app.state()
+            .open_modes()
+            .any(|mode| mode == Mode::Overlay(Overlay::Menu(Menu::Lists)))
+    );
+    app.key_ahead(KeyCode::Esc);
     assert_eq!(panes(&mut app), before);
 
-    key_ahead(&mut app, KeyCode::Char('q'));
+    app.key_ahead(KeyCode::Char('q'));
     assert!(app.has_quit());
 }
 
@@ -452,13 +448,13 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
 async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
     let repo = rust_change("fn a() -> u32 { 1 }\n", "fn a() -> u32 { 2 }\n");
     let mut app = TestApp::launch(repo.root()).await;
-    let path = focus_path(&mut app);
+    let selection = app.selection();
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
-    let _held = reload_holding_diffs(&mut app).await;
+    let _held = app.reload_holding_diffs().await;
     let position = app.position_of("lib.rs").expect("the files pane lists the file");
     app.mouse(MouseEventKind::Down(MouseButton::Left), position);
     app.mouse(MouseEventKind::Up(MouseButton::Left), position);
 
-    assert_eq!(focus_path(&mut app), path, "{}", app.screen());
+    assert_eq!(app.selection(), selection);
 }

@@ -444,6 +444,20 @@ impl TestApp {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn picker(&self) -> Option<&crate::app::PickerState> {
+        match self.state().modes().input() {
+            Some(crate::app::OverlayState::Picker(picker)) => Some(picker),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn menu_rows(&self, menu: keymap::Menu) -> Vec<keymap::MenuRow> {
+        let state = self.state();
+        state.modes().menu_rows(menu, |action| state.availability(action).is_ok())
+    }
+
     /// Presses `code` without waiting until the app is idle, as when the user types ahead.
     pub fn key_ahead(&mut self, code: KeyCode) {
         self.send_key(code, KeyModifiers::NONE);

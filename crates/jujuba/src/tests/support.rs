@@ -1,11 +1,8 @@
-use std::path::Path;
-
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::KeyCode;
 use itertools::Itertools as _;
 use repo_fixture::TestRepo;
 
-use super::{Screen, TestApp};
-use crate::{Event, Options};
+use super::TestApp;
 
 /// A repository with two commits on `trunk()`, the newer of which is the working-copy commit.
 pub(super) fn stack() -> TestRepo {
@@ -464,179 +461,9 @@ pub(super) fn ten_lines(marker: &str) -> String {
     (1..=10).map(|line| format!("line {line} of {marker}\n")).collect()
 }
 
-/// Presses the keys of the characters of `keys`, where `\x1b` is `esc`, `\r` is `enter` and `\x7f` is `backspace`, and
-/// waits until the app is idle.
-pub(super) async fn press(app: &mut TestApp, keys: &str) {
-    for key in keys.chars() {
-        match key {
-            '\x1b' => app.key(KeyCode::Esc).await,
-            '\r' => app.key(KeyCode::Enter).await,
-            '\x7f' => app.key(KeyCode::Backspace).await,
-            key => app.keys([key.to_string()]).await,
-        }
-    }
-}
-
-/// Presses `code` without waiting until the app is idle, as when the user types ahead.
-pub(super) fn key_ahead(app: &mut TestApp, code: KeyCode) {
-    app.send_key(code, KeyModifiers::NONE);
-}
-
 /// Writes the comment `body` on the selection.
 pub(super) async fn write_comment(app: &mut TestApp, body: &str) {
-    app.keys(["cc"]).await;
-    app.type_text(body).await;
-    app.key(KeyCode::Enter).await;
-}
-
-/// Closes `app` and starts the app again in the workspace at `root`, with the state directory `state_dir` where the
-/// closed app saved its review and its view.
-pub(super) async fn restart(app: TestApp, root: &Path, state_dir: &Path) -> TestApp {
-    app.close().await;
-    TestApp::launch_in(root, state_dir).await
-}
-
-/// Handles the events that arrive, but holds back those that `hold` accepts, until an event arrives that `last`
-/// accepts, and returns the held events, oldest first, so that the test chooses when and in which order the app gets
-/// them.
-pub(super) async fn hold_events(
-    app: &mut TestApp,
-    mut hold: impl FnMut(&Event) -> bool,
-    mut last: impl FnMut(&Event) -> bool,
-) -> Vec<Event> {
-    let mut held = Vec::new();
-    loop {
-        let event = app.next_result().await;
-        let is_last = last(&event);
-        if hold(&event) {
-            held.push(event);
-        } else {
-            app.handle(event);
-        }
-        if is_last {
-            return held;
-        }
-    }
-}
-
-/// Handles the events that arrive until a new stack arrives, after the agent wrote a file, but holds back the diffs
-/// that the workers prepare, and returns them, so that the panes can't draw the new stack complete until the test
-/// hands the diffs over.
-pub(super) async fn reload_holding_diffs(app: &mut TestApp) -> Vec<Event> {
-    hold_events(
-        app,
-        |event| matches!(event, Event::Diffed(_)),
-        |event| matches!(event, Event::StackLoaded(_)),
-    )
-    .await
-}
-
-/// Starts the app with `options`, as [`TestApp::launch_with`] does, but holds back the review that the store read, or
-/// the store's failure, and the stacks, until both the review and a stack arrived. Then it hands the app the stacks
-/// before the review if `stack_first`, as when the store opens slowly, or else after it, as when the store opens before
-/// the jj task loads the first stack, and waits until the app is idle.
-pub(super) async fn launch_in_order(options: Options, stack_first: bool) -> TestApp {
-    let mut app = TestApp::start(options);
-    let (mut review, mut stack) = (false, false);
-    let mut events = hold_events(
-        &mut app,
-        |event| matches!(event, Event::ReviewLoaded(_) | Event::StackLoaded(_)),
-        |event| {
-            review |= matches!(event, Event::ReviewLoaded(_));
-            stack |= matches!(event, Event::StackLoaded(_));
-            review && stack
-        },
-    )
-    .await;
-    // The sort is stable, so the stacks keep their order.
-    events.sort_by_key(|event| matches!(event, Event::ReviewLoaded(_)) == stack_first);
-    for event in events {
-        app.handle(event);
-    }
-    app.settle().await;
-
-    app
-}
-
-/// The statusline, the screen's last row.
-pub(super) fn statusline(app: &mut TestApp) -> String {
-    app.screen().to_string().lines().last().unwrap_or_default().to_owned()
-}
-
-/// The statusline's path to the focus, at its start. The notice and the modes are at least three columns after it.
-pub(super) fn focus_path(app: &mut TestApp) -> String {
-    let status = statusline(app);
-    let start = status.trim_start().split("   ").next().unwrap_or_default();
-
-    start.split(" · ").next().unwrap_or_default().to_owned()
-}
-
-/// The statusline's open modes at its end, from the innermost one, such as `EXTEND ‹ NORMAL`. They are at least three
-/// columns after the path or the notice, and only two columns apart.
-pub(super) fn statusline_modes(app: &mut TestApp) -> String {
-    let status = statusline(app);
-    let modes = status.trim_end().rsplit("   ").next().unwrap_or_default();
-
-    modes.split('‹').map(str::trim).join(" ‹ ")
-}
-
-/// The title of the pane or panel whose border has the colour of the focus, such as `Stack` or `Unreviewed`.
-pub(super) fn focused_title(app: &mut TestApp) -> Option<String> {
-    app.cells().into_iter().find_map(|row| {
-        let left = row
-            .iter()
-            .position(|(symbol, style)| symbol == "┌" && style.fg == Some(crate::FOCUS_BORDER_COLOR))?;
-        // The title follows the corner and a space.
-        let title = row[left + 2..]
-            .iter()
-            .map(|(symbol, _)| symbol.as_str())
-            .take_while(|&symbol| symbol != " ")
-            .collect();
-        Some(title)
-    })
-}
-
-/// Whether the diff pane shows the entry of `path`, as [`entry_fields`] finds it.
-pub(super) fn shows_entry(screen: &Screen, path: &str) -> bool {
-    entry_fields(screen, path).is_some()
-}
-
-/// The fields that the diff pane shows of the entry of `path`, a file's path or a description's label: those of the
-/// row that starts the entry, or those of the pane's header while it shows the entry alone, such as
-/// `["Diff", "0/1", "+ 1 − 0", "src/lib.rs"]`.
-pub(super) fn entry_fields(screen: &Screen, path: &str) -> Option<Vec<String>> {
-    let pane = screen.pane("Diff");
-    let fields = |text: &str, separator| {
-        text.split(separator)
-            .map(str::trim)
-            .filter(|field| !field.is_empty())
-            .map(str::to_owned)
-            .collect_vec()
-    };
-    let header = fields(&pane.header, " · ");
-    let rows = pane
-        .rows
-        .into_iter()
-        .filter_map(|line| Some(fields(line.trim_start().strip_prefix('▸')?, "  ")))
-        .collect_vec();
-
-    rows.into_iter()
-        .chain([header])
-        .find(|fields| fields.iter().any(|field| field == path))
-}
-
-/// The row after the first of `rows` that shows `text`, such as the rows of a pane or the lines of a screen.
-pub(super) fn row_after(rows: impl IntoIterator<Item = impl AsRef<str>>, text: &str) -> Option<String> {
-    rows.into_iter()
-        .skip_while(|row| !row.as_ref().contains(text))
-        .nth(1)
-        .map(|row| row.as_ref().to_owned())
-}
-
-/// The place of the search list's selected match among the matches, as its panel's header says it, such as `2/3`.
-pub(super) fn search_place(app: &mut TestApp) -> String {
-    let header = app.screen().pane("Search").header;
-    header.split(" · ").nth(1).unwrap_or_default().trim().to_owned()
+    app.write_comment(body).await;
 }
 
 /// The frames that show a row of a Rust file without its syntax: a `fn` that isn't drawn as a keyword.
@@ -681,7 +508,7 @@ pub(super) fn incompleteness(app: &mut TestApp) -> Option<String> {
 /// complete than the frame before it.
 pub(super) async fn press_checking_frames(app: &mut TestApp, code: KeyCode, regressions: &mut Vec<String>) {
     let mut complete = incompleteness(app).is_none();
-    key_ahead(app, code);
+    app.key_ahead(code);
     let mut check = |app: &mut TestApp| {
         let incomplete = incompleteness(app);
         if let Some(reason) = &incomplete
@@ -693,24 +520,4 @@ pub(super) async fn press_checking_frames(app: &mut TestApp, code: KeyCode, regr
     };
     check(app);
     app.settle_checking(&mut check).await;
-}
-
-/// The comments that the store holds for the app with the state directory `state_dir`.
-pub(super) async fn saved_comments(state_dir: &Path) -> Vec<review::Comment> {
-    let store = saved_store(state_dir).await.expect("the app made the store");
-    let comments = store.comments().await.expect("the store reads");
-    store.close().await;
-
-    comments
-}
-
-/// The store of the one repository that the app reviewed with the state directory `state_dir`, if the app made it.
-async fn saved_store(state_dir: &Path) -> Option<store::Store> {
-    let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).ok()?;
-    let Ok(repo) = repos.exactly_one() else {
-        panic!("the app reviews one repository");
-    };
-    let database = repo.expect("the directory can be read").path().join("review.db");
-
-    Some(store::Store::open(&database, 1000).await.expect("the store opens"))
 }
