@@ -1,8 +1,5 @@
-use crossterm::event::KeyCode;
 use itertools::Itertools as _;
 use repo_fixture::TestRepo;
-
-use super::TestApp;
 
 /// A repository with two commits on `trunk()`, the newer of which is the working-copy commit.
 pub(super) fn stack() -> TestRepo {
@@ -459,65 +456,4 @@ pub(super) fn numbered_lines(lines: std::ops::RangeInclusive<usize>, changed: &[
 /// Ten lines of a file, long enough for jj to tell its copies, each with `marker`.
 pub(super) fn ten_lines(marker: &str) -> String {
     (1..=10).map(|line| format!("line {line} of {marker}\n")).collect()
-}
-
-/// Writes the comment `body` on the selection.
-pub(super) async fn write_comment(app: &mut TestApp, body: &str) {
-    app.write_comment(body).await;
-}
-
-/// The frames that show a row of a Rust file without its syntax: a `fn` that isn't drawn as a keyword.
-pub(super) fn frames_without_syntax(app: &mut TestApp, frames: &mut Vec<String>) {
-    let keyword = crate::syntax_style(syntax::Kind::Keyword).fg;
-    let cells = app.cells();
-    let plain = cells.iter().any(|row| {
-        row.windows(3).any(|cells| {
-            let [(f, style), (n, _), (space, _)] = cells else {
-                return false;
-            };
-            f == "f" && n == "n" && space == " " && style.fg != keyword
-        })
-    });
-    if plain {
-        frames.push(app.screen().to_string());
-    }
-}
-
-/// Why `app`'s frame is less than complete: a pane that waits for its content, or a row without its syntax.
-pub(super) fn incompleteness(app: &mut TestApp) -> Option<String> {
-    let screen = app.screen();
-    let mut frames = Vec::new();
-    frames_without_syntax(app, &mut frames);
-    let waits = ["Diffing…", "listing", "││  …"]
-        .into_iter()
-        .find(|text| screen.contains(text))
-        .map(|text| format!("it shows “{text}”"));
-    // The files pane lists nothing until it has the entries of the commit.
-    let files = screen.pane("Files");
-    let files_pane_waits =
-        (!files.header.is_empty() && files.rows.is_empty()).then(|| "the files pane is empty".to_owned());
-
-    match (waits.or(files_pane_waits), frames.is_empty()) {
-        (Some(reason), _) => Some(format!("{reason}:\n{screen}")),
-        (None, false) => Some(format!("a row has no syntax:\n{screen}")),
-        (None, true) => None,
-    }
-}
-
-/// Presses `code` as the event loop gets it, and until the app is idle, adds to `regressions` each frame that is less
-/// complete than the frame before it.
-pub(super) async fn press_checking_frames(app: &mut TestApp, code: KeyCode, regressions: &mut Vec<String>) {
-    let mut complete = incompleteness(app).is_none();
-    app.key_ahead(code);
-    let mut check = |app: &mut TestApp| {
-        let incomplete = incompleteness(app);
-        if let Some(reason) = &incomplete
-            && complete
-        {
-            regressions.push(format!("after {code:?}, {reason}"));
-        }
-        complete = incomplete.is_none();
-    };
-    check(app);
-    app.settle_checking(&mut check).await;
 }

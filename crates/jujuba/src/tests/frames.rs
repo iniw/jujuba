@@ -93,7 +93,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     let repo = rust_files();
     let mut app = TestApp::launch(repo.root()).await;
     let mut frames = Vec::new();
-    frames_without_syntax(&mut app, &mut frames);
+    app.record_frame_without_syntax(&mut frames);
     assert!(
         frames.is_empty(),
         "the first file shows its syntax once settled:\n{}",
@@ -104,8 +104,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     // the commits.
     for key in "ljjjjjjkkkhjk".chars() {
         app.key_ahead(KeyCode::Char(key));
-        frames_without_syntax(&mut app, &mut frames);
-        app.settle_checking(|app| frames_without_syntax(app, &mut frames)).await;
+        app.record_frame_without_syntax(&mut frames);
+        app.settle_checking(|app| app.record_frame_without_syntax(&mut frames))
+            .await;
     }
 
     assert!(
@@ -126,7 +127,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
         );
         app.wait_until_checking(
             |screen| screen.contains(&marker),
-            |app| frames_without_syntax(app, &mut frames),
+            |app| app.record_frame_without_syntax(&mut frames),
         )
         .await;
     }
@@ -170,21 +171,21 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
 ) {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([setup]).await;
-    assert_eq!(incompleteness(&mut app), None);
+    assert_eq!(app.incompleteness(), None);
 
     let mut regressions = Vec::new();
     for (keys, expected) in steps {
         for (code, _) in parse_keys(keys) {
-            press_checking_frames(&mut app, code, &mut regressions).await;
+            app.press_checking_frames(code, &mut regressions).await;
         }
         let screen = app.screen();
         assert!(screen.contains(expected), "after {keys:?}:\n{screen}");
     }
     if let Some(text) = click {
         let position = app.position_of(text).expect("the screen shows the text");
-        let mut complete = incompleteness(&mut app).is_none();
+        let mut complete = app.incompleteness().is_none();
         let mut check = |app: &mut TestApp| {
-            let incomplete = incompleteness(app);
+            let incomplete = app.incompleteness();
             if let Some(reason) = &incomplete
                 && complete
             {
@@ -335,7 +336,7 @@ async fn a_file_that_the_agent_adds_shows_complete_in_its_first_frame() {
     let repo = rust_change("fn a() -> u32 { 1 }\n", "fn a() -> u32 { 2 }\n");
     // The commit as a whole, whose new file the diff pane shows.
     let mut app = TestApp::launch(repo.root()).await;
-    assert_eq!(incompleteness(&mut app), None);
+    assert_eq!(app.incompleteness(), None);
 
     let mut regressions = Vec::new();
     let mut complete = true;
@@ -343,7 +344,7 @@ async fn a_file_that_the_agent_adds_shows_complete_in_its_first_frame() {
     app.wait_until_checking(
         |screen| screen.contains("fn new_file"),
         |app| {
-            let incomplete = incompleteness(app);
+            let incomplete = app.incompleteness();
             if let Some(reason) = &incomplete
                 && complete
             {
@@ -384,7 +385,7 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
         }
     }
     assert!(app.diff_texts().iter().any(|line| line.text.contains("fn new_file")));
-    assert_eq!(incompleteness(&mut app), None);
+    assert_eq!(app.incompleteness(), None);
 }
 
 /// The screen above the statusline, where the panes are.
@@ -412,7 +413,7 @@ async fn the_panes_draw_a_reload_whose_diffs_are_late_once_the_hold_ends() {
     }
     let screen = app.screen();
     assert!(screen.contains("new.rs"), "{screen}");
-    assert!(incompleteness(&mut app).is_some(), "{screen}");
+    assert!(app.incompleteness().is_some(), "{screen}");
 }
 
 /// While the panes keep an earlier frame, the statusline follows the keys, a menu opens and `esc` closes it, and `q`
@@ -457,4 +458,62 @@ async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
     app.mouse(MouseEventKind::Up(MouseButton::Left), position);
 
     assert_eq!(app.selection(), selection);
+}
+
+impl TestApp {
+    /// Records the screen in `frames` if any row of a Rust file draws `fn ` without its keyword colour.
+    fn record_frame_without_syntax(&mut self, frames: &mut Vec<String>) {
+        let keyword = crate::syntax_style(syntax::Kind::Keyword).fg;
+        let cells = self.cells();
+        let plain = cells.iter().any(|row| {
+            row.windows(3).any(|cells| {
+                let [(f, style), (n, _), (space, _)] = cells else {
+                    return false;
+                };
+                f == "f" && n == "n" && space == " " && style.fg != keyword
+            })
+        });
+        if plain {
+            frames.push(self.screen().to_string());
+        }
+    }
+
+    /// Why this frame is less than complete: a pane that waits for its content, or a row without its syntax.
+    fn incompleteness(&mut self) -> Option<String> {
+        let screen = self.screen();
+        let mut frames = Vec::new();
+        self.record_frame_without_syntax(&mut frames);
+        let waits = ["Diffing…", "listing", "││  …"]
+            .into_iter()
+            .find(|text| screen.contains(text))
+            .map(|text| format!("it shows “{text}”"));
+        // The files pane lists nothing until it has the entries of the commit.
+        let files = screen.pane("Files");
+        let files_pane_waits =
+            (!files.header.is_empty() && files.rows.is_empty()).then(|| "the files pane is empty".to_owned());
+
+        match (waits.or(files_pane_waits), frames.is_empty()) {
+            (Some(reason), _) => Some(format!("{reason}:\n{screen}")),
+            (None, false) => Some(format!("a row has no syntax:\n{screen}")),
+            (None, true) => None,
+        }
+    }
+
+    /// Presses `code` as the event loop gets it, and until the app is idle, adds to `regressions` each frame that is
+    /// less complete than the frame before it.
+    pub(super) async fn press_checking_frames(&mut self, code: KeyCode, regressions: &mut Vec<String>) {
+        let mut complete = self.incompleteness().is_none();
+        self.key_ahead(code);
+        let mut check = |app: &mut Self| {
+            let incomplete = app.incompleteness();
+            if let Some(reason) = &incomplete
+                && complete
+            {
+                regressions.push(format!("after {code:?}, {reason}"));
+            }
+            complete = incomplete.is_none();
+        };
+        check(self);
+        self.settle_checking(&mut check).await;
+    }
 }

@@ -120,7 +120,7 @@ async fn a_comment_on_a_token_shows_under_its_line_and_marks_the_token() {
         .into_iter()
         .find(|line| line.text == "fn a() {}")
         .expect("the diff shows `fn a() {}`");
-    assert_eq!(text.commented, [3..4]);
+    assert_eq!(text.commented, std::slice::from_ref(&(3..4)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -153,8 +153,8 @@ async fn a_comment_on_tokens_of_two_lines_shows_under_the_second_and_marks_the_t
     let texts = app.diff_texts();
     let first_text = texts.iter().find(|line| line.text == "let x = 1;").unwrap();
     let second_text = texts.iter().find(|line| line.text == "let y = 2;").unwrap();
-    assert_eq!(first_text.commented, [4..10]);
-    assert_eq!(second_text.commented, [0..5]);
+    assert_eq!(first_text.commented, std::slice::from_ref(&(4..10)));
+    assert_eq!(second_text.commented, std::slice::from_ref(&(0..5)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

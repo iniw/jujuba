@@ -24,7 +24,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     // The first items are the description and the hunk of the oldest commit, far below the newest, which the tree
     // selects.
     for code in [KeyCode::Char('s'), KeyCode::Char('u')] {
-        press_checking_frames(&mut app, code, &mut regressions).await;
+        app.press_checking_frames(code, &mut regressions).await;
     }
     assert_eq!(
         app.selection().head.after_commit(),
@@ -32,7 +32,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     );
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 24));
-    press_checking_frames(&mut app, KeyCode::Char('r'), &mut regressions).await;
+    app.press_checking_frames(KeyCode::Char('r'), &mut regressions).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -59,7 +59,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
         (KeyCode::Char('j'), PathStep::Description),
         (KeyCode::Char('k'), PathStep::File(RepoPath::new("src/c02.rs"))),
     ] {
-        press_checking_frames(&mut app, code, &mut regressions).await;
+        app.press_checking_frames(code, &mut regressions).await;
         assert_eq!(
             app.selection().head.after_commit(),
             [expected, PathStep::Hunk { index: 0, count: 1 }],
@@ -69,7 +69,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
 
     // `enter` goes to the items: the tree selects the item, and the panes stay, so `j` goes on from there.
     let before_diff_first = app.diff_pane().frame().first;
-    press_checking_frames(&mut app, KeyCode::Enter, &mut regressions).await;
+    app.press_checking_frames(KeyCode::Enter, &mut regressions).await;
     assert_eq!(app.diff_pane().frame().first, before_diff_first);
     assert_eq!(
         app.selection().head.after_commit(),

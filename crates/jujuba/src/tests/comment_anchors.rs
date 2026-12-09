@@ -167,7 +167,7 @@ async fn a_comment_on_a_token_follows_it_when_the_agent_edits_its_line() {
             .into_iter()
             .find(|line| line.text == "pub fn a(x: u8) {}")
             .unwrap();
-        assert_eq!(text.commented, [7..8]);
+        assert_eq!(text.commented, std::slice::from_ref(&(7..8)));
     };
     check(&app);
     let app = app.restart(repo.root(), state_dir.path()).await;

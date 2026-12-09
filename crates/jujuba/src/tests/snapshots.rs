@@ -1,10 +1,7 @@
 //! How the screen looks in representative states, as snapshots that `cargo insta review` updates when the look
 //! changes on purpose. What the app does is checked on its state, in the other modules.
 
-use crossterm::event::KeyCode;
-
-use super::support::*;
-use super::TestApp;
+use super::{TestApp, support::*};
 
 /// The stack, files and diff panes of one commit, with the hunks inline, as a screen of the default size shows them.
 #[tokio::test(flavor = "multi_thread")]
@@ -44,21 +41,16 @@ async fn the_lists() {
 
     app.keys(["su"]).await;
     insta::assert_snapshot!("unreviewed_list", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["ljl"]).await;
-    write_comment(&mut app, "Why 2?").await;
+    app.keys(["<esc>", "l", "j", "l"]).await;
+    app.write_comment("Why 2?").await;
     app.keys(["sc"]).await;
     insta::assert_snapshot!("comments_list", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["/"]).await;
-    app.type_text("2").await;
-    app.key(KeyCode::Enter).await;
+    app.keys(["<esc>", "/", "2", "<enter>"]).await;
     insta::assert_snapshot!("search_list", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["se"]).await;
+    app.keys(["<esc>", "se"]).await;
     insta::assert_snapshot!("evolution_list", app.screen());
 }
 
@@ -71,18 +63,13 @@ async fn the_overlays() {
 
     app.keys(["?"]).await;
     insta::assert_snapshot!("keymap_menu", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["/"]).await;
-    app.type_text("fn").await;
+    app.keys(["<esc>", "/", "fn"]).await;
     insta::assert_snapshot!("search_prompt", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys([" b"]).await;
+    app.keys(["<esc>", " b"]).await;
     insta::assert_snapshot!("branch_picker", app.screen());
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["jljlcc"]).await;
-    app.type_text("A comment").await;
+    app.keys(["<esc>", "j", "l", "j", "l", "cc", "A comment"]).await;
     insta::assert_snapshot!("comment_editor", app.screen());
 }
