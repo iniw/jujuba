@@ -35,7 +35,8 @@ async fn the_panes_at_other_sizes() {
 /// The list panel shows each kind of list in its own columns.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_lists() {
-    let repo = rewritten_commit();
+    // The evolution displays operation ages, so use operations created for this run.
+    let repo = build_rewritten_commit();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
 

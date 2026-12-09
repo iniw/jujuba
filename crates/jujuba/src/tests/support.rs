@@ -160,16 +160,18 @@ pub(super) fn three_commits() -> (TestRepo, [String; 3]) {
 /// A repository whose working-copy commit, on `trunk()`, changed `a`, and then the agent rewrote it to add `b`, so that
 /// its evolution has two versions.
 pub(super) fn rewritten_commit() -> TestRepo {
-    TestRepo::build_once(|| {
-        let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
-        repo.set_trunk(&trunk);
-        let first = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
-        let rewritten = repo.rewrite(&first, &[("b", Some("added later\n"))]);
-        repo.edit(&rewritten);
+    TestRepo::build_once(build_rewritten_commit)
+}
 
-        repo
-    })
+pub(super) fn build_rewritten_commit() -> TestRepo {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    repo.set_trunk(&trunk);
+    let first = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
+    let rewritten = repo.rewrite(&first, &[("b", Some("added later\n"))]);
+    repo.edit(&rewritten);
+
+    repo
 }
 
 /// A series of three commits that change a file that trunk has, `lib.rs`, and a file that the first commit adds,
