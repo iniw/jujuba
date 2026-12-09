@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use nucleo_matcher::{Config, Matcher, Utf32Str, pattern::Pattern};
 use regex::Regex;
+use regex_syntax::ParserBuilder;
 
 use crate::{
     app::{SearchPattern, TextMatch, fuzzy_pattern},
@@ -24,7 +25,10 @@ pub(super) enum Query {
         minimum: u32,
     },
 
-    Regex(Regex),
+    Regex {
+        regex: Regex,
+        match_each_row: bool,
+    },
 }
 
 impl Query {
@@ -53,7 +57,19 @@ impl Query {
                     minimum,
                 }
             }
-            SearchPattern::Regex(regex) => Self::Regex(regex),
+            SearchPattern::Regex(regex) => {
+                // The inserted line feeds are visible to whole-text and CRLF assertions. In particular, a CR at
+                // the end of a row would become part of a CRLF terminator.
+                let match_each_row = ParserBuilder::new()
+                    .multi_line(true)
+                    .build()
+                    .parse(regex.as_str())
+                    .map_or(true, |hir| {
+                        let looks = hir.properties().look_set();
+                        looks.contains_anchor_haystack() || looks.contains_anchor_crlf()
+                    });
+                Self::Regex { regex, match_each_row }
+            }
         }
     }
 
@@ -70,7 +86,10 @@ impl Query {
                 chars: Vec::new(),
                 indices: Vec::new(),
             },
-            Self::Regex(regex) => TextMatcher::Regex(regex),
+            Self::Regex { regex, match_each_row } => TextMatcher::Regex {
+                regex,
+                match_each_row: *match_each_row,
+            },
         }
     }
 }
@@ -89,13 +108,15 @@ pub(super) enum TextMatcher<'q> {
         indices: Vec<u32>,
     },
 
-    Regex(&'q Regex),
+    Regex {
+        regex: &'q Regex,
+        match_each_row: bool,
+    },
 }
 
 impl TextMatcher<'_> {
-    /// Adds the matches of the query in `text` to `found`: at most one fuzzy match, whose ranges are the runs of the
-    /// characters that it matched, or every match of the regex that isn't empty, without overlaps.
-    pub(super) fn find(&mut self, text: &str, found: &mut Vec<TextMatch>) {
+    /// Finds the ranges of the match in one row, merging adjacent occurrences of a regex.
+    pub(super) fn find(&mut self, text: &str) -> Option<TextMatch> {
         match self {
             Self::Fuzzy {
                 pattern,
@@ -105,95 +126,106 @@ impl TextMatcher<'_> {
                 indices,
             } => {
                 indices.clear();
-                let Some(score) = pattern.indices(utf32(text, chars), matcher, indices) else {
-                    return;
-                };
+                let score = pattern.indices(utf32(text, chars), matcher, indices)?;
                 if score < *minimum {
-                    return;
+                    return None;
                 }
                 indices.sort_unstable();
                 indices.dedup();
-                found.push(TextMatch {
+                Some(TextMatch {
                     ranges: char_runs(text, indices),
                     score,
-                });
+                })
             }
-            Self::Regex(regex) => {
-                found.extend(
-                    regex
-                        .find_iter(text)
-                        .filter(|found| !found.is_empty())
-                        .filter_map(|found| {
-                            let range = u32::try_from(found.start()).ok()?..u32::try_from(found.end()).ok()?;
-                            Some(TextMatch {
-                                ranges: vec![range],
-                                score: 0,
-                            })
-                        }),
-                );
+            Self::Regex { regex, .. } => {
+                let matches = regex
+                    .find_iter(text)
+                    .filter(|found| !found.is_empty())
+                    .filter_map(|found| Some(u32::try_from(found.start()).ok()?..u32::try_from(found.end()).ok()?));
+                let mut ranges = Vec::new();
+                for range in matches {
+                    push_regex_range(&mut ranges, range);
+                }
+                (!ranges.is_empty()).then_some(TextMatch { ranges, score: 0 })
             }
         }
     }
 
-    /// The matches of the query in the rows at `indices` of `rows`, in order, each with the index of its row. A regex
-    /// runs over the text of all those rows at once, which is much faster than row by row, and looks at a row on its
-    /// own only where a match crosses the line feed after it, which a match within one row wouldn't.
+    /// The matches of the query in the rows at `indices` of `rows`, one per matching row, in order. A regex can scan
+    /// the joined text unless its assertions need the exact row boundaries. Rows touched by a match that consumes a
+    /// line feed are searched again on their own because that match may have hidden matches within those rows.
     pub(super) fn find_in_rows(&mut self, rows: &RowsText, indices: Range<usize>) -> Vec<(usize, TextMatch)> {
-        let mut found = Vec::new();
+        let mut found: Vec<(usize, TextMatch)> = Vec::new();
         let text = rows.text.as_str();
         let end = |row: usize| rows.rows.get(row).map_or(text.len(), |row| row.start as usize);
         // Without the line feed.
         let row_text = |row: usize| &text[rows.rows[row].start as usize..end(row + 1) - 1];
-        let Self::Regex(regex) = self else {
-            let mut matches = Vec::new();
-            for row in indices {
-                self.find(row_text(row), &mut matches);
-                found.extend(matches.drain(..).map(|found| (row, found)));
-            }
-            return found;
+        let Self::Regex {
+            regex,
+            match_each_row: false,
+        } = self
+        else {
+            return indices
+                .filter_map(|row| Some((row, self.find(row_text(row))?)))
+                .collect();
         };
 
         let first = end(indices.start);
-        let row_of = |byte: usize| rows.rows.partition_point(|row| row.start as usize <= first + byte) - 1;
+        let row_of = |byte: usize| rows.rows.partition_point(|row| row.start as usize <= byte) - 1;
+        let mut row = indices.start;
+        let mut next_row = end(row + 1);
         let mut crossing = Vec::new();
         for matched in regex
             .find_iter(&text[first..end(indices.end)])
             .filter(|matched| !matched.is_empty())
         {
-            let row = row_of(matched.start());
-            let start = rows.rows[row].start as usize - first;
-            if matched.end() > start + row_text(row).len() {
-                crossing.extend(row..=row_of(matched.end() - 1));
+            let (from, to) = (first + matched.start(), first + matched.end());
+            if from >= next_row {
+                row = if from < end(row + 2) { row + 1 } else { row_of(from) };
+                next_row = end(row + 1);
+            }
+            if to >= next_row {
+                crossing.extend(row..=row_of(to - 1));
                 continue;
             }
-            let (Ok(from), Ok(to)) = (
-                u32::try_from(matched.start() - start),
-                u32::try_from(matched.end() - start),
-            ) else {
+            let start = end(row);
+            let (Ok(from), Ok(to)) = (u32::try_from(from - start), u32::try_from(to - start)) else {
                 continue;
             };
-            let range = from..to;
-            found.push((
-                row,
-                TextMatch {
-                    ranges: vec![range],
-                    score: 0,
-                },
-            ));
+            match found.last_mut() {
+                Some((last_row, text_match)) if *last_row == row => push_regex_range(&mut text_match.ranges, from..to),
+                _ => found.push((
+                    row,
+                    TextMatch {
+                        ranges: std::iter::once(from..to).collect(),
+                        score: 0,
+                    },
+                )),
+            }
         }
         if crossing.is_empty() {
             return found;
         }
         crossing.dedup();
         found.retain(|(row, _)| crossing.binary_search(row).is_err());
-        let mut matches = Vec::new();
-        for &row in &crossing {
-            self.find(row_text(row), &mut matches);
-            found.extend(matches.drain(..).map(|found| (row, found)));
-        }
-        found.sort_by_key(|(row, found)| (*row, found.ranges.first().map(|range| range.start)));
+        found.extend(
+            crossing
+                .into_iter()
+                .filter_map(|row| Some((row, self.find(row_text(row))?))),
+        );
+        found.sort_unstable_by_key(|(row, _)| *row);
 
         found
+    }
+}
+
+fn push_regex_range(ranges: &mut Vec<Range<u32>>, range: Range<u32>) {
+    if let Some(last) = ranges.last_mut()
+        && last.end == range.start
+    {
+        last.end = range.end;
+    } else {
+        ranges.push(range);
     }
 }
 

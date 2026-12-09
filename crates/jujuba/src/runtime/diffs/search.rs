@@ -175,51 +175,36 @@ impl Diffs {
                             if cancelled.load(Ordering::Relaxed) {
                                 return (index, Vec::new());
                             }
-                            // The matches by the hunk and the row of a diff, or the line of a description.
-                            let mut matches: Vec<((u32, u32), TextMatch)> = Vec::new();
-                            let mut texts = Vec::new();
-                            match (&sources[index], diff_rows) {
-                                (Source::Description { text, .. }, _) => {
-                                    for (line, text) in (0..).zip(text.lines()) {
-                                        matcher.find(text, &mut texts);
-                                        matches.extend(texts.drain(..).map(|found| ((0, line), found)));
-                                    }
-                                }
-                                (Source::Diff { .. }, Some(text)) => {
-                                    matches.extend(matcher.find_in_rows(&text, rows).into_iter().map(
-                                        |(row, found)| {
-                                            let row = text.rows[row];
-                                            ((row.hunk, row.row), found)
-                                        },
-                                    ));
-                                }
-                                (source, _) => {
-                                    if let Some(text) = source.line() {
-                                        matcher.find(&text, &mut texts);
-                                        matches.extend(texts.drain(..).map(|found| ((0, 0), found)));
-                                    }
-                                }
-                            }
-                            // Several matches of a regex in one line are one match, as the line is one row of the list.
-                            matches.dedup_by(|(next_place, next), (first_place, first)| {
-                                let is_same_line = first_place == next_place;
-                                if is_same_line {
-                                    first.ranges.append(&mut next.ranges);
-                                }
-                                is_same_line
-                            });
-                            matches.truncate(MAX_MATCHES);
                             let source = u32::try_from(index).expect("a search has fewer than 2^32 sources");
-                            let matches = matches
-                                .into_iter()
-                                .map(|((hunk, line), found)| SearchMatch {
-                                    source,
-                                    hunk,
-                                    line,
-                                    ranges: found.ranges.into(),
-                                    score: found.score,
-                                })
-                                .collect();
+                            let matched = |hunk, line, found: TextMatch| SearchMatch {
+                                source,
+                                hunk,
+                                line,
+                                ranges: found.ranges.into(),
+                                score: found.score,
+                            };
+                            let matches = match (&sources[index], diff_rows) {
+                                (Source::Description { text, .. }, _) => (0..)
+                                    .zip(text.lines())
+                                    .filter_map(|(line, text)| Some(matched(0, line, matcher.find(text)?)))
+                                    .take(MAX_MATCHES)
+                                    .collect(),
+                                (Source::Diff { .. }, Some(text)) => matcher
+                                    .find_in_rows(&text, rows)
+                                    .into_iter()
+                                    .take(MAX_MATCHES)
+                                    .map(|(row, found)| {
+                                        let row = text.rows[row];
+                                        matched(row.hunk, row.row, found)
+                                    })
+                                    .collect(),
+                                (source, _) => source
+                                    .line()
+                                    .and_then(|text| matcher.find(&text))
+                                    .map(|found| matched(0, 0, found))
+                                    .into_iter()
+                                    .collect(),
+                            };
                             (index, matches)
                         },
                     )

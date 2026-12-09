@@ -20,10 +20,7 @@ fn pattern(text: &str, kind: SearchKind) -> Option<SearchPattern> {
 
 fn fuzzy(query: &str, text: &str) -> Option<TextMatch> {
     let pattern = pattern(query, SearchKind::Fuzzy).expect("the query has something to match");
-    let mut found = Vec::new();
-    Query::new(pattern, false).matcher().find(text, &mut found);
-
-    found.pop()
+    Query::new(pattern, false).matcher().find(text)
 }
 
 #[test]
@@ -63,10 +60,10 @@ fn a_fuzzy_match_covers_the_bytes_of_the_matched_characters() {
 #[case::upper_case(r"F\w", &[(0, 2)])]
 #[case::upper_case_escapes(r"f\W", &[])]
 #[case::upper_case_class_name(r"\p{Latin}o", &[(3, 5)])]
+#[case::adjacent_matches(r"\w", &[(0, 2), (3, 5)])]
 fn a_regex_finds_each_match_with_smart_case(#[case] regex: &str, #[case] expected: &[(u32, u32)]) {
     let pattern = pattern(regex, SearchKind::Regex).expect("the regex has something to match");
-    let mut found = Vec::new();
-    Query::new(pattern, false).matcher().find("Fn fo", &mut found);
+    let found = Query::new(pattern, false).matcher().find("Fn fo");
 
     let ranges = found
         .into_iter()
@@ -82,8 +79,14 @@ fn a_regex_finds_each_match_with_smart_case(#[case] regex: &str, #[case] expecte
 #[case::start_of_a_row(r"^\w")]
 #[case::end_of_a_row(r"b$")]
 #[case::across_a_line_feed(r"\s+\w")]
+#[case::start_of_text(r"\Ac")]
+#[case::end_of_text(r"c\z")]
+#[case::without_multiline(r"(?-m)c$")]
+#[case::whole_text_with_nonempty_alternative(r"\Ac|\w")]
+#[case::several_matches_per_row(r"\w")]
+#[case::trailing_carriage_return(r"(?mR)a\r^")]
 fn a_regex_finds_in_all_rows_what_it_finds_in_each_row(#[case] regex: &str) {
-    let rows = ["fn a", "  fn b", "c"];
+    let rows = ["fn a\r", "  fn b", "c"];
     let mut text = RowsText::default();
     for (row, line) in (0..).zip(rows) {
         let start = u32::try_from(text.text.len()).expect("the text is short");
@@ -94,13 +97,11 @@ fn a_regex_finds_in_all_rows_what_it_finds_in_each_row(#[case] regex: &str) {
     let pattern = pattern(regex, SearchKind::Regex).expect("the regex has something to match");
     let query = Query::new(pattern, false);
 
-    let each_row = (0..).zip(rows).flat_map(|(row, line)| {
-        let mut found = Vec::new();
-        query.matcher().find(line, &mut found);
-        found.into_iter().map(move |found| (row, found))
-    });
-    assert_eq!(
-        query.matcher().find_in_rows(&text, 0..rows.len()),
-        each_row.collect_vec()
-    );
+    let mut matcher = query.matcher();
+    let each_row = (0..)
+        .zip(rows)
+        .filter_map(|(row, line)| Some((row, matcher.find(line)?)))
+        .collect_vec();
+    assert!(!each_row.is_empty(), "{regex} should match a row in this fixture");
+    assert_eq!(query.matcher().find_in_rows(&text, 0..rows.len()), each_row);
 }
