@@ -596,19 +596,6 @@ pub(super) fn focused_title(app: &mut TestApp) -> Option<String> {
     })
 }
 
-/// The row of the stack pane that lists the commit of the focus, which the statusline names by its change ID.
-pub(super) fn focused_commit_row(app: &mut TestApp) -> String {
-    let path = focus_path(app);
-    let change = format!(" {} ", path.split(" › ").next().unwrap_or_default());
-
-    app.screen()
-        .pane("Stack")
-        .rows
-        .into_iter()
-        .find(|row| row.contains(&change))
-        .unwrap_or_default()
-}
-
 /// Whether the diff pane shows the entry of `path`, as [`entry_fields`] finds it.
 pub(super) fn shows_entry(screen: &Screen, path: &str) -> bool {
     entry_fields(screen, path).is_some()
@@ -650,34 +637,6 @@ pub(super) fn row_after(rows: impl IntoIterator<Item = impl AsRef<str>>, text: &
 pub(super) fn search_place(app: &mut TestApp) -> String {
     let header = app.screen().pane("Search").header;
     header.split(" · ").nth(1).unwrap_or_default().trim().to_owned()
-}
-
-/// The version that the diff pane shows, as its header names it, such as `Version 2 of 3` or `Since your review`, or an
-/// empty string while it shows the full commit.
-pub(super) fn evolution_place(app: &mut TestApp) -> String {
-    let screen = app.screen().to_string();
-    screen
-        .lines()
-        .find_map(|line| Some(line.split_once("┌ Diff · ")?.1.split(" · ").next()?.to_owned()))
-        .filter(|field| field.starts_with("Version ") || field == "Since your review")
-        .unwrap_or_default()
-}
-
-/// The number of comments in view, which the header of the comments list says, such as `3` in `Comments · 0/3`,
-/// while the list panel shows the list.
-pub(super) fn comment_count(screen: &Screen) -> String {
-    let header = screen.pane("Comments").header;
-
-    header.rsplit('/').next().unwrap_or_default().to_owned()
-}
-
-/// Marks every commit of `series` as reviewed, from the stack pane, which leaves the selection on the third commit.
-pub(super) async fn review_the_series(app: &mut TestApp) {
-    app.resize(160, 40);
-    app.keys(["rrrr"]).await;
-    let screen = app.screen();
-    assert!(screen.pane("Stack").header.contains(" 10/10 "), "{screen}");
-    assert!(screen.pane("Diff").rows[1].contains("third"), "{screen}");
 }
 
 /// The frames that show a row of a Rust file without its syntax: a `fn` that isn't drawn as a keyword.

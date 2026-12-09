@@ -1,12 +1,15 @@
-use crossterm::event::KeyCode;
-use crate::{Options, ReviewRange};
+use keymap::ListKind;
+use model::RepoPath;
 use repo_fixture::TestRepo;
+use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::TestApp;
-
-use super::support::*;
+use super::{TestApp, support::*};
+use crate::{
+    Focused, Options, Pane, ReviewRange,
+    models::{PaneModel, PathStep},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn marks_comments_and_the_selection_survive_a_restart() {
@@ -14,18 +17,22 @@ async fn marks_comments_and_the_selection_survive_a_restart() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    // From the commit to the hunk of the first file.
-    app.keys(["ljl"]).await;
-    app.keys(["r"]).await;
-    write_comment(&mut app, "Rename it.").await;
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
-    let screen = app.screen();
+    app.keys([
+        // Move from the commit to the hunk of the first file and mark it reviewed.
+        "l", "j", "l", "r",
+    ])
+    .await;
+    app.write_comment("Rename it.").await;
+    let app = app.restart(repo.root(), state_dir.path()).await;
 
-    assert!(screen.pane("Stack").header.contains(" 1/3 "), "{screen}");
-    assert!(screen.contains("┃ Rename it."), "{screen}");
-    assert!(
-        screen.contains("› b.rs › hunk 1/1"),
-        "the selection is where it was when the app quit:\n{screen}"
+    assert_eq!(app.review_progress(), Progress::known(1, 3));
+    assert!(app.comments().any(|model| model.comment.body.as_ref() == "Rename it."));
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("b.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
 }
 
@@ -37,16 +44,14 @@ async fn the_workspaces_of_a_repository_share_its_database() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    // From the commit of both files, under the second workspace's working copy, to the hunk of the first file.
-    app.keys(["jljl"]).await;
-    app.keys(["r"]).await;
-    let mut app = restart(app, &second, state_dir.path()).await;
-    let screen = app.screen();
+    app.keys([
+        // Move to the commit of both files under the second workspace's working copy, enter its first hunk, and mark it.
+        "j", "l", "j", "l", "r",
+    ])
+    .await;
+    let app = app.restart(&second, state_dir.path()).await;
 
-    assert!(
-        screen.pane("Stack").header.contains(" 1/3 "),
-        "the hunk that the default workspace marked is reviewed:\n{screen}"
-    );
+    assert_eq!(app.review_progress(), Progress::known(1, 3));
     let config_id = std::fs::read_to_string(repo.root().join(".jj").join("repo").join("config-id"))
         .expect("the app created the repository's config ID");
     let database = state_dir
@@ -81,37 +86,44 @@ async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bo
         },
         ..TestApp::options(repo.root(), &blocked)
     };
-    let mut app = launch_in_order(options, stack_first).await;
+    let mut app = TestApp::launch_in_order(options, stack_first).await;
 
-    // `l` enters the description. The first `r` marks it and goes to the file, and the second marks the file.
-    app.keys(["l"]).await;
-    app.keys(["rr"]).await;
+    app.keys([
+        // Enter the description, mark it (which advances to the file), and mark the file.
+        "l", "rr",
+    ])
+    .await;
 
-    let screen = app.screen();
-    assert!(screen.contains("Everything is reviewed"), "{screen}");
+    assert_eq!(app.review_progress(), Progress::known(2, 2));
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, None, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_selected_commit_the_arrangement_and_the_search_survive_a_restart() {
     let repo = stack();
+    let older = repo.find("first: add b").change_id();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
-    // The older commit, with the files pane hidden, and the list of a search on its second match, the older commit.
-    app.keys(["j"]).await;
-    let older = focus_path(&mut app);
-    app.keys([" pf"]).await;
-    app.keys(["/"]).await;
-    app.type_text("add").await;
-    app.key(KeyCode::Enter).await;
-    app.keys(["j"]).await;
-    assert!(search_place(&mut app) == "2/2", "{}", app.screen());
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
+    app.keys([
+        // Select the older commit.
+        "j",
+        // Hide the files pane.
+        " pf",
+        // Search for "add" and move to the second match.
+        "/", "add", "<enter>", "j",
+    ])
+    .await;
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(1), 2));
+
+    let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.settle().await;
-    let screen = app.screen();
-    assert_eq!(focus_path(&mut app), older, "{screen}");
-    assert!(!screen.contains("┌ Files"), "the files pane stays hidden:\n{screen}");
-    assert_eq!(search_place(&mut app), "2/2", "{screen}");
+    assert_eq!(app.selection().head.commit(), Some(&older));
+    assert!(app.state().panes().area(Pane::Files).is_empty());
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(1), 2));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -121,26 +133,28 @@ async fn the_draft_of_a_comment_survives_a_restart() {
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     for (keys, body) in [("ljll", "first"), ("hhjll", "second")] {
         app.keys([keys]).await;
-        write_comment(&mut app, body).await;
+        app.write_comment(body).await;
     }
 
-    // The second comment of the list, then `esc` back to where the list opened, which is that comment's line. The
-    // comment's new body stays a draft.
-    app.keys(["scj"]).await;
-    app.key(KeyCode::Esc).await;
-    app.keys(["cc"]).await;
+    app.keys([
+        // Move to the second comment in the list, return to its line, and start editing it.
+        "sc", "j", "<esc>", "cc",
+    ])
+    .await;
     app.type_text(" and more").await;
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
+    let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.settle().await;
-    let screen = app.screen();
-    assert!(screen.contains("second and more"), "the draft is open again:\n{screen}");
-    app.key(KeyCode::Enter).await;
-    assert!(app.screen().contains("┃ second and more"), "{}", app.screen());
+    let editor = app.comment_editor().expect("the draft is open again");
+    assert_eq!(editor.textarea.lines(), ["second and more"]);
+
+    app.keys(["<enter>"]).await;
+    assert!(app.comments().any(|model| model.comment.body.as_ref() == "second and more"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
     let repo = stack();
+    let oldest = repo.find("first: add b").change_id();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
 
     let mut app = TestApp::launch_with(Options {
@@ -151,20 +165,17 @@ async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
 
     // The stack pane has the focus, on the oldest commit, whose description comes first in review order, rather than
     // on the newest commit. The unreviewed list doesn't open, but its place is that description.
-    assert_eq!(focus_path(&mut app), "lwrp", "{}", app.screen());
-    assert_eq!(focused_title(&mut app).as_deref(), Some("Stack"), "{}", app.screen());
-    assert_eq!(
-        app.screen().pane("Unreviewed").header,
-        "Unreviewed · 1/4",
-        "{}",
-        app.screen()
-    );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 4));
+
     app.keys(["su"]).await;
-    let status = statusline(&mut app);
-    assert!(
-        focused_title(&mut app).as_deref() == Some("Unreviewed") && status.contains("lwrp › description"),
-        "{}",
-        app.screen()
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 }
 
@@ -173,16 +184,28 @@ async fn a_restart_reopens_the_unreviewed_list_on_its_item_once_the_item_is_know
     let repo = rust_stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    // Each commit has its description and its hunk in the list.
-    app.keys(["su"]).await;
-    app.keys([&"j".repeat(15)]).await;
-    assert!(statusline(&mut app).contains("src/c07.rs"), "{}", app.screen());
-    let mut app = restart(app, repo.root(), state_dir.path()).await;
+    app.keys([
+        // Open the unreviewed list and move past 15 items (each commit has its description and its hunk).
+        "su",
+        &"j".repeat(15),
+    ])
+    .await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c07.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
+    let app = app.restart(repo.root(), state_dir.path()).await;
 
-    let status = statusline(&mut app);
-    assert!(
-        focused_title(&mut app).as_deref() == Some("Unreviewed") && status.contains("src/c07.rs"),
-        "{}",
-        app.screen()
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("src/c07.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
     );
 }

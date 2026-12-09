@@ -1,4 +1,5 @@
 use std::{
+    assert_matches,
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
@@ -6,14 +7,17 @@ use std::{
 use crossterm::event::KeyCode;
 use indoc::formatdoc;
 use itertools::Itertools as _;
-use crate::Event;
+use model::RepoPath;
 use ratatui::style::{Color, Style};
 use repo_fixture::TestRepo;
+use review::Progress;
 use rstest::rstest;
 
-use super::TestApp;
-
-use super::support::*;
+use super::{TestApp, support::*};
+use crate::{
+    Event, Info, Notice,
+    models::{DiffItem, FilesLine, PaneModel, PathStep, RowSides, SideLine, StackLine},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
@@ -34,19 +38,25 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     repo.edit(&commits[6]);
     let mut app = TestApp::launch(repo.root()).await;
 
-    // The oldest of the six commits.
+    // Move to the oldest of the six commits.
     app.keys(["jjjjj"]).await;
-    let screen = app.screen();
-    assert!(shows_entry(&screen, "file1.rs"), "{screen}");
+    assert!(
+        app.files_pane()
+            .lines()
+            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "file1.rs"))
+    );
 
     // The agent writes a file, and the trunk moves up to the fourth commit, as after a merge of the older commits.
     repo.write("new.rs", "fn new() {}\n");
     repo.set_trunk(&commits[4]);
-    let screen = app
-        .wait_until(|screen| screen.pane("Stack").header.contains(" 0/5 "))
+    app.wait_until_state(|app| app.review_progress() == Progress::known(0, 5))
         .await;
 
-    assert!(screen.contains("commit 6"), "{screen}");
+    assert!(
+        app.stack_pane()
+            .lines()
+            .any(|line| matches!(line, StackLine::Commit { title, .. } if title == "commit 6"))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -65,8 +75,7 @@ async fn a_large_file_that_the_agent_rewrites_keeps_drawing() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    let screen = app.screen();
-    assert!(screen.contains("let y = 3;"), "{screen}");
+    assert!(app.diff_texts().iter().any(|line| line.text.contains("let y = 3;")));
 
     // The agent adds thirty lines at the top, so the new diff has more rows than the one that shows.
     let added: String = (0..30).map(|number| format!("fn added_{number}() {{}}\n")).collect();
@@ -74,12 +83,12 @@ async fn a_large_file_that_the_agent_rewrites_keeps_drawing() {
         "big.rs",
         &format!("{added}{}", base.replace("let x = 3;", "let y = 3;")),
     );
-    let screen = app.wait_for("fn added_0").await;
+    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text.contains("fn added_0")))
+        .await;
     app.settle().await;
-    let screen_after = app.screen();
 
-    assert!(screen_after.contains("fn added_0"), "{screen}\n{screen_after}");
-    assert!(!screen_after.contains("semantic diff failed"), "{screen_after}");
+    assert!(app.diff_texts().iter().any(|line| line.text.contains("fn added_0")));
+    assert!(!matches!(app.notice(), Some(Notice::Error(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -87,8 +96,8 @@ async fn the_rows_have_the_syntax_colours_of_their_text_after_the_agent_rewrites
     let trunk_text = functions(0, 6);
     let repo = rust_change(&trunk_text, &functions(0, 8));
     let mut app = TestApp::launch(repo.root()).await;
-    // The commit, its description, then the file.
-    app.keys(["lj"]).await;
+    // Enter the commit's description, then move to the file.
+    app.keys(["l", "j"]).await;
 
     // Lines above the visible rows, then within them, then fewer lines above them.
     let rewrites = [
@@ -104,7 +113,9 @@ async fn the_rows_have_the_syntax_colours_of_their_text_after_the_agent_rewrites
     ];
     for (marker, content) in &rewrites {
         repo.write("src/lib.rs", content);
-        wait_for_highlighted(&mut app, marker).await;
+        app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text.contains(marker)))
+            .await;
+        app.settle().await;
         let misdrawn = misdrawn_rows(&mut app, Some(&trunk_text), content);
         assert!(
             misdrawn.is_empty(),
@@ -129,12 +140,6 @@ fn functions(first: usize, count: usize) -> String {
             "#}
         })
         .collect()
-}
-
-/// Waits until the screen shows `text` and the workers have highlighted the rows that the app asked for.
-async fn wait_for_highlighted(app: &mut TestApp, text: &str) {
-    app.wait_for(text).await;
-    app.settle().await;
 }
 
 /// The rows of the diff pane whose characters don't have the foreground of a parse from scratch of their text, which
@@ -238,43 +243,45 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
 
     // The agent writes a file, and the test holds the new stack back while the user shrinks the range to two commits.
     repo.write("w", "w\n");
-    let held = hold_stacks_until(&mut app, |_| true).await;
-    key_ahead(&mut app, KeyCode::Char('v'));
-    key_ahead(&mut app, KeyCode::Char('k'));
+    let held = app
+        .hold_events(
+            |event| matches!(event, Event::StackLoaded(_)),
+            |event| matches!(event, Event::StackLoaded(loaded) if loaded.is_ok()),
+        )
+        .await;
+    app.key_ahead(KeyCode::Char('v'));
+    app.key_ahead(KeyCode::Char('k'));
     for event in held {
         app.handle(event);
     }
-    key_ahead(&mut app, KeyCode::Char('j'));
+    app.key_ahead(KeyCode::Char('j'));
     app.settle().await;
-    app.key(KeyCode::Esc).await;
 
-    app.keys(["ljj"]).await;
-    assert!(focus_path(&mut app).ends_with("› o"), "{}", app.screen());
-}
-
-/// Handles the events that arrive, but holds back the stacks, until a stack that `matches` accepts arrives, and returns
-/// the held stacks, oldest first, so that the test chooses when the app gets them.
-async fn hold_stacks_until(app: &mut TestApp, mut matches: impl FnMut(&repo::Stack) -> bool) -> Vec<Event> {
-    hold_events(
-        app,
-        |event| matches!(event, Event::StackLoaded(_)),
-        |event| matches!(event, Event::StackLoaded(loaded) if loaded.as_ref().as_ref().is_ok_and(&mut matches)),
-    )
-    .await
+    app.keys([
+        // Exit extend mode, enter the files pane, and move to the third file.
+        "<esc>", "l", "jj",
+    ])
+    .await;
+    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("o"))]);
 }
 
 #[rstest]
-#[case::lines_added_above(new_lines() + &numbered_lines(1..=120, &CHANGED.collect_vec()), "+ 51 − 41")]
-#[case::lines_removed_above(numbered_lines(11..=120, &CHANGED.collect_vec()), "+ 41 − 51")]
+#[case::lines_added_above(new_lines() + &numbered_lines(1..=120, &CHANGED.collect_vec()), 51, 41)]
+#[case::lines_removed_above(numbered_lines(11..=120, &CHANGED.collect_vec()), 41, 51)]
 #[case::the_hunk_rewritten_above_the_line(
     numbered_lines(1..=120, &CHANGED.collect_vec()).replace("line 58\n", "line 58 rewritten\n"),
-    "+ 42 − 42"
+    42,
+    42
 )]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reload_keeps_the_selected_line_on_its_row(#[case] content: String, #[case] counts: &str) {
+async fn a_reload_keeps_the_selected_line_on_its_row(
+    #[case] content: String,
+    #[case] added: u32,
+    #[case] removed: u32,
+) {
     let repo = changed_lines();
     let mut app = TestApp::launch(repo.root()).await;
-    select_in_the_middle(&mut app, "+line 80 changed").await;
+    select_in_the_middle(&mut app, "line 80 changed").await;
     // The selected row of the diff pane, whose cells after the borders of the files pane and of the diff pane have
     // the selection's background.
     let selected_row = |app: &mut TestApp| {
@@ -287,7 +294,9 @@ async fn a_reload_keeps_the_selected_line_on_its_row(#[case] content: String, #[
     assert!(row > Some(5), "zz puts the line in the middle:\n{}", app.screen());
 
     repo.write("f", &content);
-    wait_for_diff_counts(&mut app, counts).await;
+    app.wait_until_state(|app| app.diff_pane().header().lines == Some((added, removed)))
+        .await;
+    app.settle().await;
 
     // The selected line keeps its row when lines above it move, and when its hunk is rewritten, which keeps the
     // selection on the line with the same number.
@@ -299,25 +308,29 @@ fn new_lines() -> String {
     (1..=10).map(|line| format!("new {line}\n")).collect()
 }
 
-/// Selects the row of `f` that shows `text`, from the commit, and puts it in the middle of the diff pane.
+/// Selects the added line of `f` whose text contains `text`, from the commit, and puts it in the middle of the diff
+/// pane.
 async fn select_in_the_middle(app: &mut TestApp, text: &str) {
-    // The description, `a`, `f`, its hunk and the hunk's first line.
-    app.keys(["ljjll"]).await;
+    app.keys([
+        // Move from the commit through the description and `a` to `f`, then into its first hunk and line.
+        "l", "jj", "ll",
+    ])
+    .await;
     for _ in 0..200 {
-        if app.screen().selected_lines().any(|line| line.contains(text)) {
+        if app.diff_pane().lines().any(|line| {
+            matches!(
+                line.item,
+                DiffItem::Rows {
+                    sides: RowSides::Inline(ref side),
+                    ..
+                } if side.is_selected && matches!(side.line, SideLine::Text(ref row) if row.text.contains(text))
+            )
+        }) {
             break;
         }
         app.keys(["j"]).await;
     }
     app.keys(["zz"]).await;
-}
-
-/// Waits until the header of the diff pane says `counts`, the changed lines of the commit, after a reload, and until
-/// the app is idle.
-async fn wait_for_diff_counts(app: &mut TestApp, counts: &str) {
-    app.wait_until(|screen| screen.line_with(" Diff · ").is_some_and(|title| title.contains(counts)))
-        .await;
-    app.settle().await;
 }
 
 /// The notice of what a reload turned unreviewed waits until the app knows which changes jj rewrote into the stack.
@@ -328,8 +341,11 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
     let mut repo = one_file("a.rs", "fn a() {}\n");
     let reviewed = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["su"]).await;
-    app.keys(["rr"]).await;
+    app.keys([
+        // Open the unreviewed list and mark both the description and the hunk reviewed.
+        "su", "rr",
+    ])
+    .await;
 
     // The test holds back the rewrites that the app asks for, until the stack with the file arrived.
     let is_rewrites = |event: &Event| matches!(event, Event::RewritesFound { .. });
@@ -343,13 +359,14 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
             .is_ok_and(|stack| stack.commits().iter().any(|commit| matches(commit)))
     };
     repo.describe(&reviewed, "described\n");
-    let mut held = hold_events(&mut app, is_rewrites, |event| {
-        loaded(event, |commit| commit.metadata.description == "described\n")
-    })
-    .await;
+    let mut held = app
+        .hold_events(is_rewrites, |event| {
+            loaded(event, |commit| commit.metadata.description == "described\n")
+        })
+        .await;
     repo.write("b.rs", "fn b() {}\n");
     held.extend(
-        hold_events(&mut app, is_rewrites, |event| {
+        app.hold_events(is_rewrites, |event| {
             loaded(event, |commit| {
                 commit.files.iter().any(|file| file.path.as_ref() == "b.rs")
             })
@@ -361,6 +378,8 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
     }
     app.settle().await;
 
-    let screen = app.screen();
-    assert!(screen.contains("1 description changed since your review"), "{screen}");
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Info(Info::Unreviewed(count))) if count.descriptions == 1 && count.hunks == 0
+    );
 }

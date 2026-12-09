@@ -1,37 +1,47 @@
-use crossterm::event::KeyCode;
 use itertools::Itertools as _;
-use crate::Event;
+use keymap::ListKind;
+use model::RepoPath;
 use repo_fixture::TestRepo;
+use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, Screen};
-
-use super::support::*;
+use super::{TestApp, support::*};
+use crate::{
+    Event, Info, Notice,
+    models::{DiffItem, FilesLine, PaneModel, PathStep, StackLine},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
     let repo = two_hunks();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // From the commit to the first hunk of the file.
-    app.keys(["ljl"]).await;
-    app.keys(["r"]).await;
-    app.wait_until(|screen| screen.pane("Stack").header.contains(" 1/3 "))
-        .await;
+    app.keys([
+        // Move from the commit to the first hunk of `f` and mark it reviewed.
+        "l", "j", "l", "r",
+    ])
+    .await;
+    assert_eq!(app.review_progress(), Progress::known(1, 3));
 
     repo.write("f", &lines(&[(2, "two"), (18, "EIGHTEEN")]));
-    let screen = app.wait_for("+EIGHTEEN").await;
+    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "EIGHTEEN"))
+        .await;
 
-    assert!(
-        screen.line_with("@@ -1,5").is_some_and(|line| line.contains('✓')),
-        "the first hunk didn't change, so it stays reviewed:\n{screen}"
-    );
-    assert!(
-        screen.line_with("@@ -15,").is_some_and(|line| line.contains('○')),
-        "the second hunk changed, so it isn't reviewed:\n{screen}"
-    );
-    assert!(screen.pane("Stack").header.contains(" 1/3 "), "{screen}");
+    let hunks = app
+        .diff_pane()
+        .lines()
+        .filter_map(|line| match line.item {
+            DiffItem::HunkHeader {
+                header, is_reviewed, ..
+            } => Some((header, is_reviewed)),
+            _ => None,
+        })
+        .collect_vec();
+    assert_eq!(hunks.len(), 2, "{hunks:?}");
+    assert!(hunks[0].0.starts_with("@@ -1,5") && hunks[0].1 == Some(true), "{hunks:?}");
+    assert!(hunks[1].0.starts_with("@@ -15,") && hunks[1].1 == Some(false), "{hunks:?}");
+    assert_eq!(app.review_progress(), Progress::known(1, 3));
 }
 
 /// When the working-copy commit moves to another branch, the review of the commits that both branches have stays,
@@ -41,38 +51,31 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     let mut repo = branches_on_alpha();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
-    // A comment on each commit, and a mark on the file of each, which moves the selection on.
+    // Write a comment on each commit and mark its file reviewed.
     for commit in 0..3 {
-        press(&mut app, &format!("Hzg\x1b{}", "j".repeat(commit))).await;
-        write_comment(&mut app, "On the commit.").await;
-        app.keys(["ljr"]).await;
+        app.keys(["H", "zg", "<esc>", &"j".repeat(commit)]).await;
+        app.write_comment("On the commit.").await;
+        app.keys(["l", "j", "r"]).await;
     }
-    // The list panel shows the comments list from here on.
-    app.keys(["sc\x1b"]).await;
-    let screen = app.screen();
-    let alpha = stack_row(&screen, "alpha").expect("the stack shows alpha");
-    assert!(
-        alpha.trim_start().starts_with("1/2 ") && comment_count(&screen) == "3",
-        "{screen}"
-    );
+    // Leave the list panel showing the comments list.
+    app.keys(["sc", "<esc>"]).await;
+    assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
+    assert_eq!(app.comments().count(), 3);
 
     repo.edit(&repo.find("echo"));
-    let screen = app
-        .wait_until(|screen| stack_row(screen, "echo").is_some() && stack_row(screen, "charlie").is_none())
+    app.wait_until_state(|app| app.commit_progress("echo").is_some() && app.commit_progress("charlie").is_none())
         .await;
-    assert_eq!(stack_row(&screen, "alpha"), Some(alpha.clone()), "{screen}");
-    assert_eq!(comment_count(&screen), "1", "{screen}");
+    assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
+    assert_eq!(app.comments().filter(|model| model.is_shown).count(), 1);
 
     repo.edit(&repo.find("charlie"));
-    let screen = app
-        .wait_until(|screen| {
-            ["bravo", "charlie"]
-                .iter()
-                .all(|name| stack_row(screen, name).is_some_and(|row| row.trim_start().starts_with("1/2 ")))
-        })
-        .await;
-    assert_eq!(stack_row(&screen, "alpha"), Some(alpha), "{screen}");
-    assert_eq!(comment_count(&screen), "3", "{screen}");
+    app.wait_until_state(|app| {
+        app.commit_progress("bravo") == Some(Progress::known(1, 2))
+            && app.commit_progress("charlie") == Some(Progress::known(1, 2))
+    })
+    .await;
+    assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
+    assert_eq!(app.comments().filter(|model| model.is_shown).count(), 3);
 }
 
 /// A trunk with `alpha` on it, and two branches on `alpha`: `bravo` and `charlie`, with the working-copy commit on
@@ -97,17 +100,6 @@ fn branches_on_alpha() -> TestRepo {
     })
 }
 
-/// The row of the stack pane that shows the commit `description`, without its borders and the padding between its
-/// fields, if the pane shows it.
-fn stack_row(screen: &Screen, description: &str) -> Option<String> {
-    screen
-        .pane("Stack")
-        .rows
-        .into_iter()
-        .find(|row| row.contains(description))
-        .map(|row| row.split('┊').flat_map(str::split_whitespace).join(" "))
-}
-
 /// A comment on a commit that the agent squashes into its parent shows on the parent, and the hunk that the user
 /// reviewed in the child stays reviewed in the parent.
 #[tokio::test(flavor = "multi_thread")]
@@ -117,20 +109,23 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
     review_the_child(&mut app).await;
 
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
-    app.wait_until(|screen| !screen.contains("child")).await;
-    let parent = repo.find("parent").change_id().to_string();
+    app.wait_until_state(|app| app.commit_progress("child").is_none())
+        .await;
+    let parent = repo.find("parent").change_id();
     app.keys(["sc"]).await;
-    let screen = app.wait_until(|screen| screen.contains("c.rs:1  open")).await;
-    let row = app
-        .screen()
-        .pane("Comments")
-        .rows
-        .into_iter()
-        .exactly_one()
-        .expect("the list has the comment");
-    assert!(row.starts_with(&parent[..4]), "{screen}");
-    let parent_row = stack_row(&screen, "parent").expect("the stack shows the parent");
-    assert!(parent_row.trim_start().starts_with("1/3 "), "{screen}");
+    app.wait_until_state(|app| {
+        app.list_panel()
+            .lines()
+            .any(|line| line.row.plain_text().contains("c.rs:1 open"))
+    })
+    .await;
+
+    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    let [row] = rows.as_slice() else {
+        panic!("expected one comment row, got {rows:?}");
+    };
+    assert!(row.starts_with(&parent[..4]), "{row}");
+    assert_eq!(app.commit_progress("parent"), Some(Progress::known(1, 3)));
 }
 
 /// The rewrites that a worker found for an older stack, which arrive after those of the stack that the app shows,
@@ -141,7 +136,8 @@ async fn the_rewrites_found_for_an_older_stack_change_nothing() {
     let mut app = TestApp::launch(repo.root()).await;
     review_the_child(&mut app).await;
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
-    app.wait_until(|screen| !screen.contains("child")).await;
+    app.wait_until_state(|app| app.commit_progress("child").is_none())
+        .await;
     app.settle().await;
 
     // The app's first stack is newer than any stack of the generation 0, and the worker found no rewrites for it.
@@ -151,9 +147,7 @@ async fn the_rewrites_found_for_an_older_stack_change_nothing() {
     });
     app.settle().await;
 
-    let screen = app.screen();
-    let parent_row = stack_row(&screen, "parent").expect("the stack shows the parent");
-    assert!(parent_row.trim_start().starts_with("1/3 "), "{screen}");
+    assert_eq!(app.commit_progress("parent"), Some(Progress::known(1, 3)));
 }
 
 /// Each copy of a divergent change keeps the comments written on it, and the unreviewed list shows the description and
@@ -172,58 +166,54 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 30);
 
-    // The newer copy, and then its description, which both copies have.
+    // Comment on the newer copy and then on its description, which both copies have.
     app.keys(["j"]).await;
-    write_comment(&mut app, "On the commit.").await;
+    app.write_comment("On the commit.").await;
     app.keys(["ll"]).await;
-    write_comment(&mut app, "On the description.").await;
-    assert!(app.screen().contains("┃ On the description."), "{}", app.screen());
+    app.write_comment("On the description.").await;
+    assert!(app.diff_pane().lines().any(|line| {
+        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
+    }));
     app.keys(["hh"]).await;
 
-    let screen = app.screen();
-    let rows = screen.pane("Stack").rows;
-    let newer_row = rows.iter().position(|row| row.contains("X: add w"));
+    let stack_lines = app.stack_pane().lines().collect_vec();
+    let newer_row = stack_lines
+        .iter()
+        .position(|line| matches!(line, StackLine::Commit { title, .. } if *title == "X: add w"));
     assert!(
-        newer_row.is_some_and(|row| rows[row + 1].contains("┃ On the commit.")),
-        "{screen}"
+        newer_row.is_some_and(|row| matches!(
+            &stack_lines[row + 1],
+            StackLine::Comment { comment, .. } if comment.comment.body.as_ref() == "On the commit."
+        )),
+        "{stack_lines:?}"
     );
+
     // A snapshot of the working copy keeps the newer copy selected.
     repo.write("z.txt", "z\n");
-    app.wait_until(|screen| {
-        screen
-            .pane("Stack")
-            .rows
-            .iter()
-            .any(|row| row.contains("Y: add y") && row.trim_start().starts_with("0/3┊"))
-    })
-    .await;
-    let screen = app.screen();
+    app.wait_until_state(|app| app.commit_progress("Y: add y") == Some(Progress::known(0, 3)))
+        .await;
     assert!(
-        screen.pane("Files").rows.iter().any(|row| row.contains("w.txt")),
-        "{screen}"
+        app.files_pane()
+            .lines()
+            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "w.txt"))
     );
+
     // The older copy shows neither comment.
     app.keys(["j"]).await;
-    let screen = app.screen();
     assert!(
-        screen.pane("Files").rows.iter().any(|row| row.contains("x.txt")),
-        "{screen}"
+        app.files_pane()
+            .lines()
+            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "x.txt"))
     );
-    assert!(!screen.contains("On the description."), "{screen}");
+    assert!(!app.diff_pane().lines().any(|line| {
+        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
+    }));
+
     app.keys(["su"]).await;
-    let rows = app.screen().pane("Unreviewed").rows;
-    assert_eq!(
-        rows.iter().filter(|shown| shown.contains("description")).count(),
-        3,
-        "{}",
-        app.screen()
-    );
+    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    assert_eq!(rows.iter().filter(|shown| shown.contains("description")).count(), 3, "{rows:?}");
     for file in ["w.txt", "x.txt"] {
-        assert!(
-            rows.iter().any(|shown| shown.contains(file)),
-            "{file}:\n{}",
-            app.screen()
-        );
+        assert!(rows.iter().any(|shown| shown.contains(file)), "{file}: {rows:?}");
     }
 }
 
@@ -246,13 +236,21 @@ fn parent_and_child() -> TestRepo {
 /// Writes a comment on the hunk of the child of `parent_and_child`, and marks it as reviewed.
 async fn review_the_child(app: &mut TestApp) {
     app.resize(160, 40);
-    app.keys(["jljl"]).await;
-    write_comment(app, "On the child.").await;
-    assert!(app.screen().contains("┃ On the child."), "{}", app.screen());
-    app.keys(["rH"]).await;
-    let screen = app.screen();
-    let child = stack_row(&screen, "child").expect("the stack shows the child");
-    assert!(child.trim_start().starts_with("1/2 "), "{screen}");
+    app.keys([
+        // Move to `child`, enter its file list, select `c.rs`, and enter its hunk.
+        "j", "l", "j", "l",
+    ])
+    .await;
+    app.write_comment("On the child.").await;
+    assert!(app.diff_pane().lines().any(|line| {
+        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the child.")
+    }));
+    app.keys([
+        // Mark the hunk reviewed and return to the stack pane.
+        "r", "H",
+    ])
+    .await;
+    assert_eq!(app.commit_progress("child"), Some(Progress::known(1, 2)));
 }
 
 /// jj can undo a squash or an abandon, so the review of a commit that went into another commit or away comes back
@@ -266,8 +264,8 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     let mut app = TestApp::launch(repo.root()).await;
     review_the_child(&mut app).await;
     app.keys(["sc"]).await;
-    let before = (app.screen().to_string(), app.screen().pane("Comments").rows);
-    app.key(KeyCode::Esc).await;
+    let before = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    app.keys(["<esc>"]).await;
 
     let child = repo.find("child");
     if squash {
@@ -275,28 +273,27 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     } else {
         repo.abandon(&child);
     }
-    app.wait_until(|screen| !screen.contains("child")).await;
+    app.wait_until_state(|app| app.commit_progress("child").is_none())
+        .await;
     repo.undo();
-    app.wait_until(|screen| screen.contains("child")).await;
+    app.wait_until_state(|app| app.commit_progress("child").is_some())
+        .await;
     app.keys(["sc"]).await;
-    app.settle().await;
 
-    let child = stack_row(&app.screen(), "child").expect("the stack shows the child");
-    assert!(child.trim_start().starts_with("1/2 "), "{}", app.screen());
-    assert_eq!(
-        app.screen().pane("Comments").rows,
-        before.1,
-        "{}\nbefore:\n{}",
-        app.screen(),
-        before.0
-    );
+    assert_eq!(app.commit_progress("child"), Some(Progress::known(1, 2)));
+    let after = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
+    assert_eq!(after, before);
 }
 
-/// Whether the files pane shows `progress` on the row of the file `path`.
-fn file_progress_is(screen: &Screen, path: &str, progress: &str) -> bool {
-    screen.pane("Files").rows.iter().any(|row| {
-        row.split_once('┊')
-            .is_some_and(|(count, label)| count.trim() == progress && label.trim() == path)
+/// The progress that the files pane shows for `path`, if it lists that file.
+fn file_progress(app: &TestApp, path: &str) -> Option<Progress> {
+    app.files_pane().lines().find_map(|line| match line {
+        FilesLine::File {
+            path: file,
+            row,
+            ..
+        } if file.as_ref() == path => row.progress,
+        _ => None,
     })
 }
 
@@ -310,7 +307,7 @@ fn file_progress_is(screen: &Screen, path: &str, progress: &str) -> bool {
 async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    review_the_series(&mut app).await;
+    app.review_the_series().await;
 
     let first = repo.find("first");
     if in_one_squash {
@@ -319,16 +316,15 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
         let first = repo.squash(&[&repo.find("second")], &first);
         repo.squash(&[&repo.find("third")], &first);
     }
-    app.wait_until(|screen| !screen.contains("third")).await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none())
+        .await;
     app.keys(["j"]).await;
-    let screen = app.screen();
 
-    assert!(screen.pane("Stack").header.contains(" 5/5 "), "{screen}");
-    let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.trim_start().starts_with("4/4 "), "{screen}");
-    assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
-    assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
-    assert!(!screen.contains("changed since your review"), "{screen}");
+    assert_eq!(app.review_progress(), Progress::known(5, 5));
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(4, 4)));
+    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
+    assert!(!matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))));
 }
 
 /// A fold of a series that the user reviewed in an earlier run stays reviewed, although this run never diffed the
@@ -338,19 +334,17 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
     let mut repo = series();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    review_the_series(&mut app).await;
+    app.review_the_series().await;
     app.close().await;
 
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.resize(160, 40);
     app.keys(["j"]).await;
-    let screen = app.screen();
 
-    let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.trim_start().starts_with("4/4 "), "{screen}");
-    assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
-    assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(4, 4)));
+    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
 }
 
 /// A fold of a series with a hunk that the user left unreviewed leaves the file of the hunk unreviewed, and the other
@@ -360,28 +354,39 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
 async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    review_the_series(&mut app).await;
-    // From the third commit to the hunk of `a.rs`, which `r` unmarks.
-    app.keys(["ljlr"]).await;
-    let screen = app.screen();
-    assert!(screen.pane("Diff").header.ends_with(" a.rs"), "{screen}");
-    assert!(screen.pane("Stack").header.contains(" 9/10 "), "{screen}");
+    app.review_the_series().await;
+    app.keys([
+        // Move from the third commit to the hunk of `a.rs` and unmark it.
+        "l", "j", "l", "r",
+    ])
+    .await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("a.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
+    assert_eq!(app.review_progress(), Progress::known(9, 10));
     app.keys(["H"]).await;
 
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
-    app.wait_until(|screen| !screen.contains("third")).await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none())
+        .await;
     app.keys(["j"]).await;
-    let screen = app.screen();
-    let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.trim_start().starts_with("3/4 "), "{screen}");
-    assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
-    assert!(file_progress_is(&screen, "a.rs", "0/1"), "{screen}");
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
+    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(0, 1)));
 
     repo.undo();
-    let screen = app.wait_until(|screen| screen.contains("third")).await;
-    for (description, progress) in [("first", "3/3"), ("second", "3/3"), ("third", "2/3")] {
-        let row = stack_row(&screen, description).expect("the stack shows the commit");
-        assert!(row.starts_with(&format!("{progress} ")), "{screen}");
+    app.wait_until_state(|app| app.commit_progress("third").is_some())
+        .await;
+    for (description, progress) in [
+        ("first", Progress::known(3, 3)),
+        ("second", Progress::known(3, 3)),
+        ("third", Progress::known(2, 3)),
+    ] {
+        assert_eq!(app.commit_progress(description), Some(progress), "{description}");
     }
 }
 
@@ -392,17 +397,16 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
 async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    review_the_series(&mut app).await;
+    app.review_the_series().await;
 
     repo.squash(&[&repo.find("third")], &repo.find("first"));
-    app.wait_until(|screen| !screen.contains("third")).await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none())
+        .await;
     app.keys(["jj"]).await;
-    let screen = app.screen();
 
-    let first = stack_row(&screen, "first").expect("the stack shows the first commit");
-    assert!(first.trim_start().starts_with("3/4 "), "{screen}");
-    assert!(file_progress_is(&screen, "lib.rs", "2/2"), "{screen}");
-    assert!(file_progress_is(&screen, "a.rs", "0/1"), "{screen}");
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
+    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(0, 1)));
 }
 
 /// `r` on a hunk that the fold keeps reviewed unmarks it, and only it: the other hunk of its file stays reviewed. `u`
@@ -411,21 +415,29 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
 async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    review_the_series(&mut app).await;
+    app.review_the_series().await;
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
-    app.wait_until(|screen| !screen.contains("third")).await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none())
+        .await;
 
-    // From the first commit to the first hunk of `lib.rs`, past its description and `a.rs`.
-    app.keys(["jljjlr"]).await;
-    let screen = app.screen();
-    assert!(screen.pane("Diff").header.ends_with(" lib.rs"), "{screen}");
-    assert!(screen.pane("Stack").header.contains(" 4/5 "), "{screen}");
-    assert!(file_progress_is(&screen, "lib.rs", "1/2"), "{screen}");
-    assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
+    app.keys([
+        // Move from the first commit past its description and `a.rs` to the first hunk of `lib.rs`, and unmark it.
+        "j", "l", "jj", "l", "r",
+    ])
+    .await;
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("lib.rs")),
+            PathStep::Hunk { index: 0, count: 2 },
+        ]
+    );
+    assert_eq!(app.review_progress(), Progress::known(4, 5));
+    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(1, 2)));
+    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
 
     app.keys(["u"]).await;
-    let screen = app.screen();
-    assert!(screen.pane("Stack").header.contains(" 5/5 "), "{screen}");
+    assert_eq!(app.review_progress(), Progress::known(5, 5));
 }
 
 /// When the working-copy commit moves to another branch and back, the selection and the comments list stay on a commit
@@ -433,42 +445,50 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_shared_commit() {
     let mut repo = branches_on_alpha();
+    let alpha = repo.find("alpha").change_id();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
-    // A comment on each commit, and the comments list and with it the selection on that of `alpha`.
+    // Write a comment on each commit.
     for commit in 0..3 {
         if commit > 0 {
             app.keys(["j"]).await;
         }
-        write_comment(&mut app, &format!("On commit {commit}.")).await;
+        app.write_comment(&format!("On commit {commit}.")).await;
     }
-    app.keys(["sc"]).await;
-    app.keys(["jj"]).await;
-    assert_eq!(
-        app.screen().pane("Comments").header,
-        "Comments · 3/3",
-        "{}",
-        app.screen()
-    );
-    app.key(KeyCode::Enter).await;
-    let selected = focus_path(&mut app);
-    let alpha = &repo.find("alpha").change_id().to_string()[..4];
-    assert!(selected.starts_with(alpha), "{}", app.screen());
+    app.keys([
+        // Open the comments list and move to the comment of `alpha`.
+        "sc", "jj",
+    ])
+    .await;
+    let header = app.list_panel().header();
+    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, Some(2), 3));
+    app.keys(["<enter>"]).await;
+    assert_eq!(app.selection().head.commit(), Some(&alpha));
 
     // The list's place is on the comment of `alpha`, the last of three and the only one on the other branch.
-    for (branch, place) in [("echo", "1/1"), ("charlie", "3/3")] {
+    for (branch, expected_head, expected_len) in [("echo", Some(0), 1), ("charlie", Some(2), 3)] {
         repo.edit(&repo.find(branch));
-        app.wait_until(|screen| stack_row(screen, branch).is_some_and(|row| row.contains('@')))
-            .await;
+        app.wait_until_state(|app| {
+            app.stack_pane().lines().any(|line| {
+                matches!(
+                    line,
+                    StackLine::Commit {
+                        title,
+                        is_working_copy: true,
+                        ..
+                    } if title == branch
+                )
+            })
+        })
+        .await;
         app.settle().await;
-        assert_eq!(focus_path(&mut app), selected, "{}", app.screen());
+        assert_eq!(app.selection().head.commit(), Some(&alpha));
         app.keys(["sc"]).await;
+        let header = app.list_panel().header();
         assert_eq!(
-            app.screen().pane("Comments").header,
-            format!("Comments · {place}"),
-            "{}",
-            app.screen()
+            (header.kind, header.head, header.len),
+            (ListKind::Comments, expected_head, expected_len)
         );
-        app.key(KeyCode::Esc).await;
+        app.keys(["<esc>"]).await;
     }
 }
