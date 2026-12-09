@@ -15,8 +15,8 @@ async fn marks_comments_and_the_selection_survive_a_restart() {
 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // From the commit to the hunk of the first file.
-    app.keys("ljl").await;
-    app.keys("r").await;
+    app.keys(["ljl"]).await;
+    app.keys(["r"]).await;
     write_comment(&mut app, "Rename it.").await;
     let mut app = restart(app, repo.root(), state_dir.path()).await;
     let screen = app.screen();
@@ -38,8 +38,8 @@ async fn the_workspaces_of_a_repository_share_its_database() {
 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // From the commit of both files, under the second workspace's working copy, to the hunk of the first file.
-    app.keys("jljl").await;
-    app.keys("r").await;
+    app.keys(["jljl"]).await;
+    app.keys(["r"]).await;
     let mut app = restart(app, &second, state_dir.path()).await;
     let screen = app.screen();
 
@@ -84,8 +84,8 @@ async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bo
     let mut app = launch_in_order(options, stack_first).await;
 
     // `l` enters the description. The first `r` marks it and goes to the file, and the second marks the file.
-    app.keys("l").await;
-    app.keys("rr").await;
+    app.keys(["l"]).await;
+    app.keys(["rr"]).await;
 
     let screen = app.screen();
     assert!(screen.contains("Everything is reviewed"), "{screen}");
@@ -98,13 +98,13 @@ async fn the_selected_commit_the_arrangement_and_the_search_survive_a_restart() 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
     // The older commit, with the files pane hidden, and the list of a search on its second match, the older commit.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let older = focus_path(&mut app);
-    app.keys(" pf").await;
-    app.keys("/").await;
+    app.keys([" pf"]).await;
+    app.keys(["/"]).await;
     app.type_text("add").await;
     app.key(KeyCode::Enter).await;
-    app.keys("j").await;
+    app.keys(["j"]).await;
     assert!(search_place(&mut app) == "2/2", "{}", app.screen());
     let mut app = restart(app, repo.root(), state_dir.path()).await;
     app.settle().await;
@@ -120,15 +120,15 @@ async fn the_draft_of_a_comment_survives_a_restart() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     for (keys, body) in [("ljll", "first"), ("hhjll", "second")] {
-        app.keys(keys).await;
+        app.keys([keys]).await;
         write_comment(&mut app, body).await;
     }
 
     // The second comment of the list, then `esc` back to where the list opened, which is that comment's line. The
     // comment's new body stays a draft.
-    app.keys("scj").await;
+    app.keys(["scj"]).await;
     app.key(KeyCode::Esc).await;
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     app.type_text(" and more").await;
     let mut app = restart(app, repo.root(), state_dir.path()).await;
     app.settle().await;
@@ -159,7 +159,7 @@ async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
         "{}",
         app.screen()
     );
-    app.keys("su").await;
+    app.keys(["su"]).await;
     let status = statusline(&mut app);
     assert!(
         focused_title(&mut app).as_deref() == Some("Unreviewed") && status.contains("lwrp › description"),
@@ -174,8 +174,8 @@ async fn a_restart_reopens_the_unreviewed_list_on_its_item_once_the_item_is_know
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // Each commit has its description and its hunk in the list.
-    app.keys("su").await;
-    app.keys(&"j".repeat(15)).await;
+    app.keys(["su"]).await;
+    app.keys([&"j".repeat(15)]).await;
     assert!(statusline(&mut app).contains("src/c07.rs"), "{}", app.screen());
     let mut app = restart(app, repo.root(), state_dir.path()).await;
 

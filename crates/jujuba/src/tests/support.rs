@@ -2,7 +2,6 @@ use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use itertools::Itertools as _;
-use ratatui::style::{Modifier, Style};
 use repo_fixture::TestRepo;
 
 use super::{Screen, TestApp};
@@ -473,7 +472,7 @@ pub(super) async fn press(app: &mut TestApp, keys: &str) {
             '\x1b' => app.key(KeyCode::Esc).await,
             '\r' => app.key(KeyCode::Enter).await,
             '\x7f' => app.key(KeyCode::Backspace).await,
-            key => app.keys(&key.to_string()).await,
+            key => app.keys([key.to_string()]).await,
         }
     }
 }
@@ -485,7 +484,7 @@ pub(super) fn key_ahead(app: &mut TestApp, code: KeyCode) {
 
 /// Writes the comment `body` on the selection.
 pub(super) async fn write_comment(app: &mut TestApp, body: &str) {
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     app.type_text(body).await;
     app.key(KeyCode::Enter).await;
 }
@@ -647,30 +646,6 @@ pub(super) fn row_after(rows: impl IntoIterator<Item = impl AsRef<str>>, text: &
         .map(|row| row.as_ref().to_owned())
 }
 
-/// The style of the first cell of `text` from the start of `line`, in the first row that shows `line`.
-pub(super) fn style_in_line(app: &mut TestApp, line: &str, text: &str) -> Style {
-    let screen = app.screen().to_string();
-    let (row, shown) = screen
-        .lines()
-        .enumerate()
-        .find(|(_, shown)| shown.contains(line))
-        .expect("the screen shows the line");
-    let start = shown.find(line).expect("the row shows the line");
-    let at = start + shown[start..].find(text).expect("the line shows the text");
-    // Each row of the screen's text starts with the mark of a selected row or a space, which isn't a cell.
-    let column = shown[..at].chars().count() - 1;
-
-    app.cells()[row][column].1
-}
-
-/// Whether the first cell of `text` in the first row that shows `line` is underlined, as the text that a comment refers
-/// to is.
-pub(super) fn is_commented(app: &mut TestApp, line: &str, text: &str) -> bool {
-    style_in_line(app, line, text)
-        .add_modifier
-        .contains(Modifier::UNDERLINED)
-}
-
 /// The place of the search list's selected match among the matches, as its panel's header says it, such as `2/3`.
 pub(super) fn search_place(app: &mut TestApp) -> String {
     let header = app.screen().pane("Search").header;
@@ -699,7 +674,7 @@ pub(super) fn comment_count(screen: &Screen) -> String {
 /// Marks every commit of `series` as reviewed, from the stack pane, which leaves the selection on the third commit.
 pub(super) async fn review_the_series(app: &mut TestApp) {
     app.resize(160, 40);
-    app.keys("rrrr").await;
+    app.keys(["rrrr"]).await;
     let screen = app.screen();
     assert!(screen.pane("Stack").header.contains(" 10/10 "), "{screen}");
     assert!(screen.pane("Diff").rows[1].contains("third"), "{screen}");

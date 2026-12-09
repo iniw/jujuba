@@ -35,7 +35,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The oldest of the six commits.
-    app.keys("jjjjj").await;
+    app.keys(["jjjjj"]).await;
     let screen = app.screen();
     assert!(shows_entry(&screen, "file1.rs"), "{screen}");
 
@@ -88,7 +88,7 @@ async fn the_rows_have_the_syntax_colours_of_their_text_after_the_agent_rewrites
     let repo = rust_change(&trunk_text, &functions(0, 8));
     let mut app = TestApp::launch(repo.root()).await;
     // The commit, its description, then the file.
-    app.keys("lj").await;
+    app.keys(["lj"]).await;
 
     // Lines above the visible rows, then within them, then fewer lines above them.
     let rewrites = [
@@ -234,7 +234,7 @@ fn gutter_line(cells: &[(String, Style)], width: usize) -> Option<(&str, usize, 
 async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("%").await;
+    app.keys(["%"]).await;
 
     // The agent writes a file, and the test holds the new stack back while the user shrinks the range to two commits.
     repo.write("w", "w\n");
@@ -248,7 +248,7 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
     app.settle().await;
     app.key(KeyCode::Esc).await;
 
-    app.keys("ljj").await;
+    app.keys(["ljj"]).await;
     assert!(focus_path(&mut app).ends_with("› o"), "{}", app.screen());
 }
 
@@ -302,14 +302,14 @@ fn new_lines() -> String {
 /// Selects the row of `f` that shows `text`, from the commit, and puts it in the middle of the diff pane.
 async fn select_in_the_middle(app: &mut TestApp, text: &str) {
     // The description, `a`, `f`, its hunk and the hunk's first line.
-    app.keys("ljjll").await;
+    app.keys(["ljjll"]).await;
     for _ in 0..200 {
         if app.screen().selected_lines().any(|line| line.contains(text)) {
             break;
         }
-        app.keys("j").await;
+        app.keys(["j"]).await;
     }
-    app.keys("zz").await;
+    app.keys(["zz"]).await;
 }
 
 /// Waits until the header of the diff pane says `counts`, the changed lines of the commit, after a reload, and until
@@ -328,8 +328,8 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
     let mut repo = one_file("a.rs", "fn a() {}\n");
     let reviewed = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("su").await;
-    app.keys("rr").await;
+    app.keys(["su"]).await;
+    app.keys(["rr"]).await;
 
     // The test holds back the rewrites that the app asks for, until the stack with the file arrived.
     let is_rewrites = |event: &Event| matches!(event, Event::RewritesFound { .. });

@@ -146,13 +146,22 @@ impl TestApp {
         self.host.clipboard = Box::new(clipboard);
     }
 
-    /// Presses the keys of `keys`, one after the other, such as `"%yd"`, `"zg<esc>vj"` or `"<c-z>"`, and waits until
-    /// the app is idle.
-    pub async fn keys(&mut self, keys: &str) {
-        for (code, modifiers) in parse_keys(keys) {
-            self.send_key(code, modifiers);
+    /// Presses each group of keys in `keys`, waiting until the app is idle after each group.
+    ///
+    /// Keys within one group are sent back-to-back without waiting, so a test can still exercise type-ahead by putting
+    /// them in one string (such as `"%l%l"`). Each group may mix plain characters and `<...>` key tokens such as
+    /// `<esc>`, `<enter>` or `<c-r>`.
+    pub async fn keys<I, S>(&mut self, keys: I)
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        for group in keys {
+            for (code, modifiers) in parse_keys(group.as_ref()) {
+                self.send_key(code, modifiers);
+            }
+            self.settle().await;
         }
-        self.settle().await;
     }
 
     /// Presses `code`, such as [`KeyCode::Esc`], and waits until the app is idle.
@@ -427,6 +436,14 @@ impl TestApp {
         SearchModel::last(self.state())
     }
 
+    #[cfg(test)]
+    pub(crate) fn comment_editor(&self) -> Option<&crate::app::CommentEditor> {
+        match self.state().modes().input() {
+            Some(crate::app::OverlayState::Editor(editor)) => Some(editor),
+            _ => None,
+        }
+    }
+
     /// Presses `code` without waiting until the app is idle, as when the user types ahead.
     pub fn key_ahead(&mut self, code: KeyCode) {
         self.send_key(code, KeyModifiers::NONE);
@@ -489,7 +506,7 @@ impl TestApp {
 
     /// Marks every commit of `series` as reviewed, from the stack pane, which leaves the selection on the third commit.
     pub async fn review_the_series(&mut self) {
-        self.keys("rrrr").await;
+        self.keys(["rrrr"]).await;
         assert_eq!(self.review_progress(), Progress::known(10, 10));
     }
 
@@ -590,9 +607,9 @@ impl TestApp {
 
     /// Writes the comment `body` on the selection.
     pub async fn write_comment(&mut self, body: &str) {
-        self.keys("cc").await;
+        self.keys(["cc"]).await;
         self.type_text(body).await;
-        self.keys("<enter>").await;
+        self.keys(["<enter>"]).await;
     }
 
     /// Closes this session and starts a new one in the workspace at `root`, with the state directory `state_dir` where
@@ -744,7 +761,7 @@ impl TestApp {
         }
     }
 
-    fn send_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+    pub(super) fn send_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
         self.handle(Event::Terminal(TerminalEvent::Key(KeyEvent::new(code, modifiers))));
     }
 
@@ -913,7 +930,7 @@ pub struct Pane {
 pub const SIZE: (u16, u16) = (120, 30);
 
 /// Splits a Neovim-style key sequence into `(KeyCode, KeyModifiers)` pairs.
-fn parse_keys(keys: &str) -> Vec<(KeyCode, KeyModifiers)> {
+pub(super) fn parse_keys(keys: &str) -> Vec<(KeyCode, KeyModifiers)> {
     let mut parsed = Vec::new();
     let mut rest = keys;
     while let Some(character) = rest.chars().next() {

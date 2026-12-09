@@ -30,18 +30,18 @@ async fn every_pane_draws_at_any_size_down_to_one_cell() {
     // `None` is `esc`.
     for keys in [Some("lj"), Some("l"), Some("j"), Some("["), None] {
         match keys {
-            Some(keys) => app.keys(keys).await,
+            Some(keys) => app.keys([keys]).await,
             None => app.key(KeyCode::Esc).await,
         }
         draw_all_sizes(&mut app);
     }
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     app.type_text("a comment").await;
     draw_all_sizes(&mut app);
     app.key(KeyCode::Enter).await;
     for keys in [Some("sc"), None, Some(" b"), None, Some(" f"), None, Some("?"), None] {
         match keys {
-            Some(keys) => app.keys(keys).await,
+            Some(keys) => app.keys([keys]).await,
             None => app.key(KeyCode::Esc).await,
         }
         draw_all_sizes(&mut app);

@@ -30,7 +30,7 @@ fn draw(bencher: Bencher) {
 #[divan::bench]
 fn draw_in_the_word_mode(bencher: Bencher) {
     let (_repo, _state_dir, runtime, mut harness) = launch();
-    runtime.block_on(harness.keys(" d"));
+    runtime.block_on(harness.keys([" ", "d"]));
     let screen = harness.screen();
     assert!(screen.contains("Diff mode: word"), "{screen}");
 
@@ -53,10 +53,10 @@ fn draw_without_syntax(bencher: Bencher) {
 #[divan::bench]
 fn half_page_and_highlight(bencher: Bencher) {
     let (_repo, _state_dir, runtime, mut harness) = launch();
-    runtime.block_on(harness.keys("z"));
+    runtime.block_on(harness.keys(["z"]));
 
     bencher.bench_local(|| {
-        runtime.block_on(harness.keys("d"));
+        runtime.block_on(harness.keys(["d"]));
         harness.draw();
     });
 }
@@ -67,7 +67,7 @@ fn next_line_and_draw(bencher: Bencher) {
     let (_repo, _state_dir, runtime, mut harness) = launch();
 
     bencher.bench_local(|| {
-        runtime.block_on(harness.keys("j"));
+        runtime.block_on(harness.keys(["j"]));
         harness.draw();
     });
 }
@@ -76,10 +76,10 @@ fn next_line_and_draw(bencher: Bencher) {
 #[divan::bench]
 fn next_hunk_and_draw(bencher: Bencher) {
     let (_repo, _state_dir, runtime, mut harness) = launch();
-    runtime.block_on(harness.keys("h"));
+    runtime.block_on(harness.keys(["h"]));
 
     bencher.bench_local(|| {
-        runtime.block_on(harness.keys("j"));
+        runtime.block_on(harness.keys(["j"]));
         harness.draw();
     });
 }
@@ -117,7 +117,7 @@ fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtim
         })
         .await;
         // From the commit to its description, the file, its first hunk, and the hunk's first line.
-        harness.keys("ljll").await;
+        harness.keys(["l", "j", "ll"]).await;
         harness
     });
 

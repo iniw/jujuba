@@ -10,7 +10,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     EvolutionPlace, Focused, Info, MATCH_BACKGROUND, Notice, Pane,
-    models::{ListRow, PaneModel, PathStep, StackLine},
+    models::{PaneModel, PathStep, StackLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -20,7 +20,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
 
     // The second line of `src/lib.rs` of the older commit, whose diff the search looks through. The matches of the
     // regex are the rows `fn a` and `fn b`, so the list starts at the second one, which is selected.
-    app.keys("jljllj/<c-r>fn<enter>").await;
+    app.keys(["jljllj/<c-r>fn<enter>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -44,7 +44,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
     );
 
     // `j` on the last match wraps around to the first one, and `k` there back to the last one.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -59,7 +59,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("1/2"));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped(_))));
 
-    app.keys("k").await;
+    app.keys(["k"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -83,7 +83,7 @@ async fn every_frame_of_a_reload_highlights_the_matches_on_their_own_text() {
     };
     let repo = one_file("a.rs", &lines(""));
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("ljl/needle<enter>").await;
+    app.keys(["ljl/needle<enter>"]).await;
     assert!(!highlighted_matches(&mut app).is_empty(), "{}", app.screen());
 
     // Each rewrite moves the matches within their lines and adds lines above them.
@@ -129,31 +129,23 @@ fn highlighted_matches(app: &mut TestApp) -> Vec<String> {
     runs
 }
 
-/// The plain text of a [`ListRow`], joining its cells with spaces.
-fn row_text(row: &ListRow) -> String {
-    row.cells
-        .iter()
-        .map(|cell| cell.text.iter().map(|piece| piece.text.as_ref()).join(""))
-        .join(" ")
-}
-
 /// `/` in the evolution list searches its rows, as in every list, and the diff pane shows the entry of the match.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_search_in_the_evolution_list_finds_its_rows() {
     let repo = rewritten_rust_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("se").await;
+    app.keys(["se"]).await;
     let oldest = app
         .list_panel()
         .lines()
         .last()
-        .map(|line| row_text(&line.row))
+        .map(|line| line.row.plain_text())
         .unwrap_or_default();
     assert!(oldest.starts_with("1 "), "{oldest}");
 
-    app.keys("/<c-r>^1 <enter>").await;
+    app.keys(["/<c-r>^1 <enter>"]).await;
 
-    let matches = app.list_panel().lines().map(|line| row_text(&line.row)).collect_vec();
+    let matches = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert_eq!(matches, [oldest]);
     assert_matches!(
         app.selection().version,
@@ -179,8 +171,11 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     let repo = marks();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(keys).await;
-    app.keys("/mark").await;
+    app.keys([
+        // Move to the tested pane and open search with "mark".
+        keys, "/mark",
+    ])
+    .await;
     assert_eq!(
         app.state()
             .search_prompt()
@@ -188,7 +183,7 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
             .map(<[_]>::len),
         Some(2)
     );
-    app.keys("<enter>").await;
+    app.keys(["<enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("2/2"));
     if let Some(file) = expected_file {
@@ -243,8 +238,7 @@ async fn the_search_looks_through_what_the_focused_pane_shows(
     let repo = marks();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(keys).await;
-    app.keys(&format!("/<c-r>{query}<enter>")).await;
+    app.keys([keys, "/", "<c-r>", query, "<enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some(place));
 }
@@ -256,11 +250,11 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     // The lines of every file of both commits, whose combined diff has `fn c`, `fn a` and `fn b`.
-    app.keys("%l%l/<c-r>fn<enter>").await;
+    app.keys(["%l%l/<c-r>fn<enter>"]).await;
     let listed = app.list_panel().header().search_place;
     assert!(listed.as_deref().is_some_and(|place| place.ends_with("/3")), "{listed:?}");
 
-    app.keys("<esc>Hjs/").await;
+    app.keys(["<esc>Hjs/"]).await;
 
     assert_eq!(app.list_panel().header().search_place, listed);
 }
@@ -287,8 +281,7 @@ async fn the_search_runs_again_when_the_commits_that_it_looks_through_change(
 ) {
     let mut repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(keys).await;
-    app.keys(&format!("/<c-r>{query}<enter>")).await;
+    app.keys([keys, "/", "<c-r>", query, "<enter>"]).await;
     assert_eq!(app.list_panel().len(), 1);
 
     change(&mut repo);
@@ -306,7 +299,7 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The files pane of every commit, and a regex that matches the paths `o` and `m`.
-    app.keys("%l/<c-r>^[om]").await;
+    app.keys(["%l/<c-r>^[om]"]).await;
     app.wait_until_state(|app| {
         app.state()
             .search_prompt()
@@ -323,8 +316,8 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
             .is_some_and(|matches| matches.len() == 1)
     })
     .await;
-    app.keys("<enter>").await;
-    let rows = app.list_panel().lines().map(|line| row_text(&line.row)).collect_vec();
+    app.keys(["<enter>"]).await;
+    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert_matches!(&rows[..], [row] if row.ends_with("path m"));
 }
 
@@ -349,11 +342,11 @@ async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("l%l/<c-r>x<enter>").await;
+    app.keys(["l%l/<c-r>x<enter>"]).await;
 
     let place = app.list_panel().header().search_place;
     assert!(place.as_deref().is_some_and(|place| place.ends_with("/10000+")), "{place:?}");
-    let first_row = app.list_panel().line(0).map(|line| row_text(&line.row));
+    let first_row = app.list_panel().line(0).map(|line| line.row.plain_text());
     assert!(first_row.as_deref().is_some_and(|row| row.contains("a.txt:1 ")), "{first_row:?}");
 }
 
@@ -364,14 +357,14 @@ async fn right_takes_the_newest_query_that_starts_with_the_typed_text() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     for query in ["first", "fn"] {
-        app.keys(&format!("/{query}<enter><esc>")).await;
+        app.keys([&format!("/{query}<enter><esc>")]).await;
     }
 
-    app.keys("/f").await;
+    app.keys(["/f"]).await;
     assert_eq!(app.state().search_completion(), Some("n"));
-    app.keys("i").await;
+    app.keys(["i"]).await;
     assert_eq!(app.state().search_completion(), Some("rst"));
-    app.keys("<right><enter>").await;
+    app.keys(["<right><enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("1/1"));
 }

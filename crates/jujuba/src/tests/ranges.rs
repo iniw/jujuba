@@ -18,7 +18,7 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("zg<esc>vj").await;
+    app.keys(["zg<esc>vj"]).await;
 
     let files = app.files_pane();
     assert_eq!(files.header().shown.map(|shown| shown.count), Some(2));
@@ -48,12 +48,12 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
         .collect_vec();
     assert!(added.contains(&"fn c() {}") && added.contains(&"fn b() {}"), "{added:?}");
 
-    app.keys("l").await;
+    app.keys(["l"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("src/c.rs"))]
     );
-    app.keys("h").await;
+    app.keys(["h"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
     assert_ne!(app.diff_pane().header().shown, Shown::Nothing);
 }
@@ -66,7 +66,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("%l%l").await;
+    app.keys(["%l%l"]).await;
     assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(3));
     assert!(["m", "n", "o"].iter().all(|file| app.diff_shows_file(file)));
     let diff = app.diff_pane();
@@ -86,7 +86,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    app.keys("jj").await;
+    app.keys(["jj"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -103,10 +103,10 @@ async fn r_on_the_files_of_a_range_leaves_the_descriptions_to_their_commits() {
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("%l%r").await;
+    app.keys(["%l%r"]).await;
     assert_eq!(app.review_progress(), Progress::known(3, 6));
 
-    app.keys("h<esc>zg<esc>r").await;
+    app.keys(["h<esc>zg<esc>r"]).await;
     assert_eq!(app.review_progress(), Progress::known(4, 6));
 }
 
@@ -117,7 +117,7 @@ async fn r_on_a_file_of_the_combined_diff_marks_it_in_every_commit() {
     let mut app = TestApp::launch(repo.root()).await;
     assert_eq!(app.review_progress(), Progress::known(0, 5));
 
-    app.keys("zg<esc>vj<esc>lr").await;
+    app.keys(["zg<esc>vj<esc>lr"]).await;
 
     // The two hunks of the older commit and the one of the newer commit.
     assert_eq!(app.review_progress(), Progress::known(3, 5));
@@ -142,7 +142,7 @@ async fn a_selection_of_commits_follows_the_agent_s_rewrites(
     let (mut repo, _) = three_commits();
     let (middle, newest) = (repo.find("middle"), repo.find("newest"));
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(keys).await;
+    app.keys([keys]).await;
 
     match rewrite {
         "insert" => {
@@ -182,9 +182,13 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
 ) {
     let repo = added_then_removed();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("zg<esc>vj<esc>").await;
-
-    app.keys(keys).await;
+    app.keys([
+        // Scroll to the top of the stack, select two commits, and exit extend mode.
+        "zg", "<esc>", "vj", "<esc>",
+        // Perform the tested action on the range.
+        keys,
+    ])
+    .await;
 
     assert_eq!(
         app.selection().head.after_commit(),

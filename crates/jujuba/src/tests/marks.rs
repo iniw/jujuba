@@ -20,7 +20,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // From the commit, `l` enters its description, `j` goes to the first file, and `l` enters its hunk.
-    app.keys("ljlr").await;
+    app.keys(["ljlr"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -40,7 +40,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     assert_eq!(app.review_progress(), Progress::known(1, 3));
 
     // `hkl` goes back to the reviewed hunk, and `r` unmarks it and stays on it.
-    app.keys("hklr").await;
+    app.keys(["hklr"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -60,31 +60,31 @@ async fn r_marks_a_commit_and_moves_to_the_next_unreviewed_one() {
     let [oldest, middle, newest] = ["oldest", "middle", "newest"].map(|name| repo.find(name).change_id());
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("ze<esc>k").await;
+    app.keys(["ze<esc>k"]).await;
     assert_eq!(app.selection().head.commit(), Some(&middle));
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_eq!(app.selection().head.commit(), Some(&newest));
 
     // From the oldest commit, `r` skips the reviewed middle one.
-    app.keys("ze<esc>r").await;
+    app.keys(["ze<esc>r"]).await;
     assert_eq!(app.selection().head.commit(), Some(&newest));
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
     assert_eq!(app.selection().head.commit(), Some(&newest), "r stays on the last one");
 
     // `r` on a reviewed commit unmarks it and stays on it, which takes away the notice that nothing is left. Each
     // commit has a description and a file to review.
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_matches!(app.notice(), None);
     assert_eq!(app.review_progress(), Progress::known(4, 6));
     assert_eq!(app.selection().head.commit(), Some(&newest));
-    app.keys("ze<esc>r").await;
+    app.keys(["ze<esc>r"]).await;
     assert_eq!(app.selection().head.commit(), Some(&oldest));
     assert_eq!(app.review_progress(), Progress::known(2, 6));
 
     // From the newest commit, `r` wraps around to the oldest one that is left to review.
-    app.keys("zg<esc>r").await;
+    app.keys(["zg<esc>r"]).await;
     assert_eq!(app.selection().head.commit(), Some(&oldest));
 }
 
@@ -96,7 +96,7 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
     let mut app = TestApp::launch(repo.root()).await;
 
     // The file of the older commit, which the newer one follows in review order.
-    app.keys("jljr").await;
+    app.keys(["jljr"]).await;
 
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
@@ -121,13 +121,13 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     let mut app = TestApp::launch(repo.root()).await;
 
     // `r` on the commit marks its file and not its description.
-    app.keys("ru").await;
+    app.keys(["ru"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Info(Info::Undid(summary))) if summary == "marking 1 hunk reviewed"
     );
 
-    app.keys("lll").await;
+    app.keys(["lll"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -141,7 +141,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     );
 
     // `r` on the empty description's hunk moves to the next unreviewed hunk without marking anything.
-    app.keys("hr").await;
+    app.keys(["hr"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -160,7 +160,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     );
 
     // On the description's line and on its row in the files pane, `r` moves to the next unreviewed node at that level.
-    app.keys("hkllr").await;
+    app.keys(["hkllr"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -172,7 +172,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
             },
         ]
     );
-    app.keys("hhkr").await;
+    app.keys(["hhkr"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("a.rs"))]
@@ -180,7 +180,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     assert_eq!(app.review_progress(), Progress::known(0, 1));
 
     // When nothing else is left to review, `r` on the empty description says so without marking anything.
-    app.keys("rkr").await;
+    app.keys(["rkr"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
     assert_eq!(app.selection().head.after_commit(), [PathStep::Description]);
 }
@@ -225,7 +225,7 @@ async fn an_empty_working_copy_has_nothing_to_review() {
     assert_eq!(app.review_progress(), Progress::known(0, 2));
 
     // `r` on the described commit reviews the whole stack.
-    app.keys("jr").await;
+    app.keys(["jr"]).await;
     assert_eq!(app.review_progress(), Progress::known(2, 2));
 
     let described = repo.describe(&empty, "wip");
@@ -241,7 +241,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     let second = repo.find("second: add c").change_id();
     let mut app = TestApp::launch(repo.root()).await;
     // The older commit, its folder `src/`, and the hunk of its file.
-    app.keys("jljl").await;
+    app.keys(["jljl"]).await;
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
     assert_eq!(
@@ -252,7 +252,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
         ]
     );
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
     assert_eq!(
@@ -260,7 +260,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&second));
     assert_eq!(
@@ -268,7 +268,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&second));
     assert_eq!(
@@ -299,17 +299,17 @@ async fn r_in_the_files_pane_goes_forward_before_it_wraps_around() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The description, then the files 1 and 2, then file 4, which skips file 3.
-    app.keys("lrrrjr").await;
+    app.keys(["lrrrjr"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("f5.rs"))]
     );
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("f6.rs"))]
     );
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("f3.rs"))]
@@ -322,9 +322,9 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // Sends a comment on the line of `a.rs`, then marks its hunk, which deletes the comment, and the hunk of `b.rs`.
-    app.keys("ljll").await;
+    app.keys(["ljll"]).await;
     app.write_comment("Sent.").await;
-    app.keys("scy<enter>hrr").await;
+    app.keys(["scy<enter>hrr"]).await;
     // The counts of the files and of the commit, and whether the comment is deleted.
     let reviewed = |app: &TestApp| {
         (
@@ -345,12 +345,12 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
         )
     );
 
-    app.keys("uuu").await;
+    app.keys(["uuu"]).await;
     assert_eq!(app.comments().count(), 1);
-    app.keys("jkhlUUU").await;
+    app.keys(["jkhlUUU"]).await;
 
     assert_eq!(reviewed(&app), before);
-    app.keys("U").await;
+    app.keys(["U"]).await;
     assert_matches!(app.notice(), Some(Notice::Warning(Warning::NothingToRedo)));
     let app = app.restart(repo.root(), state_dir.path()).await;
     assert_eq!(reviewed(&app), before, "the store has the same review");
@@ -367,10 +367,10 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
 async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(keys).await;
+    app.keys([keys]).await;
     let before = app.selection();
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
 
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
     assert_eq!(app.selection(), before);
@@ -394,7 +394,7 @@ async fn a_key_on_a_range_without_commits_says_that_the_stack_has_none(#[case] k
     })
     .await;
 
-    app.keys(keys).await;
+    app.keys([keys]).await;
 
     if is_mark {
         assert_matches!(

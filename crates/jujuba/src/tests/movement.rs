@@ -9,7 +9,7 @@ use repo_fixture::TestRepo;
 use review::Progress;
 use rstest::rstest;
 
-use super::{TestApp, support::*};
+use super::{TestApp, parse_keys, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
     models::{DiffItem, FilesLine, PaneModel, PathStep, StackLine},
@@ -49,7 +49,7 @@ async fn movements_walk_the_review_tree() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The app starts on the newest commit. `l` enters its description, `j` goes to its file, `l` to the file's hunk.
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -59,7 +59,7 @@ async fn movements_walk_the_review_tree() {
     );
 
     // `j` on the last hunk of the selected file wraps around to the first, and says so.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -71,14 +71,14 @@ async fn movements_walk_the_review_tree() {
 
     // `h` goes back to the folder `src/` in the files pane, the first `j` to `c.rs`, its last entry, and the second
     // around to the first.
-    app.keys("hjj").await;
+    app.keys(["hjj"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("files"))));
 
     // At the commit level, `j` goes to the older commit, and from the last commit around to the first.
-    app.keys("hj").await;
+    app.keys(["hj"]).await;
     assert_eq!(app.selection().head.commit(), Some(&first));
     // From the last commit, `j` goes around to the newest commit.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     assert_eq!(app.selection().head.commit(), Some(&second));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("stack"))));
 }
@@ -175,8 +175,9 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
     let launch = async || {
         let mut app = TestApp::launch(repo.root()).await;
         app.resize(120, 60);
-        for step in split_key_steps(start) {
-            app.keys(step).await;
+        for (code, modifiers) in parse_keys(start) {
+            app.send_key(code, modifiers);
+            app.settle().await;
         }
         app
     };
@@ -187,7 +188,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             true => None,
             false => Some(RoundTrip::of(&mut app).await),
         };
-        app.keys(setup).await;
+        app.keys([setup]).await;
         let before = RoundTrip::of(&mut app).await;
         // A setup that changes nothing, such as a key that doesn't apply where the focus is, leaves no state for the
         // pair to start from.
@@ -198,8 +199,9 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         let focus = app.selection().focused;
         let mut changes = true;
         let mut last = RoundTrip::of(&mut app).await;
-        for step in split_key_steps(action) {
-            app.keys(step).await;
+        for (code, modifiers) in parse_keys(action) {
+            app.send_key(code, modifiers);
+            app.settle().await;
             let now = RoundTrip::of(&mut app).await;
             changes &= now != last;
             last = now;
@@ -216,9 +218,9 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             && !modes.contains(&Mode::Extend)
             && !matches!(modes.last(), Some(Mode::Overlay(Overlay::Input(_))))
             && app.selection().focused != focus;
-        app.keys(opposite).await;
+        app.keys([opposite]).await;
         if closed_extend_mode {
-            app.keys("v").await;
+            app.keys(["v"]).await;
         }
         let after = RoundTrip::of(&mut app).await;
 
@@ -240,23 +242,6 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
     }
 
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-/// Splits a key sequence string into individual key tokens (e.g. `"<esc>"` or single characters).
-fn split_key_steps(keys: &str) -> Vec<&str> {
-    let mut steps = Vec::new();
-    let mut rest = keys;
-    while let Some(character) = rest.chars().next() {
-        let len = if character == '<' {
-            rest.find('>').expect("key token closes") + 1
-        } else {
-            character.len_utf8()
-        };
-        steps.push(&rest[..len]);
-        rest = &rest[len..];
-    }
-
-    steps
 }
 
 /// Where a starting point of [`an_action_then_its_opposite_comes_back_to_where_it_started`] leaves the app.
@@ -344,10 +329,10 @@ async fn extend_mode_closes_when_the_focus_moves_to_another_pane_or_list(
 ) {
     let repo = round_trips();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(start).await;
+    app.keys([start]).await;
     assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree, Mode::Extend]);
 
-    app.keys(keys).await;
+    app.keys([keys]).await;
 
     assert_eq!(app.selection().focused, focus);
     assert_eq!(app.state().open_modes().collect_vec(), modes);
@@ -357,7 +342,7 @@ async fn extend_mode_closes_when_the_focus_moves_to_another_pane_or_list(
 async fn going_back_to_a_commit_shows_it_from_its_description() {
     let repo = spaced_hunks();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("ljlze<esc>").await;
+    app.keys(["ljlze<esc>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -366,7 +351,7 @@ async fn going_back_to_a_commit_shows_it_from_its_description() {
         ]
     );
 
-    app.keys("hhjk").await;
+    app.keys(["hhjk"]).await;
 
     assert!(app.diff_pane().visible().take(3).any(|(_, line)| {
         matches!(line.item, DiffItem::DescriptionLine { text: "spaced hunks", .. })
@@ -378,10 +363,10 @@ async fn j_to_a_hunk_near_the_bottom_shows_it_whole_with_a_margin() {
     let repo = spaced_hunks();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(120, 30);
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
 
     for hunk in 1..8 {
-        app.keys("j").await;
+        app.keys(["j"]).await;
         // The hunk of the line that changed at `changed` runs from three lines above it to three below it, and the next
         // hunk's header and its first two lines are the margin below it.
         let changed = 20 * hunk + 10;
@@ -458,7 +443,7 @@ async fn a_click_in_the_panes_closes_the_modes_over_the_tree(#[case] keys: &str)
     let first = repo.find("first: add b").change_id();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(200, 40);
-    app.keys(keys).await;
+    app.keys([keys]).await;
 
     // Only the stack pane shows the change ID before the title.
     app.click_on("lwrp first: add b").await;
@@ -490,14 +475,14 @@ async fn l_goes_from_a_description_to_its_hunk_and_then_to_its_lines() {
             .collect_vec()
     }
 
-    app.keys("ll").await;
+    app.keys(["ll"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     assert_eq!(selected_desc_lines(&app), [("title", true), ("body", true)]);
 
-    app.keys("l").await;
+    app.keys(["l"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -530,14 +515,14 @@ async fn the_diff_pane_shows_the_entries_that_the_files_pane_selects() {
     };
 
     // The file `a` alone.
-    app.keys("lj").await;
+    app.keys(["lj"]).await;
     assert!(shows_line_5(&app) && !app.diff_shows_file("f"));
 
     // The description and `a`, then every entry.
-    app.keys("vk").await;
+    app.keys(["vk"]).await;
     assert!(shows_description(&app) && shows_line_5(&app));
     assert!(!app.diff_shows_file("f"));
-    app.keys("<esc>%").await;
+    app.keys(["<esc>%"]).await;
     assert!(shows_line_5(&app) && app.diff_shows_file("f"));
 }
 
@@ -549,7 +534,7 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 12);
     // Every row of the files pane, then the diff pane from the description to the hunk of the seventh file.
-    app.keys("l%ljjjjjjj").await;
+    app.keys(["l%ljjjjjjj"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -566,7 +551,7 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
     };
     let before = scrolls(&app);
 
-    app.keys("h").await;
+    app.keys(["h"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Files));
     assert_eq!(scrolls(&app), before);
@@ -582,7 +567,7 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     let repo = many_rust_files();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 12);
-    app.keys("ljj").await;
+    app.keys(["ljj"]).await;
     let shows_file = |app: &TestApp, expected: &str| {
         app.files_pane()
             .visible()
@@ -590,13 +575,13 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     };
     assert!(shows_file(&app, "src/f00.rs"));
 
-    app.keys("z").await;
+    app.keys(["z"]).await;
     let before = app.files_pane().frame().first;
-    app.keys("J").await;
+    app.keys(["J"]).await;
     assert_eq!(app.files_pane().frame().first, before + 5);
-    app.keys("K").await;
+    app.keys(["K"]).await;
     assert_eq!(app.files_pane().frame().first, before);
-    app.keys("<pagedown>").await;
+    app.keys(["<pagedown>"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -605,7 +590,7 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     assert!(!shows_file(&app, "src/f00.rs"));
     assert!(app.state().open_modes().any(|mode| mode == Mode::Overlay(Overlay::View)));
 
-    app.keys("<esc>j").await;
+    app.keys(["<esc>j"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -644,12 +629,12 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(keys).await;
+    app.keys([keys]).await;
     let before = app.screen().pane(pane).rows;
     let selection = app.selection();
     assert!(before.iter().all(|row| !row.contains(tail)), "{}", app.screen());
 
-    app.keys(&format!("z{}<esc>", "L".repeat(steps))).await;
+    app.keys([&format!("z{}<esc>", "L".repeat(steps))]).await;
     let screen = app.screen();
     let rows = screen.pane(pane).rows;
     assert!(
@@ -665,7 +650,7 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     );
     assert_eq!(app.selection(), selection);
 
-    app.keys(&format!("z{}<esc>", "H".repeat(steps))).await;
+    app.keys([&format!("z{}<esc>", "H".repeat(steps))]).await;
     assert_eq!(app.screen().pane(pane).rows, before);
 }
 
@@ -681,10 +666,10 @@ async fn changing_the_active_list_resets_its_horizontal_scroll() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("su").await;
+    app.keys(["su"]).await;
     let before = app.screen().pane("Unreviewed").rows;
 
-    app.keys("zLL<esc>").await;
+    app.keys(["zLL<esc>"]).await;
     assert!(
         app.screen()
             .pane("Unreviewed")
@@ -696,7 +681,7 @@ async fn changing_the_active_list_resets_its_horizontal_scroll() {
     );
 
     // Switching to another list and leaving it back to Unreviewed resets the horizontal scroll.
-    app.keys("sc<esc>").await;
+    app.keys(["sc<esc>"]).await;
     assert_eq!(app.screen().pane("Unreviewed").rows, before, "{}", app.screen());
 }
 
@@ -729,7 +714,7 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
 
     // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator and the description header's
     // review counter in the same column.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     assert_eq!(app.files_pane().frame().gutter_width, 5);
     let big_desc = app.position_of("big 5").expect("big description shows");
     assert_eq!(small_desc.x, big_desc.x, "{}", app.screen());
@@ -751,11 +736,11 @@ async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth()
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("l").await;
+    app.keys(["l"]).await;
     let before = app.screen().pane("Files").rows;
     assert!(before.iter().any(|row| row.ends_with("┊     x.rs")), "{}", app.screen());
 
-    app.keys("zllll<esc>").await;
+    app.keys(["zllll<esc>"]).await;
 
     let screen = app.screen();
     assert!(
@@ -779,12 +764,12 @@ async fn horizontal_scrolling_stops_at_the_last_column() {
 
     // Scrolling far right stops once the end of the longest row is at the right edge, and one `h` immediately scrolls
     // back left rather than unwinding overshoot.
-    app.keys("zLLLLLLLLLL<esc>").await;
+    app.keys(["zLLLLLLLLLL<esc>"]).await;
     let at_end = app.screen().pane("Stack").rows;
     assert!(at_end.iter().any(|row| row.contains("title-tail")), "{}", app.screen());
-    app.keys("zL<esc>").await;
+    app.keys(["zL<esc>"]).await;
     assert_eq!(app.screen().pane("Stack").rows, at_end, "{}", app.screen());
-    app.keys("zh<esc>").await;
+    app.keys(["zh<esc>"]).await;
     assert_ne!(app.screen().pane("Stack").rows, at_end, "{}", app.screen());
 }
 
@@ -796,11 +781,11 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
     let repo = many_rust_files();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 12);
-    app.keys("ljj").await;
+    app.keys(["ljj"]).await;
     let row = files_pane_row(&app, "src/f00.rs");
     assert!(row.is_some());
 
-    app.keys("zd").await;
+    app.keys(["zd"]).await;
 
     let selected = match app.selection().head.after_commit() {
         [PathStep::File(path)] => path.clone(),
@@ -811,7 +796,7 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
     assert!(app.state().open_modes().any(|mode| mode == Mode::Overlay(Overlay::View)));
 
     // Where the pane can't scroll further, `d` still moves the selection, as far as the last file.
-    app.keys("ddd").await;
+    app.keys(["ddd"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("src/f11.rs"))]
@@ -822,7 +807,7 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
 async fn j_steps_over_a_closed_folder() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("ljjj<bs>j").await;
+    app.keys(["ljjj<bs>j"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -862,7 +847,7 @@ async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pan
     };
 
     // From `x.rs` in the files pane, Backspace closes `a/` and selects it.
-    app.keys("ljjjj<bs>").await;
+    app.keys(["ljjjj<bs>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::Folder(RepoPath::new("src/a"))]
@@ -870,9 +855,9 @@ async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pan
     assert_eq!(folder_closed(&app, "src/a"), Some(true));
 
     // In the diff pane, on the hunk of `b.rs`, it does nothing.
-    app.keys("jl").await;
+    app.keys(["jl"]).await;
     let before = app.selection();
-    app.keys("<bs>").await;
+    app.keys(["<bs>"]).await;
     assert_eq!(app.selection(), before);
     assert_eq!(folder_closed(&app, "src"), Some(false));
 }
@@ -887,11 +872,11 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
             _ => None,
         })
     };
-    app.keys("ljj<bs>").await;
+    app.keys(["ljj<bs>"]).await;
     assert_eq!(folder_closed(&app, "src"), Some(true));
 
     // The unreviewed list's items are the description and the hunks of `Cargo.toml` and `x.rs`.
-    app.keys("sujj").await;
+    app.keys(["sujj"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),

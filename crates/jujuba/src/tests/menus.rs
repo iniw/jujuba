@@ -12,7 +12,7 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("v?v").await;
+    app.keys(["v?v"]).await;
 
     assert_eq!(statusline_modes(&mut app), "NORMAL", "{}", app.screen());
 }
@@ -44,7 +44,7 @@ async fn the_keymaps_menu_lists_what_each_key_means_where_the_focus_is(
     app.resize(160, 80);
     press(&mut app, keys).await;
 
-    app.keys("?").await;
+    app.keys(["?"]).await;
 
     let rows = menu_rows(&mut app, "Keymaps");
     assert!(!rows.is_empty(), "{}", app.screen());
@@ -66,7 +66,7 @@ async fn the_settings_list_those_of_the_pane_with_the_focus(#[case] keys: &str, 
     let mut app = TestApp::launch(repo.root()).await;
     press(&mut app, keys).await;
 
-    app.keys(" ").await;
+    app.keys([" "]).await;
 
     let rows = menu_rows(&mut app, "Settings");
     assert_eq!(

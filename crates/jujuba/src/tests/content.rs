@@ -101,7 +101,7 @@ async fn a_file_above_the_word_diff_limit_names_only_the_line_mode() {
     })
     .await;
 
-    app.keys("lj").await;
+    app.keys(["lj"]).await;
 
     let notes = app.diff_pane().header().notes;
     assert!(
@@ -155,7 +155,7 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
         "},
     );
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("ljj").await;
+    app.keys(["ljj"]).await;
 
     let is_highlighted = |app: &TestApp, snippet: &str| {
         let line = app
@@ -175,7 +175,7 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
     assert!(!is_highlighted(&app, "b: u32,"));
 
     // The word mode highlights the lines that the reformat split.
-    app.keys("l d").await;
+    app.keys(["l d"]).await;
     assert!(is_highlighted(&app, "b: u32,"));
 }
 
@@ -185,7 +185,7 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
     let repo = renaming(&[("old", None), ("new", Some(&renamed))]);
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("lj").await;
+    app.keys(["lj"]).await;
 
     let header = app.diff_pane().header();
     assert_matches!(
@@ -217,7 +217,7 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("ljjj").await;
+    app.keys(["ljjj"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),
@@ -234,7 +234,7 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
         "{added:?}"
     );
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
 
     assert_eq!(app.review_progress(), Progress::known(2, 5));
     assert_eq!(app.folder_progress("src/a"), Some(Progress::known(2, 2)));

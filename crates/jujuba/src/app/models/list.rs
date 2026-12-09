@@ -43,6 +43,15 @@ impl<'a> ListPanel<'a> {
 }
 
 impl ListRow {
+    /// The text of every cell in this row, joined by spaces.
+    #[cfg(test)]
+    pub(crate) fn plain_text(&self) -> String {
+        self.cells
+            .iter()
+            .map(|cell| cell.text.iter().map(|piece| piece.text.as_ref()).join(""))
+            .join(" ")
+    }
+
     /// The row of `item`, as the list panel of `app` shows it, without cells for an item that is gone.
     pub(crate) fn of(app: &App, item: &ListItem) -> Self {
         let cells = match item {

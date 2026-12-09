@@ -33,12 +33,12 @@ fn next_to_a_wide_commit(bencher: Bencher) {
     let (_repo, runtime, harness) = launch();
     let harness = RefCell::new(harness);
     // From the working-copy commit to the first commit below the wide one.
-    runtime.block_on(harness.borrow_mut().keys("jjj"));
+    runtime.block_on(harness.borrow_mut().keys(["jjj"]));
     // The app spawns the work of the requests on the runtime.
     let _context = runtime.enter();
 
     bencher
-        .with_inputs(|| runtime.block_on(harness.borrow_mut().keys("j")))
+        .with_inputs(|| runtime.block_on(harness.borrow_mut().keys(["j"])))
         .bench_local_values(|()| {
             let mut harness = harness.borrow_mut();
             harness.handle(key(KeyCode::Char('k')));
@@ -54,7 +54,7 @@ fn search_a_large_diff(bencher: Bencher) {
     let (_repo, runtime, harness) = launch();
     let harness = RefCell::new(harness);
     // From the working-copy commit to the first hunk of the large diff, and the search prompt.
-    runtime.block_on(harness.borrow_mut().keys("jljl/"));
+    runtime.block_on(harness.borrow_mut().keys(["j", "l", "j", "l", "/"]));
     let _context = runtime.enter();
 
     bencher
@@ -63,7 +63,7 @@ fn search_a_large_diff(bencher: Bencher) {
             runtime.block_on(async {
                 harness.key(KeyCode::Backspace).await;
                 harness.key(KeyCode::Backspace).await;
-                harness.keys("v").await;
+                harness.keys(["v"]).await;
             });
             harness.handle(key(KeyCode::Char('a')));
             runtime.block_on(harness.next_result())
@@ -77,7 +77,7 @@ fn search_a_large_diff(bencher: Bencher) {
 fn draw_a_wide_commit(bencher: Bencher) {
     let (_repo, runtime, mut harness) = launch();
     // From the working-copy commit to the wide commit, and its 1,000th file.
-    runtime.block_on(harness.keys(&format!("jjl{}", "j".repeat(FILES / 2))));
+    runtime.block_on(harness.keys(["jjl", &"j".repeat(FILES / 2)]));
 
     bencher.bench_local(|| harness.draw());
 }
@@ -96,7 +96,7 @@ fn next_hunk_among_comments(bencher: Bencher) {
     let (_repo, runtime, mut harness) = launch_with_comments();
 
     bencher.bench_local(|| {
-        runtime.block_on(harness.keys("j"));
+        runtime.block_on(harness.keys(["j"]));
     });
 }
 
@@ -112,7 +112,7 @@ fn save_a_comment_among_comments(bencher: Bencher) {
         .with_inputs(|| {
             let mut harness = harness.borrow_mut();
             runtime.block_on(async {
-                harness.keys("cc").await;
+                harness.keys(["cc"]).await;
                 harness.type_text(" Again.").await;
             });
         })
@@ -126,11 +126,11 @@ fn mark_a_hunk(bencher: Bencher) {
     let (_repo, runtime, harness) = launch();
     let harness = RefCell::new(harness);
     // From the working-copy commit to the first hunk of the large diff.
-    runtime.block_on(harness.borrow_mut().keys("jljl"));
+    runtime.block_on(harness.borrow_mut().keys(["j", "l", "j", "l"]));
     let _context = runtime.enter();
 
     bencher
-        .with_inputs(|| runtime.block_on(harness.borrow_mut().keys("u")))
+        .with_inputs(|| runtime.block_on(harness.borrow_mut().keys(["u"])))
         .bench_local_values(|()| harness.borrow_mut().handle(key(KeyCode::Char('r'))));
 }
 
@@ -190,12 +190,12 @@ fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
     let (repo, runtime, mut harness) = launch();
     runtime.block_on(async {
         // From the working-copy commit to the first hunk of the large diff.
-        harness.keys("jljl").await;
+        harness.keys(["j", "l", "j", "l"]).await;
         for comment in 0..COMMENTS {
             if comment > 0 {
-                harness.keys("j").await;
+                harness.keys(["j"]).await;
             }
-            harness.keys("cc").await;
+            harness.keys(["cc"]).await;
             harness.type_text(&format!("Comment {comment}.")).await;
             harness.key(KeyCode::Enter).await;
         }

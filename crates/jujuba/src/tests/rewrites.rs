@@ -15,8 +15,8 @@ async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // From the commit to the first hunk of the file.
-    app.keys("ljl").await;
-    app.keys("r").await;
+    app.keys(["ljl"]).await;
+    app.keys(["r"]).await;
     app.wait_until(|screen| screen.pane("Stack").header.contains(" 1/3 "))
         .await;
 
@@ -45,10 +45,10 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     for commit in 0..3 {
         press(&mut app, &format!("Hzg\x1b{}", "j".repeat(commit))).await;
         write_comment(&mut app, "On the commit.").await;
-        app.keys("ljr").await;
+        app.keys(["ljr"]).await;
     }
     // The list panel shows the comments list from here on.
-    app.keys("sc\x1b").await;
+    app.keys(["sc\x1b"]).await;
     let screen = app.screen();
     let alpha = stack_row(&screen, "alpha").expect("the stack shows alpha");
     assert!(
@@ -119,7 +119,7 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
     app.wait_until(|screen| !screen.contains("child")).await;
     let parent = repo.find("parent").change_id().to_string();
-    app.keys("sc").await;
+    app.keys(["sc"]).await;
     let screen = app.wait_until(|screen| screen.contains("c.rs:1  open")).await;
     let row = app
         .screen()
@@ -173,12 +173,12 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     app.resize(160, 30);
 
     // The newer copy, and then its description, which both copies have.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     write_comment(&mut app, "On the commit.").await;
-    app.keys("ll").await;
+    app.keys(["ll"]).await;
     write_comment(&mut app, "On the description.").await;
     assert!(app.screen().contains("┃ On the description."), "{}", app.screen());
-    app.keys("hh").await;
+    app.keys(["hh"]).await;
 
     let screen = app.screen();
     let rows = screen.pane("Stack").rows;
@@ -203,14 +203,14 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
         "{screen}"
     );
     // The older copy shows neither comment.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let screen = app.screen();
     assert!(
         screen.pane("Files").rows.iter().any(|row| row.contains("x.txt")),
         "{screen}"
     );
     assert!(!screen.contains("On the description."), "{screen}");
-    app.keys("su").await;
+    app.keys(["su"]).await;
     let rows = app.screen().pane("Unreviewed").rows;
     assert_eq!(
         rows.iter().filter(|shown| shown.contains("description")).count(),
@@ -246,10 +246,10 @@ fn parent_and_child() -> TestRepo {
 /// Writes a comment on the hunk of the child of `parent_and_child`, and marks it as reviewed.
 async fn review_the_child(app: &mut TestApp) {
     app.resize(160, 40);
-    app.keys("jljl").await;
+    app.keys(["jljl"]).await;
     write_comment(app, "On the child.").await;
     assert!(app.screen().contains("┃ On the child."), "{}", app.screen());
-    app.keys("rH").await;
+    app.keys(["rH"]).await;
     let screen = app.screen();
     let child = stack_row(&screen, "child").expect("the stack shows the child");
     assert!(child.trim_start().starts_with("1/2 "), "{screen}");
@@ -265,7 +265,7 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     let mut repo = parent_and_child();
     let mut app = TestApp::launch(repo.root()).await;
     review_the_child(&mut app).await;
-    app.keys("sc").await;
+    app.keys(["sc"]).await;
     let before = (app.screen().to_string(), app.screen().pane("Comments").rows);
     app.key(KeyCode::Esc).await;
 
@@ -278,7 +278,7 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     app.wait_until(|screen| !screen.contains("child")).await;
     repo.undo();
     app.wait_until(|screen| screen.contains("child")).await;
-    app.keys("sc").await;
+    app.keys(["sc"]).await;
     app.settle().await;
 
     let child = stack_row(&app.screen(), "child").expect("the stack shows the child");
@@ -320,7 +320,7 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
         repo.squash(&[&repo.find("third")], &first);
     }
     app.wait_until(|screen| !screen.contains("third")).await;
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let screen = app.screen();
 
     assert!(screen.pane("Stack").header.contains(" 5/5 "), "{screen}");
@@ -344,7 +344,7 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.resize(160, 40);
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let screen = app.screen();
 
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
@@ -362,15 +362,15 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     let mut app = TestApp::launch(repo.root()).await;
     review_the_series(&mut app).await;
     // From the third commit to the hunk of `a.rs`, which `r` unmarks.
-    app.keys("ljlr").await;
+    app.keys(["ljlr"]).await;
     let screen = app.screen();
     assert!(screen.pane("Diff").header.ends_with(" a.rs"), "{screen}");
     assert!(screen.pane("Stack").header.contains(" 9/10 "), "{screen}");
-    app.keys("H").await;
+    app.keys(["H"]).await;
 
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
     app.wait_until(|screen| !screen.contains("third")).await;
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let screen = app.screen();
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
     assert!(first.trim_start().starts_with("3/4 "), "{screen}");
@@ -396,7 +396,7 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
 
     repo.squash(&[&repo.find("third")], &repo.find("first"));
     app.wait_until(|screen| !screen.contains("third")).await;
-    app.keys("jj").await;
+    app.keys(["jj"]).await;
     let screen = app.screen();
 
     let first = stack_row(&screen, "first").expect("the stack shows the first commit");
@@ -416,14 +416,14 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
     app.wait_until(|screen| !screen.contains("third")).await;
 
     // From the first commit to the first hunk of `lib.rs`, past its description and `a.rs`.
-    app.keys("jljjlr").await;
+    app.keys(["jljjlr"]).await;
     let screen = app.screen();
     assert!(screen.pane("Diff").header.ends_with(" lib.rs"), "{screen}");
     assert!(screen.pane("Stack").header.contains(" 4/5 "), "{screen}");
     assert!(file_progress_is(&screen, "lib.rs", "1/2"), "{screen}");
     assert!(file_progress_is(&screen, "a.rs", "1/1"), "{screen}");
 
-    app.keys("u").await;
+    app.keys(["u"]).await;
     let screen = app.screen();
     assert!(screen.pane("Stack").header.contains(" 5/5 "), "{screen}");
 }
@@ -438,12 +438,12 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
     // A comment on each commit, and the comments list and with it the selection on that of `alpha`.
     for commit in 0..3 {
         if commit > 0 {
-            app.keys("j").await;
+            app.keys(["j"]).await;
         }
         write_comment(&mut app, &format!("On commit {commit}.")).await;
     }
-    app.keys("sc").await;
-    app.keys("jj").await;
+    app.keys(["sc"]).await;
+    app.keys(["jj"]).await;
     assert_eq!(
         app.screen().pane("Comments").header,
         "Comments · 3/3",
@@ -462,7 +462,7 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
             .await;
         app.settle().await;
         assert_eq!(focus_path(&mut app), selected, "{}", app.screen());
-        app.keys("sc").await;
+        app.keys(["sc"]).await;
         assert_eq!(
             app.screen().pane("Comments").header,
             format!("Comments · {place}"),

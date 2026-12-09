@@ -13,11 +13,11 @@ async fn the_panes_of_a_commit() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The working-copy commit is empty, and the commit under it changes two files.
-    app.keys("j").await;
+    app.keys(["j"]).await;
     insta::assert_snapshot!("commit", app.screen());
 
     // In a hunk, the diff pane shows the file alone, and the statusline shows the path to the hunk.
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
     insta::assert_snapshot!("hunk", app.screen());
 }
 
@@ -26,7 +26,7 @@ async fn the_panes_of_a_commit() {
 async fn the_panes_at_other_sizes() {
     let repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("jljl").await;
+    app.keys(["jljl"]).await;
 
     app.resize(200, 30);
     insta::assert_snapshot!("side_by_side", app.screen());
@@ -42,23 +42,23 @@ async fn the_lists() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
 
-    app.keys("su").await;
+    app.keys(["su"]).await;
     insta::assert_snapshot!("unreviewed_list", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
     write_comment(&mut app, "Why 2?").await;
-    app.keys("sc").await;
+    app.keys(["sc"]).await;
     insta::assert_snapshot!("comments_list", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys("/").await;
+    app.keys(["/"]).await;
     app.type_text("2").await;
     app.key(KeyCode::Enter).await;
     insta::assert_snapshot!("search_list", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys("se").await;
+    app.keys(["se"]).await;
     insta::assert_snapshot!("evolution_list", app.screen());
 }
 
@@ -69,20 +69,20 @@ async fn the_overlays() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
 
-    app.keys("?").await;
+    app.keys(["?"]).await;
     insta::assert_snapshot!("keymap_menu", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys("/").await;
+    app.keys(["/"]).await;
     app.type_text("fn").await;
     insta::assert_snapshot!("search_prompt", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys(" b").await;
+    app.keys([" b"]).await;
     insta::assert_snapshot!("branch_picker", app.screen());
     app.key(KeyCode::Esc).await;
 
-    app.keys("jljlcc").await;
+    app.keys(["jljlcc"]).await;
     app.type_text("A comment").await;
     insta::assert_snapshot!("comment_editor", app.screen());
 }

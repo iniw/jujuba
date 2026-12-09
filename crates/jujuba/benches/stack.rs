@@ -30,7 +30,7 @@ fn main() {
 fn reload_after_a_write(bencher: Bencher) {
     let (runtime, mut harness) = launch();
     // From the working-copy commit to the folder `src` of the commit below, which holds all its files.
-    runtime.block_on(harness.keys("jlj"));
+    runtime.block_on(harness.keys(["j", "l", "j"]));
     // The app spawns the work of the new stack on the runtime.
     let _context = runtime.enter();
     let mut next = 0;
@@ -56,7 +56,7 @@ fn next_commit_and_draw(bencher: Bencher) {
     let (runtime, mut harness) = launch();
 
     bencher.bench_local(|| {
-        runtime.block_on(harness.keys("j"));
+        runtime.block_on(harness.keys(["j"]));
         harness.draw();
     });
 }

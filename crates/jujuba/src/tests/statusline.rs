@@ -19,7 +19,7 @@ use crate::{
 async fn a_key_that_doesnt_apply_says_why() {
     let repo = added_then_removed();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("o").await;
+    app.keys(["o"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
@@ -29,7 +29,7 @@ async fn a_key_that_doesnt_apply_says_why() {
     );
 
     // Both commits, then the first hunk of their file `f`.
-    app.keys("zg<esc>vj<esc>ll").await;
+    app.keys(["zg<esc>vj<esc>ll"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -38,7 +38,7 @@ async fn a_key_that_doesnt_apply_says_why() {
         ]
     );
 
-    app.keys("r").await;
+    app.keys(["r"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
@@ -48,7 +48,7 @@ async fn a_key_that_doesnt_apply_says_why() {
     );
     assert_eq!(app.review_progress(), Progress::known(0, 5));
 
-    app.keys("<bs>").await;
+    app.keys(["<bs>"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
@@ -57,29 +57,27 @@ async fn a_key_that_doesnt_apply_says_why() {
         ))) if *pressed == Key::plain(KeyCode::Backspace)
     );
     // `enter` opens a folder in the files pane and goes to the items in a list.
-    app.keys("<enter>").await;
+    app.keys(["<enter>"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::OnlyIn(pressed, places)))
             if *pressed == Key::plain(KeyCode::Enter) && places == &[Place::FilesPane, Place::List]
     );
 
-    app.keys("x").await;
+    app.keys(["x"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == Key::char('x')
     );
     // The panel of a menu or of view mode lists its keys, which don't include `?`.
     for keys in ["s?", "z?"] {
-        app.keys(keys).await;
+        app.keys([keys]).await;
         assert_matches!(
             app.notice(),
             Some(Notice::Warning(Warning::UnmappedInPanel(pressed))) if *pressed == Key::char('?')
         );
     }
-    app.keys("<esc>").await;
-
-    app.keys("/l1<enter>/").await;
+    app.keys(["<esc>/l1<enter>/"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
@@ -98,15 +96,15 @@ async fn a_notice_doesnt_replace_a_notice_of_a_higher_level() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys("ze<esc>j").await;
+    app.keys(["ze<esc>j"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("stack"))));
-    app.keys("x").await;
+    app.keys(["x"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == Key::char('x')
     );
 
-    app.keys("j").await;
+    app.keys(["j"]).await;
 
     assert_matches!(
         app.notice(),

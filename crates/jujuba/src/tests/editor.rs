@@ -11,17 +11,17 @@ async fn o_opens_the_selected_line_of_the_working_copy_in_the_editor() {
     let file = repo.root().join("f");
 
     // The file opens at its first line, and a hunk at its first line on the new side, the context line 15.
-    app.keys("ljo").await;
-    app.keys("lj").await;
-    app.keys("o").await;
+    app.keys(["ljo"]).await;
+    app.keys(["lj"]).await;
+    app.keys(["o"]).await;
     assert_eq!(app.opened(), [(file.clone(), 1), (file.clone(), 15)]);
 
     // The hunk's fourth row is the removed line 18, which isn't in the file, and its fifth the added line 18.
-    app.keys("ljjj").await;
-    app.keys("o").await;
+    app.keys(["ljjj"]).await;
+    app.keys(["o"]).await;
     let screen = app.screen();
     assert!(screen.contains("Removed lines aren't in the file"), "{screen}");
-    app.keys("jo").await;
+    app.keys(["jo"]).await;
     assert_eq!(app.opened(), [(file.clone(), 1), (file.clone(), 15), (file, 18)]);
 }
 
@@ -36,10 +36,10 @@ async fn o_opens_a_file_of_an_earlier_commit_only_while_the_working_copy_has_the
     let mut app = TestApp::launch(repo.root()).await;
 
     // The first commit's `g` is the working copy's, but its `f` isn't.
-    app.keys("jljj").await;
-    app.keys("o").await;
+    app.keys(["jljj"]).await;
+    app.keys(["o"]).await;
     assert_eq!(app.opened(), [(repo.root().join("g"), 1)]);
-    app.keys("ko").await;
+    app.keys(["ko"]).await;
     let screen = app.screen();
     assert!(screen.contains("This file differs from the working copy"), "{screen}");
 }
@@ -50,14 +50,14 @@ async fn o_opens_a_file_of_an_earlier_commit_only_while_the_working_copy_has_the
 async fn ctrl_z_suspends_from_the_panes_and_from_the_comment_editor() {
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let selected = focus_path(&mut app);
 
     app.ctrl('z').await;
     assert_eq!(app.suspensions(), 1);
     assert_eq!(focus_path(&mut app), selected, "{}", app.screen());
 
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     app.type_text("Draft").await;
     app.ctrl('z').await;
     assert_eq!(app.suspensions(), 2);

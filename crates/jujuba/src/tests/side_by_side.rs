@@ -20,9 +20,9 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
     app.resize(200, 30);
 
     // From the context line `one` to the added `alpha` line, whose row is that of the removed one.
-    app.keys("ljll").await;
-    app.keys("jjjj").await;
-    app.keys("/").await;
+    app.keys(["ljll"]).await;
+    app.keys(["jjjj"]).await;
+    app.keys(["/"]).await;
     app.ctrl('r').await;
     app.type_text("compute").await;
     app.key(KeyCode::Enter).await;
@@ -30,11 +30,11 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
     app.key(KeyCode::Esc).await;
 
     // From the removed `gamma` line, in extend mode, to the added `beta` line.
-    app.keys("kvjj").await;
-    app.keys("o").await;
+    app.keys(["kvjj"]).await;
+    app.keys(["o"]).await;
     assert_eq!(app.opened(), [(repo.root().join("f"), 2)]);
 
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     let screen = app.screen();
     assert!(screen.contains("Comment · f:"), "{screen}");
 }
@@ -91,7 +91,7 @@ async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
     assert_eq!(is_split("+fn a() -> u32 { 1 }"), Some(true), "{}", app.screen());
     assert_eq!(is_split("+fn b() {}"), Some(false), "{}", app.screen());
 
-    app.keys("ll v vhh").await;
+    app.keys(["ll v vhh"]).await;
     app.resize(120, 40);
     let screen = app.screen();
     assert!(
@@ -114,7 +114,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
     let repo = rust_change(&format!("old_{rest}\n"), &format!("new_{rest}\n"));
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(width, 30);
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
     let before = app.screen().pane("Diff").rows;
     let path = focus_path(&mut app);
 
@@ -161,9 +161,9 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
 
     // The diff pane of the harness's screen is too narrow for the hunks side by side, so they show inline, which the
     // pane's header says.
-    app.keys("l").await;
+    app.keys(["l"]).await;
     assert!(app.screen().contains("inline: "), "{}", app.screen());
-    app.keys("h").await;
+    app.keys(["h"]).await;
     assert!(
         app.screen()
             .line_with("-fn a()")
@@ -203,9 +203,9 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
 
     // The selection goes through the lines: the removed line, then the added line on the same row, on its side.
-    app.keys("ljll").await;
+    app.keys(["ljll"]).await;
     assert!(statusline(&mut app).contains("› -1"), "{}", app.screen());
-    app.keys("j").await;
+    app.keys(["j"]).await;
     let screen = app.screen();
     assert!(statusline(&mut app).contains("› 1"), "{screen}");
     let start = app.position_of("+fn a() -> u32 { 2 }").expect("the added line shows");
@@ -223,7 +223,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
 
     // A comment on the added line shows under its row.
-    app.keys("cc").await;
+    app.keys(["cc"]).await;
     app.type_text("Why 2?\n").await;
     let screen = app.screen();
     assert!(
@@ -232,7 +232,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
 
     // `space v` shows the hunks inline, which survives a restart.
-    app.keys(" v").await;
+    app.keys([" v"]).await;
     let mut app = restart(app, repo.root(), state_dir.path()).await;
     app.resize(200, 30);
     let screen = app.screen();
@@ -252,7 +252,7 @@ async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(200, 30);
 
-    app.keys("ljl").await;
+    app.keys(["ljl"]).await;
     let screen = app.screen();
     let gutter = app.position_of("1 1┊ one").expect("the context row shows");
     let cells = &app.cells()[usize::from(gutter.y)];
