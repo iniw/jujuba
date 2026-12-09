@@ -284,7 +284,7 @@ async fn event_loop(mut session: Session<CrosstermBackend<Stdout>>, mode: Termin
 
     let mut host = TerminalHost {
         mode,
-        events: EventStream::new(),
+        events: Some(EventStream::new()),
         signals: Signals::listen().map_err(Error::Signals)?,
         clipboard: Clipboard::new(),
     };
@@ -303,7 +303,7 @@ async fn event_loop(mut session: Session<CrosstermBackend<Stdout>>, mode: Termin
                 continue;
             }
 
-            event = host.events.next() => {
+            event = host.events.as_mut().expect("events stream is active in the event loop").next() => {
                 let event = match event {
                     Some(Ok(event)) => Event::Terminal(event),
                     Some(Err(error)) => return Err(Error::Input(error)),
@@ -329,8 +329,8 @@ async fn event_loop(mut session: Session<CrosstermBackend<Stdout>>, mode: Termin
 struct TerminalHost {
     mode: TerminalMode,
 
-    /// The events of the terminal, which a stream reads on a thread of its own while the loop polls it.
-    events: EventStream,
+    /// The events of the terminal, dropped before another program uses the terminal and recreated after.
+    events: Option<EventStream>,
 
     signals: Signals,
     clipboard: Clipboard,
@@ -344,13 +344,14 @@ impl TerminalHost {
         session: &mut Session<CrosstermBackend<Stdout>>,
         program: impl Future<Output = T>,
     ) -> Result<T, Error> {
-        // The stream's thread would take the keys that the program needs, so the stream is dropped, and the new one
-        // reads nothing until the loop polls it.
-        self.events = EventStream::new();
+        // Drop the stream before suspending so its thread stops reading from the terminal and releases crossterm's
+        // reader lock before `EventStream::new()` is called again.
+        self.events = None;
         self.mode.suspend().map_err(Error::Terminal)?;
         let output = program.await;
         self.mode.resume().map_err(Error::Terminal)?;
         session.terminal_mut().clear().map_err(Error::Draw)?;
+        self.events = Some(EventStream::new());
 
         Ok(output)
     }

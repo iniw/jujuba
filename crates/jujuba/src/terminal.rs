@@ -21,6 +21,7 @@ use crossterm::{
     execute,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
+use rustix::termios::{OptionalActions, Termios};
 
 /// The terminal in jujuba's mode: raw, on the alternate screen, with mouse capture, bracketed paste and the kitty
 /// keyboard protocol where the terminal supports it. Dropping it restores the terminal.
@@ -36,6 +37,16 @@ pub struct TerminalMode {
 
     /// A duplicate of the stderr that the app started with, which stderr goes back to when the terminal is restored.
     stderr: OwnedFd,
+
+    /// The controlling terminal, whose initial termios [`suspend`](Self::suspend) restores.
+    tty: OwnedFd,
+
+    /// The termios from before jujuba entered raw mode, saved once so that quitting restores it even if an external
+    /// editor leaves the terminal altered.
+    original_termios: Option<Termios>,
+
+    /// Whether the terminal supports the kitty keyboard protocol, queried once on first entry.
+    supports_keyboard_enhancement: Option<bool>,
 
     /// Whether jujuba pushed keyboard flags of the kitty protocol, which it must pop when it restores the terminal.
     keyboard_flags_pushed: bool,
@@ -67,9 +78,14 @@ impl TerminalMode {
             }));
         });
 
+        let tty = tty_fd()?;
+        let original_termios = rustix::termios::tcgetattr(&tty).ok();
         let mut mode = Self {
             log,
             stderr: io::stderr().as_fd().try_clone_to_owned()?,
+            tty,
+            original_termios,
+            supports_keyboard_enhancement: None,
             keyboard_flags_pushed: false,
         };
         // When a step fails, dropping the mode undoes the steps before it.
@@ -85,31 +101,50 @@ impl TerminalMode {
             return Ok(());
         }
 
-        rustix::stdio::dup2_stderr(&self.stderr)?;
+        let mut first_error = rustix::stdio::dup2_stderr(&self.stderr).err().map(io::Error::from);
 
         let mut stdout = io::stdout();
-        if mem::take(&mut self.keyboard_flags_pushed) {
-            execute!(stdout, PopKeyboardEnhancementFlags)?;
+        if mem::take(&mut self.keyboard_flags_pushed)
+            && let Err(error) = execute!(stdout, PopKeyboardEnhancementFlags)
+        {
+            first_error.get_or_insert(error);
         }
-        execute!(
+        if let Err(error) = execute!(
             stdout,
             DisableBracketedPaste,
             DisableMouseCapture,
             LeaveAlternateScreen,
             crossterm::cursor::Show
-        )?;
-        stdout.flush()?;
+        ) {
+            first_error.get_or_insert(error);
+        }
+        if let Err(error) = stdout.flush() {
+            first_error.get_or_insert(error);
+        }
+        if let Err(error) = terminal::disable_raw_mode() {
+            first_error.get_or_insert(error);
+        }
+        if let Some(termios) = &self.original_termios
+            && let Err(error) = rustix::termios::tcsetattr(&self.tty, OptionalActions::Now, termios)
+        {
+            first_error.get_or_insert(error.into());
+        }
 
-        terminal::disable_raw_mode()
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     /// Takes the terminal back after [`suspend`](Self::suspend).
     pub fn resume(&mut self) -> io::Result<()> {
-        // Dropping an event stream wakes crossterm's reader of the terminal's input, so that the stream's thread stops
-        // polling it. When no thread polls it, the wake waits for the next poll, which then ends without an event. The
-        // queries of the terminal, such as that of the keyboard protocol below and that of the cursor position when
-        // ratatui clears the screen, would take that for a terminal that doesn't answer, so this poll takes the wake.
-        event::poll(Duration::ZERO)?;
+        // Dropping an event stream wakes crossterm's reader so its thread stops polling. If the thread wasn't polling
+        // yet, that wake stays pending until the next poll, where it would interrupt terminal queries such as
+        // `cursor::position()` when ratatui clears the screen. Drain any buffered events first so the final
+        // `event::poll(Duration::ZERO)` reaches crossterm's selector and consumes the wake.
+        while event::poll(Duration::ZERO)? {
+            let _ = event::read()?;
+        }
 
         self.activate()
     }
@@ -126,7 +161,10 @@ impl TerminalMode {
         // all keys as escape codes sends it as shift-5, which the keymap can only map back to `%` if the terminal also
         // reports alternate keys. So jujuba asks for alternate keys too, in case the terminal reports more keys as
         // escape codes than jujuba asked for.
-        if terminal::supports_keyboard_enhancement().unwrap_or(false) {
+        let supports = *self
+            .supports_keyboard_enhancement
+            .get_or_insert_with(|| terminal::supports_keyboard_enhancement().unwrap_or(false));
+        if supports {
             execute!(
                 stdout,
                 PushKeyboardEnhancementFlags(
@@ -146,6 +184,16 @@ impl TerminalMode {
 impl Drop for TerminalMode {
     fn drop(&mut self) {
         let _ = self.suspend();
+    }
+}
+
+/// An owned file descriptor for the controlling terminal: a duplicate of stdin when stdin is a tty, or `/dev/tty`.
+fn tty_fd() -> io::Result<OwnedFd> {
+    let stdin = rustix::stdio::stdin();
+    if rustix::termios::isatty(stdin) {
+        stdin.try_clone_to_owned()
+    } else {
+        Ok(File::options().read(true).write(true).open("/dev/tty")?.into())
     }
 }
 

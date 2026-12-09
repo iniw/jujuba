@@ -58,7 +58,7 @@ regex-syntax = "0.8"
 ropey = { version = "1", default-features = false }
 rstest = "0.29"
 rustc-hash = "2"
-rustix = { version = "1", default-features = false, features = ["process", "std", "stdio"] }
+rustix = { version = "1", default-features = false, features = ["process", "std", "stdio", "termios"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 shlex = "2"
