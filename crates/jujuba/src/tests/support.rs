@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use itertools::Itertools as _;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use repo_fixture::TestRepo;
 
 use super::{Screen, TestApp};
@@ -639,18 +639,6 @@ pub(super) fn entry_fields(screen: &Screen, path: &str) -> Option<Vec<String>> {
         .find(|fields| fields.iter().any(|field| field == path))
 }
 
-/// The rows of the files pane with their counts and labels.
-pub(super) fn files_rows(app: &mut TestApp) -> Vec<String> {
-    app.screen()
-        .pane("Files")
-        .rows
-        .iter()
-        .map(|row| row.split('┊').flat_map(str::split_whitespace).join(" "))
-        .take_while(|row| !row.is_empty())
-        .filter(|row| !row.starts_with('─'))
-        .collect()
-}
-
 /// The row after the first of `rows` that shows `text`, such as the rows of a pane or the lines of a screen.
 pub(super) fn row_after(rows: impl IntoIterator<Item = impl AsRef<str>>, text: &str) -> Option<String> {
     rows.into_iter()
@@ -681,32 +669,6 @@ pub(super) fn is_commented(app: &mut TestApp, line: &str, text: &str) -> bool {
     style_in_line(app, line, text)
         .add_modifier
         .contains(Modifier::UNDERLINED)
-}
-
-/// The background of the first row of the pane whose header starts with `pane` that shows `text`, as the cell after
-/// the pane's left border has it.
-pub(super) fn row_background(app: &mut TestApp, pane: &str, text: &str) -> Color {
-    let corner = app
-        .position_of(&format!("┌ {pane}"))
-        .unwrap_or_else(|| panic!("the screen shows no pane {pane}:\n{}", app.screen()));
-    let cells = app.cells();
-    let (left, top) = (usize::from(corner.x), usize::from(corner.y));
-    let right = (left..cells[top].len())
-        .find(|&column| cells[top][column].0 == "┐")
-        .expect("a pane's top border ends with a corner");
-    let row = cells[top + 1..]
-        .iter()
-        .take_while(|row| row[left].0 != "└")
-        .find(|row| {
-            row[left + 1..right]
-                .iter()
-                .map(|(symbol, _)| symbol.as_str())
-                .join("")
-                .contains(text)
-        })
-        .unwrap_or_else(|| panic!("the pane {pane} shows no row with {text:?}:\n{}", app.screen()));
-
-    row[left + 1].1.bg.unwrap_or(Color::Reset)
 }
 
 /// The place of the search list's selected match among the matches, as its panel's header says it, such as `2/3`.
@@ -797,17 +759,6 @@ pub(super) async fn press_checking_frames(app: &mut TestApp, code: KeyCode, regr
     };
     check(app);
     app.settle_checking(&mut check).await;
-}
-
-/// The view state that the app saved in the store for the default workspace, encoded as the store keeps it, if it saved
-/// one.
-pub(super) async fn saved_view_state(app: &TestApp) -> Option<Vec<u8>> {
-    let state_dir = app._state_dir.as_ref().expect("the harness made the state directory");
-    let store = saved_store(state_dir.path()).await?;
-    let state = store.ui_state("view default").await.expect("the store reads");
-    store.close().await;
-
-    state
 }
 
 /// The comments that the store holds for the app with the state directory `state_dir`.
