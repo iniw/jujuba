@@ -37,6 +37,7 @@ async fn an_unchanged_temporary_file_keeps_the_inputs_last_blank_line() {
 #[case::zed_column("zed --wait", Some("aé"), &["/w/f.rs:7:3"])]
 #[case::sublime_waits_for_a_temporary_file("subl", Some("é"), &["--wait", "/w/f.rs:7:2"])]
 #[case::helix_column("hx", Some("e\u{301}"), &["/w/f.rs:7:2"])]
+#[case::mitos_column("ms", Some("e\u{301}"), &["/w/f.rs:7:2"])]
 #[case::kak_column("kak", Some("é"), &["+7:3", "/w/f.rs"])]
 #[case::emacs_column("emacs -nw", Some("a\t"), &["+7", "/w/f.rs", "--eval", "(forward-char 2)"])]
 #[case::emacsclient_column("emacsclient -t", Some("a"), &["+7:2", "/w/f.rs"])]

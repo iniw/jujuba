@@ -248,7 +248,7 @@ impl Editor {
                 located(prefix.map(|text| text.encode_utf16().count() + 1)),
             ]),
             (Some("zed" | "subl"), prefix) => wait_for_file(vec![located(prefix.map(|text| text.chars().count() + 1))]),
-            (Some("hx" | "helix"), Some(text)) => vec![located(Some(text.graphemes(true).count() + 1))],
+            (Some("hx" | "helix" | "ms"), Some(text)) => vec![located(Some(text.graphemes(true).count() + 1))],
             (Some("vim.tiny"), Some(text)) => {
                 // Vim Tiny can move in Normal mode but has no Vimscript functions.
                 let columns = text.graphemes(true).count();
