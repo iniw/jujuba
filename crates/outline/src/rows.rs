@@ -1,7 +1,7 @@
 //! The rows of a commit's entries, as the files pane lists them: the entries, and the folders, each before what it
 //! holds. A closed folder hides the rows inside it, and the movements at the entry level step over it as one row.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use model::RepoPath;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,8 @@ use crate::{Folder, Level, Node, NodeId, Tree};
 /// the same folder is closed in every commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folds {
-    closed: BTreeSet<RepoPath>,
+    /// The pane caches and saved view state retain snapshots of these paths across frames.
+    closed: Arc<BTreeSet<RepoPath>>,
 
     layout: FileLayout,
 }
@@ -33,12 +34,18 @@ impl Folds {
 
     /// Closes the folder of `directory`, and returns whether it was open.
     pub fn close(&mut self, directory: RepoPath) -> bool {
-        self.closed.insert(directory)
+        if self.is_closed(&directory) {
+            return false;
+        }
+        Arc::make_mut(&mut self.closed).insert(directory)
     }
 
     /// Opens the folder of `directory`, and returns whether it was closed.
     pub fn open(&mut self, directory: &RepoPath) -> bool {
-        self.closed.remove(directory)
+        if !self.is_closed(directory) {
+            return false;
+        }
+        Arc::make_mut(&mut self.closed).remove(directory)
     }
 
     /// Returns the rows of `commit`, from the first: its entries and its folders that are rows, without those inside a
@@ -156,7 +163,7 @@ impl Default for Folds {
     /// Every folder open, and the directories as rows.
     fn default() -> Self {
         Self {
-            closed: BTreeSet::new(),
+            closed: Arc::default(),
             layout: FileLayout::Tree,
         }
     }

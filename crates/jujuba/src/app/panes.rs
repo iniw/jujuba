@@ -4,6 +4,7 @@
 
 use std::{borrow::Cow, ops::Range};
 
+use hashbrown::HashMap;
 use itertools::{Either, Itertools as _};
 use keymap::{Alignment, VerticalDirection};
 use model::{HunkId, Side};
@@ -237,6 +238,8 @@ impl PaneSelection {
 #[derive(Clone, Default)]
 pub(crate) struct StackPaneLines {
     pub(crate) lines: Vec<StackLineRef>,
+    commit_lines: Vec<usize>,
+    comment_lines: HashMap<CommentId, usize>,
 }
 
 impl StackPaneLines {
@@ -247,21 +250,27 @@ impl StackPaneLines {
         let mut comments = comments.into_iter().peekable();
         let count = app.commits().len() + app.shown_base().len();
         let mut lines = Vec::with_capacity(count + comments.len());
+        let mut commit_lines = Vec::with_capacity(count);
+        let mut comment_lines = HashMap::with_capacity(comments.len());
         for commit in 0..count {
+            commit_lines.push(lines.len());
             lines.push(StackLineRef::Commit(commit));
             while let Some((_, id)) = comments.next_if(|&(under, _)| under == commit) {
+                comment_lines.entry(id).or_insert(lines.len());
                 lines.push(StackLineRef::Comment { commit, id });
             }
         }
 
-        Self { lines }
+        Self {
+            lines,
+            commit_lines,
+            comment_lines,
+        }
     }
 
     /// The line of the row of the commit at `commit`.
     pub(crate) fn line_of(&self, commit: usize) -> usize {
-        self.lines.partition_point(|line| match *line {
-            StackLineRef::Commit(other) | StackLineRef::Comment { commit: other, .. } => other < commit,
-        })
+        self.commit_lines.get(commit).copied().unwrap_or(self.lines.len())
     }
 
     /// The commit of the row at `line`, or of the row that the comment at `line` shows under.
@@ -288,7 +297,7 @@ pub(crate) struct FilesPaneLines<'a> {
     pub(crate) commit: Node<'a, HunkId>,
     pub(crate) model: &'a CommitModel,
     tree: &'a Tree<HunkId>,
-    lines: Cow<'a, [FilesLineRef]>,
+    rows: Cow<'a, FileRows>,
 
     /// The line of the row that holds the position, or `None` while the position is on the commit or above it.
     position: Option<usize>,
@@ -320,30 +329,30 @@ impl<'a> FilesPaneLines<'a> {
         let tree = &app.document().tree;
         let cache = &app.files_pane;
         let shows = cache.shows(commit.id(), &app.view_options().folds, app.comments.all_revision());
-        let lines = match shows {
-            true => Cow::Borrowed(&cache.lines[..]),
+        let rows = match shows {
+            true => Cow::Borrowed(&cache.rows),
             false => Cow::Owned(app.files_pane_lines(commit, model)),
         };
         let (row, entries) = (app.files_pane_row(), app.selected_entries());
         let (position, selected) = match &cache.ends {
-            Some(ends) if shows && ends.row == row && ends.entries.as_ref() == entries => {
+            Some(ends) if shows && ends.row == row.id() && ends.entries.as_ref() == entries => {
                 (ends.position, ends.selected.clone())
             }
-            _ => find_ends(&lines, tree, row, entries),
+            _ => rows.ends(tree, commit.index_in_parent(), &app.view_options().folds, row, entries),
         };
 
         Some(Self {
             commit,
             model,
             tree,
-            lines,
+            rows,
             position,
             selected,
         })
     }
 
     pub(crate) fn count(&self) -> usize {
-        self.lines.len()
+        self.rows.lines.len()
     }
 
     /// The line of the row that holds the position, or `None` while the position is on the commit or above it.
@@ -353,21 +362,23 @@ impl<'a> FilesPaneLines<'a> {
 
     /// The line at `index`.
     pub(crate) fn line(&self, index: usize) -> FilesLineRef {
-        self.lines[index]
+        self.rows.lines[index]
     }
 
     /// The row that `line` shows, or that the comment at `line` shows under, or `None` for the separator.
     pub(crate) fn row(&self, line: usize) -> Option<Part<'a, HunkId>> {
-        match self.lines.get(line)? {
-            FilesLineRef::Row(row) => self.tree.part(*row),
-            FilesLineRef::Comment(_) => self.row(line.checked_sub(1)?),
-            FilesLineRef::Separator => None,
+        let mut line = *self.rows.lines.get(line)?;
+        if let FilesLineRef::Comment { owner, .. } = line {
+            line = self.rows.lines[owner];
         }
+        let FilesLineRef::Row(row) = line else { return None };
+
+        self.tree.part(row)
     }
 }
 
 /// A line of the files pane.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) enum FilesLineRef {
     /// A row: an entry, or a folder.
     Row(PartId),
@@ -376,7 +387,7 @@ pub(crate) enum FilesLineRef {
     Separator,
 
     /// A comment, under the row that it is on.
-    Comment(CommentId),
+    Comment { owner: usize, id: CommentId },
 }
 
 /// The lines of the stack pane as the app built them last, which it builds again only when what they show changes: the
@@ -398,7 +409,7 @@ pub(crate) struct FilesPaneCache {
     commit: Option<NodeId>,
     folds: Folds,
     comments: Option<Revision>,
-    lines: Vec<FilesLineRef>,
+    rows: FileRows,
 
     /// The lines of the position and the selection among the lines, which the app finds again only when the lines, the
     /// position or the selection change.
@@ -408,35 +419,93 @@ pub(crate) struct FilesPaneCache {
 /// The lines of the position and the selection among the lines of the files pane, and the row of the position and the
 /// selected entries that they were found for.
 struct FilesPaneEnds {
-    row: FilesLineRef,
+    row: PartId,
     entries: Option<outline::Selection>,
     position: Option<usize>,
     selected: Range<usize>,
 }
 
-/// The line among `lines`, the lines of the files pane of `tree`, of `row`, the row that holds the position, and the
-/// lines from the first row that `entries`, the files pane's part of the selection, selects or reaches into to the
-/// last, or every line without that part.
-fn find_ends(
-    lines: &[FilesLineRef],
-    tree: &Tree<HunkId>,
-    row: FilesLineRef,
-    entries: Option<&outline::Selection>,
-) -> (Option<usize>, Range<usize>) {
-    let position = lines.iter().position(|line| *line == row);
-    let is_selected = |line: &FilesLineRef| match (*line, entries) {
-        (FilesLineRef::Row(row), Some(entries)) => match tree.part(row) {
-            Some(Part::Node(entry)) => entries.meets(entry),
-            Some(Part::Folder(folder)) => entries.selects_folder(folder),
-            None => false,
-        },
-        (FilesLineRef::Row(_), None) => true,
-        (FilesLineRef::Separator | FilesLineRef::Comment(_), _) => false,
-    };
-    let first = lines.iter().position(is_selected).or(position).unwrap_or(0);
-    let last = lines.iter().rposition(is_selected).or(position).unwrap_or(0);
+#[derive(Clone, Default)]
+struct FileRows {
+    lines: Vec<FilesLineRef>,
+    folder_lines: HashMap<PartId, usize>,
+    comment_lines: HashMap<CommentId, usize>,
 
-    (position, first..last + 1)
+    /// Entry indices of the rows for visible entries and closed folders. The ranges cover the commit's entries
+    /// without overlapping. Open folders have separate rows of their own, before the rows that they hold.
+    leaves: Vec<(Range<u32>, usize)>,
+}
+
+impl FileRows {
+    /// The line of the position and the range spanning the first through the last selected row.
+    fn ends(
+        &self,
+        tree: &Tree<HunkId>,
+        commit_index: usize,
+        folds: &Folds,
+        row: Part<'_, HunkId>,
+        entries: Option<&outline::Selection>,
+    ) -> (Option<usize>, Range<usize>) {
+        let entry_order = |node: Node<'_, HunkId>| {
+            let parent = node.parent().expect("an entry belongs to a commit");
+            (parent.index_in_parent(), node.index_in_parent() as u32)
+        };
+        let position = match row {
+            Part::Folder(_) => self.folder_lines.get(&row.id()).copied(),
+            Part::Node(node) if node.level() == Level::Entry => {
+                let (parent, entry) = entry_order(node);
+                (parent == commit_index)
+                    .then(|| self.leaves.binary_search_by_key(&entry, |(range, _)| range.start).ok())
+                    .flatten()
+                    .map(|index| self.leaves[index].1)
+            }
+            Part::Node(_) => None,
+        };
+        let Some(entries) = entries else {
+            let last = self.leaves.last().map_or(0, |(_, line)| *line);
+            return (position, 0..last + 1);
+        };
+        let mut first = None;
+        let mut last = None;
+        for [start, end] in entries.runs_at(tree, Level::Entry) {
+            let (start, end) = (entry_order(start), entry_order(end));
+            let from = self
+                .leaves
+                .partition_point(|(range, _)| (commit_index, range.start) < start);
+            let to = self
+                .leaves
+                .partition_point(|(range, _)| (commit_index, range.end - 1) <= end);
+            let Some([(_, start_line), more @ ..]) = self.leaves.get(from..to) else {
+                continue;
+            };
+            let leaf_part = |line| match self.lines[line] {
+                FilesLineRef::Row(row) => tree.part(row).expect("a leaf row belongs to the files pane's tree"),
+                _ => unreachable!("each leaf is a row"),
+            };
+            let start_part = leaf_part(*start_line);
+            // A closed folder at the start of a range can be unselected even when all of its entries are selected.
+            // Every further leaf in the run starts after the first selected entry.
+            let start_line = match start_part {
+                Part::Folder(folder) if !entries.selects_folder(folder) => {
+                    let Some((_, start_line)) = more.first() else {
+                        continue;
+                    };
+                    *start_line
+                }
+                _ => *start_line,
+            };
+            first.get_or_insert_with(|| {
+                std::iter::successors(folds.parent_row(leaf_part(start_line)), |folder| folder.parent())
+                    .filter(|&folder| entries.selects_folder(folder))
+                    .last()
+                    .map_or(start_line, |folder| self.folder_lines[&Part::Folder(folder).id()])
+            });
+            last = Some(more.last().map_or(start_line, |(_, line)| *line));
+        }
+        let fallback = position.unwrap_or(0);
+
+        (position, first.unwrap_or(fallback)..last.unwrap_or(fallback) + 1)
+    }
 }
 
 impl FilesPaneCache {
@@ -482,13 +551,14 @@ impl App {
         let Some((commit, model)) = FilesPaneLines::commit(self) else {
             return;
         };
-        let (folds, comments) = (&self.view_options().folds, self.comments.all_revision());
+        let commit_index = commit.index_in_parent();
+        let (folds, comments) = (&self.view_options.folds, self.comments.all_revision());
         if !self.files_pane.shows(commit.id(), folds, comments) {
             self.files_pane = FilesPaneCache {
                 commit: Some(commit.id()),
                 folds: folds.clone(),
                 comments: Some(comments),
-                lines: self.files_pane_lines(commit, model),
+                rows: self.files_pane_lines(commit, model),
                 ends: None,
             };
         }
@@ -497,13 +567,16 @@ impl App {
         let ends = &self.files_pane.ends;
         if ends
             .as_ref()
-            .is_some_and(|ends| ends.row == row && ends.entries.as_ref() == entries)
+            .is_some_and(|ends| ends.row == row.id() && ends.entries.as_ref() == entries)
         {
             return;
         }
-        let (position, selected) = find_ends(&self.files_pane.lines, &self.document().tree, row, entries);
+        let (position, selected) = self
+            .files_pane
+            .rows
+            .ends(&self.document().tree, commit_index, folds, row, entries);
         self.files_pane.ends = Some(FilesPaneEnds {
-            row,
+            row: row.id(),
             entries: entries.cloned(),
             position,
             selected,
@@ -512,7 +585,7 @@ impl App {
 
     /// The row of the files pane that holds the position: the row of the position's entry for a position below the
     /// entries, the row of the outermost closed folder that hides the position, or else the position's own row.
-    fn files_pane_row(&self) -> FilesLineRef {
+    fn files_pane_row(&self) -> Part<'_, HunkId> {
         let position = self.position();
         let row = match position.node().ancestor(Level::Entry) {
             Some(entry) if position.level() > Level::Entry => Part::Node(entry),
@@ -520,7 +593,7 @@ impl App {
         };
         let folds = &self.view_options().folds;
 
-        FilesLineRef::Row(folds.closed_around(row).last().map_or(row, Part::Folder).id())
+        folds.closed_around(row).last().map_or(row, Part::Folder)
     }
 
     /// The pane that view mode scrolls: the list panel while a list is open, and else the pane whose part of the
@@ -703,34 +776,52 @@ impl App {
 
     /// The lines of the files pane for `commit`, whose model is `model`, which takes time in proportion to the number
     /// of its rows.
-    fn files_pane_lines(&self, commit: Node<'_, HunkId>, model: &CommitModel) -> Vec<FilesLineRef> {
+    fn files_pane_lines(&self, commit: Node<'_, HunkId>, model: &CommitModel) -> FileRows {
         let first_file = model.first_file_entry();
         // The stack's document has its commits at their indices in the stack.
         let first = (*self.document_key() == DocumentKey::Stack).then(|| commit.index_in_parent());
         let mut comments = self.files_pane_comments(model, first).into_iter().into_group_map();
-        let mut lines = Vec::new();
+        let mut rows = FileRows::default();
         // The separator comes before the first row of the files, after the description's row, if there are both.
         let mut is_separated = first_file == 0;
-        for row in self.view_options().folds.rows(commit) {
+        let folds = &self.view_options().folds;
+        for row in folds.rows(commit) {
             let is_file = match row {
                 Part::Node(entry) => entry.index_in_parent() >= first_file,
                 Part::Folder(_) => true,
             };
             if is_file && !is_separated {
-                lines.push(FilesLineRef::Separator);
+                rows.lines.push(FilesLineRef::Separator);
                 is_separated = true;
             }
-            lines.push(FilesLineRef::Row(row.id()));
+            let index = rows.lines.len();
+            rows.lines.push(FilesLineRef::Row(row.id()));
+            match row {
+                Part::Node(entry) => {
+                    let start = entry.index_in_parent() as u32;
+                    rows.leaves.push((start..start + 1, index));
+                }
+                Part::Folder(folder) => {
+                    rows.folder_lines.insert(row.id(), index);
+                    if folds.is_closed(folder.key()) {
+                        let start = folder.first().index_in_parent() as u32;
+                        rows.leaves.push((start..start + folder.entries().len() as u32, index));
+                    }
+                }
+            }
             let commented = match row {
                 Part::Node(entry) => entry.index_in_parent().checked_sub(first_file).map(CommentedRow::File),
                 Part::Folder(folder) => Some(CommentedRow::Folder(folder.key())),
             };
             if let Some(ids) = commented.and_then(|commented| comments.remove(&commented)) {
-                lines.extend(ids.into_iter().map(FilesLineRef::Comment));
+                for id in ids {
+                    rows.comment_lines.entry(id).or_insert(rows.lines.len());
+                    rows.lines.push(FilesLineRef::Comment { owner: index, id });
+                }
             }
         }
 
-        lines
+        rows
     }
 
     /// What `pane` shows of the selection, or `None` when it shows none of it.
@@ -745,12 +836,9 @@ impl App {
                     selected: (lines.line_of(*indices.start()) as u32)..lines.line_of(*indices.end()) as u32 + 1,
                     head: line(lines.line_of(self.head_commit()?)),
                 };
-                let comment = self.listed_comment().and_then(|id| {
-                    lines
-                        .lines
-                        .iter()
-                        .position(|line| matches!(line, StackLineRef::Comment { id: shown, .. } if *shown == id))
-                });
+                let comment = self
+                    .listed_comment()
+                    .and_then(|id| lines.comment_lines.get(&id).copied());
                 Some(selection.with_comment(comment.map(line)))
             }
             Pane::List => {
@@ -772,7 +860,7 @@ impl App {
                 };
                 let comment = self
                     .listed_comment()
-                    .and_then(|id| lines.lines.iter().position(|line| *line == FilesLineRef::Comment(id)));
+                    .and_then(|id| lines.rows.comment_lines.get(&id).copied());
                 Some(selection.with_comment(comment.map(line)))
             }
             Pane::Diff => {

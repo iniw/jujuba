@@ -888,3 +888,22 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     assert_eq!(folder_closed(&app, "src"), Some(false));
     assert_eq!(folder_closed(&app, "src/a"), Some(false));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_files_pane_keeps_both_ends_of_a_selection_across_closed_folders() {
+    let repo = folders();
+    let mut app = TestApp::launch(repo.root()).await;
+    // Close src/a, then extend backwards from src/b.rs through src/a and src.
+    app.keys(["ljjj<bs>", "jvk"]).await;
+    let selected = |app: &TestApp| {
+        let frame = app.files_pane().frame();
+        app.state().selected_lines(Pane::Files, u32::from(frame.body.height))
+    };
+    assert_eq!(selected(&app), Some(4..6));
+
+    app.keys(["k"]).await;
+    assert_eq!(selected(&app), Some(3..6));
+
+    app.keys(["k"]).await;
+    assert_eq!(selected(&app), Some(2..6));
+}

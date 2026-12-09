@@ -191,11 +191,15 @@ impl<'a> PaneModel for FilesPane<'a> {
             FilesLineRef::Separator => FilesLine::Separator,
             FilesLineRef::Row(_) => self.row(lines, lines.row(index)?),
             // A comment shows indented under the row that it is on.
-            FilesLineRef::Comment(id) => FilesLine::Comment {
-                depth: lines.row(index).map_or(0, |row| match self.row(lines, row) {
-                    FilesLine::File { depth, .. } | FilesLine::Folder { depth, .. } => depth,
-                    FilesLine::Description { .. } | FilesLine::Separator | FilesLine::Comment { .. } => 0,
-                }),
+            FilesLineRef::Comment { id, .. } => FilesLine::Comment {
+                depth: match lines.row(index)? {
+                    Part::Folder(folder) => folder.key().depth(),
+                    Part::Node(entry) if self.app.view_options().folds.layout() == FileLayout::Tree => entry
+                        .index_in_parent()
+                        .checked_sub(lines.model.first_file_entry())
+                        .map_or(0, |file| lines.model.files()[file].path.depth()),
+                    Part::Node(_) => 0,
+                },
                 comment: PaneComment::new(self.app, id, 0)?,
             },
         })
