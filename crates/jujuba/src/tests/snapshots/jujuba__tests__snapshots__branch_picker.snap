@@ -1,0 +1,44 @@
+---
+source: crates/jujuba/src/tests/snapshots.rs
+expression: app.screen()
+---
+ ┌ Stack ·  0/10 · trunk()..he… ┐┌ Files · 0 files ─────┐┌ Diff ·   0/1 · +  0 −  0 · description ──────────────────────────────────────────────────────────────┐
+▌│  0/1┊ @ wvzw working copy    ││  0/1┊ description    ││1┊working copy                                                                                        │
+ │  0/3┊ ○ ypyp third           ││                      ││                                                                                                      │
+ │  0/3┊ ○ urvq second          ││                      ││                                                                                                      │
+ │  0/3┊ ○ lwrp first           ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ │                              ││       ┌ Base · 6 commits ────────── down Next · up Previous · enter Pick · esc Close ┐                                       │
+ │                              ││       │                                                                              │                                       │
+▌│                              ││       │trunk()  · current                                                            │                                       │
+ │                              ││       │wvzw working copy                                                             │                                       │
+ │                              ││       │ypyp third                                                                    │                                       │
+ │                              ││       │urvq second                                                                   │                                       │
+ │                              ││       │lwrp first                                                                    │                                       │
+ │                              ││       │lvxk trunk                                                                    │                                       │
+ │                              ││       │zzzz root()                                                                   │                                       │
+ │                              ││       │                                                                              │                                       │
+ │                              ││       │                                                                              │                                       │
+ │                              ││       │                                                                              │                                       │
+ │                              ││       │                                                                              │                                       │
+ │                              ││       │                                                                              │                                       │
+ │                              ││       │                                                                              │                                       │
+ └──────────────────────────────┘│       │                                                                              │                                       │
+ ┌ Unreviewed ·  1/10 ──────────┐│       │                                                                              │                                       │
+ │lwrp┊ description             ││       │                                                                              │                                       │
+ │lwrp┊ a.rs                    ││       │                                                                              │                                       │
+ │lwrp┊ lib.rs                  ││       └──────────────────────────────────────────────────────────────────────────────┘                                       │
+ │urvq┊ description             ││                      ││                                                                                                      │
+ │urvq┊ a.rs                    ││                      ││                                                                                                      │
+ │urvq┊ lib.rs                  ││                      ││                                                                                                      │
+ │ypyp┊ description             ││                      ││                                                                                                      │
+ │ypyp┊ a.rs                    ││                      ││                                                                                                      │
+ │ypyp┊ lib.rs                  ││                      ││                                                                                                      │
+ │wvzw┊ description             ││                      ││                                                                                                      │
+ │                              ││                      ││                                                                                                      │
+ └──────────────────────────────┘└──────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  wvzw                                                                                                                                         INSERT  ‹  NORMAL

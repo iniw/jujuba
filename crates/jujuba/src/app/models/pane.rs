@@ -33,6 +33,11 @@ pub trait PaneModel {
 
     fn frame(&self) -> PaneFrame;
 
+    /// All lines of the pane, from its first line to its last.
+    fn lines(&self) -> impl Iterator<Item = Self::Line> {
+        (0..self.len()).filter_map(|index| self.line(index))
+    }
+
     /// The lines in view, each with the row of the screen that shows it.
     fn visible(&self) -> impl Iterator<Item = (u16, Self::Line)> {
         let PaneFrame { body, first, .. } = self.frame();

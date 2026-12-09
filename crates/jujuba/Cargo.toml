@@ -50,8 +50,24 @@ unicode-width.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+divan.workspace = true
+indoc.workspace = true
+insta.workspace = true
 proptest.workspace = true
+repo-fixture.workspace = true
 rstest.workspace = true
+
+[[bench]]
+name = "frame"
+harness = false
+
+[[bench]]
+name = "large_commits"
+harness = false
+
+[[bench]]
+name = "stack"
+harness = false
 
 [lints]
 workspace = true

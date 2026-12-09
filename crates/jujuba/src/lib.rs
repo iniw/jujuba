@@ -24,12 +24,14 @@ pub use crate::{
     commits::FileStatus,
     content::SizeLimits,
     runtime::{Clock, Shutdown},
+    tests::{Screen, TestApp},
 };
 
 mod app;
 mod commits;
 mod content;
 mod runtime;
+pub mod tests;
 mod view;
 
 /// The app, its runtime and the terminal that it draws on.

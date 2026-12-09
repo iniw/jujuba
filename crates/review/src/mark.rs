@@ -471,6 +471,20 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A known progress of `reviewed` out of `total` hunks.
+    ///
+    /// # Panics
+    ///
+    /// If `reviewed > total`.
+    pub fn known(reviewed: usize, total: usize) -> Self {
+        assert!(reviewed <= total, "reviewed ({reviewed}) must not exceed total ({total})");
+        Self {
+            reviewed,
+            total,
+            unknown: 0,
+        }
+    }
+
     /// The progress of one hunk, which the user reviewed or not, such as a hunk whose reviewed state the caller
     /// computes from the marks of several changes.
     pub fn of_hunk(reviewed: bool) -> Self {

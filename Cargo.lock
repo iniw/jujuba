@@ -2896,10 +2896,13 @@ dependencies = [
  "crossterm",
  "derive_more",
  "diff",
+ "divan",
  "etcetera",
  "futures",
  "hashbrown 0.17.2",
  "humansize",
+ "indoc",
+ "insta",
  "itertools 0.15.0",
  "jiff",
  "keymap",
@@ -2916,6 +2919,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "repo",
+ "repo-fixture",
  "review",
  "rstest",
  "rustix",
@@ -2931,34 +2935,6 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width 0.2.3",
  "uuid",
-]
-
-[[package]]
-name = "jujuba-harness"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "crossterm",
- "derive_more",
- "diff",
- "divan",
- "futures",
- "indoc",
- "insta",
- "itertools 0.15.0",
- "jujuba",
- "keymap",
- "model",
- "outline",
- "ratatui",
- "repo",
- "repo-fixture",
- "review",
- "rstest",
- "store",
- "syntax",
- "tempfile",
- "tokio",
 ]
 
 [[package]]

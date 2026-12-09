@@ -71,10 +71,10 @@ fn path(app: &App) -> Vec<(String, Style)> {
         } else {
             Style::new()
         };
-        let label = match *step {
-            PathStep::Commit(change) => {
+        let label = match step {
+            PathStep::Commit { id, prefix_len } => {
                 path.extend(
-                    fields::change_id(change.id.as_ref(), change.prefix_len, theme::CHANGE_PREFIX)
+                    fields::change_id(id.as_ref(), *prefix_len, theme::CHANGE_PREFIX)
                         .into_iter()
                         .map(|(text, id_style)| (text, style.patch(id_style))),
                 );
@@ -91,7 +91,7 @@ fn path(app: &App) -> Vec<(String, Style)> {
                 } else {
                     ""
                 };
-                let sign = if side == Side::Old { "-" } else { "" };
+                let sign = if *side == Side::Old { "-" } else { "" };
                 format!("{noun}{sign}{number}")
             }
             PathStep::Token(index) => format!("token {}", index + 1),

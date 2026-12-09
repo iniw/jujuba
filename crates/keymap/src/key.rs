@@ -15,23 +15,23 @@ pub struct Key {
 }
 
 impl Key {
-    pub(crate) const fn char(character: char) -> Self {
+    pub const fn char(character: char) -> Self {
         Self::plain(KeyCode::Char(character))
     }
 
-    pub(crate) const fn ctrl(character: char) -> Self {
+    pub const fn ctrl(character: char) -> Self {
         Self::with(KeyCode::Char(character), KeyModifiers::CONTROL)
     }
 
-    pub(crate) const fn shift(code: KeyCode) -> Self {
+    pub const fn shift(code: KeyCode) -> Self {
         Self::with(code, KeyModifiers::SHIFT)
     }
 
-    pub(crate) const fn alt(code: KeyCode) -> Self {
+    pub const fn alt(code: KeyCode) -> Self {
         Self::with(code, KeyModifiers::ALT)
     }
 
-    pub(crate) const fn plain(code: KeyCode) -> Self {
+    pub const fn plain(code: KeyCode) -> Self {
         Self::with(code, KeyModifiers::NONE)
     }
 

@@ -11,7 +11,6 @@ publish = false
 [workspace.dependencies]
 diff = { path = "crates/diff" }
 jujuba = { path = "crates/jujuba" }
-jujuba-harness = { path = "crates/jujuba-harness" }
 keymap = { path = "crates/keymap" }
 model = { path = "crates/model" }
 outline = { path = "crates/outline" }
