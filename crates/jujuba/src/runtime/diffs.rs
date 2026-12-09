@@ -78,6 +78,7 @@ impl Diffs {
             large: Arc::new(Semaphore::new(1)),
             limits,
         };
+
         for _ in 0..rayon::current_num_threads() {
             tasks.spawn(diffs.clone().work());
         }
@@ -89,6 +90,7 @@ impl Diffs {
     /// the others from a worker once their turn comes.
     pub(super) fn request(&self, outbox: &Outbox, requests: Vec<DiffRequest>) {
         let (mut cached, mut missing) = (Vec::new(), Vec::new());
+
         for DiffRequest { key, path, commit } in requests {
             match self.caches.diffs.get(&key) {
                 Some(diff) => cached.push((key, Ok(diff))),
@@ -102,9 +104,11 @@ impl Diffs {
                 )),
             }
         }
+
         if !cached.is_empty() {
             outbox.start().send(Event::Diffed(cached));
         }
+
         if missing.is_empty() {
             return;
         }
@@ -113,6 +117,7 @@ impl Diffs {
         for (commit, request) in missing {
             queue.requests.entry(commit).or_default().push_back(request);
         }
+
         drop(queue);
         self.queued.notify_waiters();
     }
@@ -150,6 +155,7 @@ impl Diffs {
         for requests in queue.requests.values_mut() {
             requests.retain(|request| matches!(request.reply, Reply::Task(_)) || !keys.contains(&request.key));
         }
+
         queue.requests.retain(|_, requests| !requests.is_empty());
     }
 
@@ -183,6 +189,7 @@ impl Diffs {
         loop {
             let Queued { key, path, reply } = self.next_request().await;
             let result = self.prepare(&path, &key).await;
+
             match reply {
                 Reply::App(job) => job.send(Event::Diffed(vec![(key, result)])),
                 Reply::Task(sender) => {
@@ -202,6 +209,7 @@ impl Diffs {
             if let Some(request) = self.lock_queue().take_nearest() {
                 return request;
             }
+
             queued.await;
         }
     }
@@ -213,6 +221,7 @@ impl Diffs {
             Some(version) => Some(self.read(path, version).await?),
             None => None,
         };
+
         let new = match &key.after {
             Some(version) => Some(self.read(path, version).await?),
             None => None,
@@ -249,6 +258,7 @@ impl Diffs {
                             let version = version?;
                             let content = Arc::new(FileContent::from_contents(version.content_id(), contents, limits));
                             caches.contents.insert(content.id.clone(), content.clone());
+
                             content
                         }
                     };
@@ -260,6 +270,7 @@ impl Diffs {
 
                 let diff = {
                     let _large = large;
+
                     Arc::new(PreparedDiff::new(old, new, limits))
                 };
                 caches.diffs.insert(key, diff.clone());
@@ -302,6 +313,7 @@ impl Diffs {
             if texts.contains_key(version) {
                 continue;
             }
+
             texts.insert(version.clone(), self.text(&request.kind, version).await);
         }
 
@@ -333,6 +345,7 @@ impl Diffs {
                         .acquire()
                         .await
                         .expect("the permits of the reads are never closed");
+
                     workspace.read_content(path, &id, limit).await.ok()?
                 };
                 if let Contents::TooLarge { .. } = contents {
@@ -341,6 +354,7 @@ impl Diffs {
 
                 let content = Arc::new(FileContent::from_contents(id, contents, self.limits));
                 self.caches.contents.insert(content.id.clone(), content.clone());
+
                 content
             }
         };
@@ -398,6 +412,7 @@ impl Queue {
 
         let requests = self.requests.get_mut(&commit)?;
         let request = requests.pop_front();
+
         if requests.is_empty() {
             self.requests.remove(&commit);
         }
@@ -491,6 +506,7 @@ impl LocateRequest {
                 let from = anchor.version();
                 let changes = changes.entry(from).or_insert_with(|| {
                     let old = old_texts.get(from)?.clone()?;
+
                     Some(FileDiff::new(old, new_text.clone()).ok()?.text_changes())
                 });
 

@@ -23,6 +23,7 @@ pub(super) fn draw_line(
     if comment.is_selected {
         buffer.set_style(viewport.area, theme::SELECTED);
     }
+
     let bar = |style| match comment.is_next_deleted {
         true => theme::NEXT_DELETED_COMMENT,
         false => style,
@@ -52,6 +53,7 @@ pub(super) fn draw_line(
         );
         return;
     }
+
     let text = match lines.nth(comment.line as usize) {
         Some(_) if comment.line as usize == MAX_INLINE_LINES - 1 && lines.next().is_some() => "…",
         Some(text) => text,
@@ -83,9 +85,11 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
         .selected_lines(pane, u32::from(body.height))
         .map_or(body.y..body.bottom(), |lines| row(lines.start)..row(lines.end));
     let mut header = vec![Field::name("Comment"), Field::text(Kind::Subject, editor.place.clone())];
+
     if editor.reopens() {
         header.push(Field::text(Kind::State, "sent"));
     }
+
     header.extend(super::hints(app, keymap::Input::CommentEditor));
 
     Panel {

@@ -67,6 +67,7 @@ fn changed(text: &[&'static str], changes: &[TextChange]) -> Vec<&'static str> {
         ));
         next = old_end;
     }
+
     lines.extend(&text[next..]);
 
     lines

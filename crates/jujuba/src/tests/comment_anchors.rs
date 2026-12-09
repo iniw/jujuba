@@ -69,6 +69,7 @@ async fn a_comment_located_in_an_older_stack_is_located_again_in_the_newer_one()
     "};
     repo.write("f", &format!("{above}{}", lines(&[(2, "two"), (18, "eighteen")])));
     app.wait_for_event(|event| matches!(event, Event::StackLoaded(_))).await;
+
     for event in held {
         app.handle(event);
     }
@@ -112,6 +113,7 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
         let outdated = app
             .comments()
             .any(|model| model.comment.body.as_ref() == "Goes away." && model.is_outdated);
+
         rows.iter().any(|row| row.contains("open f:5"))
             && rows.iter().any(|row| row.contains("open f:7"))
             && outdated
@@ -188,6 +190,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
 
     let shows_renamed = |app: &TestApp, from: &str, to: &str| {
         let diff = app.diff_pane();
+
         matches!(
             diff.header().shown,
             Shown::File(file) if file.path.as_ref() == to && file.copied_from.map(AsRef::as_ref) == Some(from)
@@ -308,6 +311,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
         let path = format!("f{index}.rs");
         newest = repo.commit(&[&newest], &format!("commit {index}"), &[(&path, Some("x\n"))]);
     }
+
     repo.edit(&newest);
     let commit_3 = repo.find("commit 3").change_id();
     let state_dir = TempDir::new().expect("the temporary directory can be created");

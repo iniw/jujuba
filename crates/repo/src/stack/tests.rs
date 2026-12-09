@@ -95,12 +95,14 @@ async fn a_range_with_merges_lists_each_commit_before_its_parents() {
         stack.commits()[index(&merges.top)].parents,
         [Parent::Stack(index(&merges.merge))]
     );
+
     for merge in [&merges.merge, &merges.unresolved] {
         assert_eq!(
             stack.commits()[index(merge)].parents,
             [Parent::Stack(index(&merges.left)), Parent::Stack(index(&merges.right))]
         );
     }
+
     for side in [&merges.left, &merges.right] {
         assert_eq!(stack.commits()[index(side)].parents, [Parent::Base(0)]);
     }
@@ -153,6 +155,7 @@ async fn a_merge_commit_changes_files_against_the_merge_of_its_parents() {
     let FileChange::Modified { before, .. } = &a.change else {
         panic!("the merge modifies `a`");
     };
+
     assert_eq!(
         before.kind(),
         FileKind::Conflict,
@@ -258,12 +261,14 @@ async fn a_prefix_needs_to_be_unique_only_among_the_commits_that_jj_log_shows() 
     let (shown, hidden) = loop {
         let commit = repo.commit(&[&trunk], "commit", &[]);
         let first_letter = |commit: &repo_fixture::Commit| commit.change_id().to_string().chars().next();
+
         if let Some(twin) = commits
             .iter()
             .find(|other| first_letter(other) == first_letter(&commit))
         {
             break (commit, twin.clone());
         }
+
         commits.push(commit);
     };
     repo.edit(&shown);
@@ -322,11 +327,13 @@ fn lines(marker: &str) -> String {
 /// from, and whether its versions differ.
 async fn copied_files(repo: &TestRepo, commit: &repo_fixture::Commit) -> Vec<(String, Option<CopySource>, bool)> {
     let stack = load(repo.root(), Range::default()).await;
+
     stack.commits()[index_of(&stack, commit)]
         .files
         .iter()
         .map(|file| {
             let changes = file.change.before() != file.change.after();
+
             (file.path.to_string(), file.source.clone(), changes)
         })
         .collect()

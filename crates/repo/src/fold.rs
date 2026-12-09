@@ -85,10 +85,12 @@ impl Stack {
                         tree: commit.tree().clone(),
                     }),
                 };
+
                 let mut folded = Vec::new();
                 for file in files {
                     let change = Diff::new(file.change.before().cloned(), file.change.after().cloned());
                     let steps = chains.chain(shown.clone(), &file.path, change).await?;
+
                     if !steps.is_empty() {
                         folded.push(FoldedFile {
                             path: file.path.clone(),
@@ -183,16 +185,20 @@ impl<'a> Chains<'a> {
         let mut folds = Vec::new();
         while let Some(id) = next.pop() {
             let predecessors = graph.of(id);
+
             if predecessors.len() > 1 {
                 folds.push(id);
             }
+
             for predecessor in predecessors {
                 successors.entry(predecessor).or_default().push(id);
+
                 if reached.insert(predecessor) {
                     next.push(predecessor);
                 }
             }
         }
+
         let mut folded = HashSet::new();
         while let Some(id) = folds.pop() {
             if folded.insert(id.clone()) {
@@ -229,9 +235,11 @@ impl<'a> Chains<'a> {
                 if step.before != cursor {
                     return Ok(Vec::new());
                 }
+
                 cursor = step.after.clone();
                 steps.push((id, step));
             }
+
             if steps.is_empty() || cursor != change.after {
                 return Ok(Vec::new());
             }
@@ -257,6 +265,7 @@ impl<'a> Chains<'a> {
                 true => Box::pin(self.chain(version.clone(), path, step.clone())).await?,
                 false => Vec::new(),
             };
+
             let change = match (step.before, step.after) {
                 (None, Some(after)) => FileChange::Added { after },
                 (Some(before), None) => FileChange::Deleted { before },
@@ -286,9 +295,11 @@ impl<'a> Chains<'a> {
                         continue 'candidates;
                     }
                 }
+
                 first = index;
                 break;
             }
+
             ordered.push(remaining.remove(first));
         }
 
@@ -327,6 +338,7 @@ impl<'a> Chains<'a> {
         let version = self.version(id).await?;
         let file = async |tree: &MergedTree| {
             let value = tree.path_value(convert::jj_repo_path(path)).await?;
+
             Ok::<_, BackendError>(FileVersion::new(value, tree.labels(), self.options))
         };
         let change = Diff::new(file(&version.parent_tree).await?, file(&version.tree).await?);

@@ -146,6 +146,7 @@ fn the_open_list_opens_again_in_its_place() {
     let mut replaced = None;
     modes.open_list(ListKind::Unreviewed, |list| {
         replaced = list;
+
         "unreviewed again"
     });
 
@@ -357,6 +358,7 @@ fn every_key_means_what_the_menus_say(
         None => {
             let mut keymaps = modes.clone();
             keymaps.open_menu(Menu::Keymaps);
+
             keys_of(&keymaps.menu_rows(Menu::Keymaps, applies))
         }
     };

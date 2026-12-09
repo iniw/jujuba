@@ -51,6 +51,7 @@ impl Layout {
                 false => comments.revision(&commit.change),
                 true => Some(comments.all_revision()),
             });
+
             (Some(commit.revision()), comments, split)
         };
         if self.commits.len() == commits.len()
@@ -62,6 +63,7 @@ impl Layout {
         {
             return false;
         }
+
         let mut old: HashMap<_, CommitLayout> = self.commits.drain(..).map(|layout| (layout.key, layout)).collect();
         let kept = commits.iter().map(|commit| old.remove(&key(commit))).collect_vec();
         let changed = !old.is_empty() || kept.iter().any(Option::is_none);
@@ -71,23 +73,28 @@ impl Layout {
             let layout = layout.unwrap_or_else(|| {
                 let mut layout = self.spare.pop().unwrap_or_default();
                 layout.build(commit, index, comments, key(commit));
+
                 layout
             });
             self.commits.push(layout);
         }
+
         // A few spare layouts are enough for the commits that an update changes.
         self.spare.truncate(4);
 
         if changed {
             self.tops.clear();
+
             let mut top = 0;
             for layout in &self.commits {
                 self.tops.push(top);
                 top += layout.height();
             }
+
             self.tops.push(top);
 
             self.comments.clear();
+
             for (index, layout) in self.commits.iter().enumerate() {
                 for (slot, comment) in layout.comments.iter().enumerate() {
                     self.comments.insert(comment.id, (index, slot));
@@ -118,6 +125,7 @@ impl Layout {
         }
 
         let item = layout.tops.partition_point(|&top| top <= row) - 1;
+
         Some(Row {
             commit,
             item: layout.items[item],
@@ -156,6 +164,7 @@ impl Layout {
             if node.level() == Level::Hunk {
                 return Some(shift(layout.rows(hunk.items.clone())));
             }
+
             let line = node.ancestor(Level::Line)?.index_in_parent();
             let row = layout.commit_row(hunk.items.clone(), *layout.line_rows[hunk.lines.clone()].get(line)?)?;
 
@@ -175,6 +184,7 @@ impl Layout {
             let entry = layout.file_entry(file);
             let hunk = layout.hunks.get(layout.entries.get(entry)?.hunks.start + hunk)?;
             let rows = &layout.row_lines[hunk.rows.clone()];
+
             rows.get(row as usize).copied()
         });
 
@@ -209,6 +219,7 @@ impl Layout {
             .and_then(|layout| {
                 let entry = layout.entries.get(entry)?;
                 let texts = &layout.texts[entry.texts.clone()];
+
                 Some((texts, entry.longest_text))
             })
             .unwrap_or_default();
@@ -223,6 +234,7 @@ impl Layout {
             .map(move |text| {
                 let start = if text.first == line { text.start } else { 0 };
                 let end = text.end.filter(|_| text.last == line).unwrap_or(len);
+
                 start..end
             })
     }
@@ -351,9 +363,11 @@ impl CommitLayout {
         let on_entries = comments
             .map(|comments| commit.comments_by_entry(index, comments))
             .unwrap_or_default();
+
         if let Some(description) = commit.description() {
             self.lay_out_description(description, on_entries.get(&0).map(Vec::as_slice));
         }
+
         for (index, file) in commit.files().iter().enumerate() {
             let entry = commit.file_entry(index);
             self.lay_out_file(index, file, on_entries.get(&entry).map(Vec::as_slice));
@@ -384,6 +398,7 @@ impl CommitLayout {
         let shown = count.max(1);
         self.row_lines.extend((0..shown).map(|line| [Some(line), Some(line)]));
         self.line_rows.extend(0..shown);
+
         let mut lines_start = 0;
         for line in 0..count {
             let number = LineNumber::from_index(line);
@@ -393,6 +408,7 @@ impl CommitLayout {
                 line,
             };
             unplaced.start(under, Side::New, number);
+
             if unplaced.has_line(Side::New, number) {
                 self.push(Item::DescriptionLines {
                     start: lines_start,
@@ -402,15 +418,18 @@ impl CommitLayout {
                 unplaced.place_line(self, under, Side::New, number);
             }
         }
+
         if lines_start < count {
             self.push(Item::DescriptionLines {
                 start: lines_start,
                 end: count,
             });
         }
+
         if count == 0 {
             self.push(Item::DescriptionPlaceholder);
         }
+
         self.hunks.push(HunkSpan {
             items: hunk_start..self.items.len(),
             rows: first_row..self.row_lines.len(),
@@ -432,12 +451,15 @@ impl CommitLayout {
         unplaced.place_without_line(self, Under::Entry(entry));
 
         let shape = file.diff.shape();
+
         match shape.map(|shape| &shape.body) {
             Some(ShapeBody::Text(text)) => {
                 let split = file.splits(self.key.2);
+
                 for (hunk_index, hunk) in text.hunks.iter().enumerate() {
                     self.lay_out_hunk(file_index, hunk_index, text, hunk, split, &mut unplaced);
                 }
+
                 if let Some((hunk, _)) = shape.and_then(DiffShape::mode_hunk) {
                     self.lay_out_single_row_hunk(Item::ModeChange { file: file_index, hunk });
                 }
@@ -491,6 +513,7 @@ impl CommitLayout {
             Either::Right((0..kinds.len() as u32).map(|line| [Some(line), Some(line)]))
         });
         self.line_rows.resize(first_line + kinds.len(), 0);
+
         for (row, lines) in (0..).zip(&self.row_lines[first_row..]) {
             for &line in lines.iter().flatten() {
                 self.line_rows[first_line + line as usize] = row;
@@ -519,11 +542,14 @@ impl CommitLayout {
                     hunk: hunk_index,
                     line,
                 };
+
                 Some((side, number(side, line)?, under))
             });
+
             for &(side, number, under) in lines.iter().flatten() {
                 unplaced.start(under, side, number);
             }
+
             if !lines
                 .iter()
                 .flatten()
@@ -531,6 +557,7 @@ impl CommitLayout {
             {
                 continue;
             }
+
             self.push(Item::Rows {
                 file,
                 hunk: hunk_index,
@@ -538,10 +565,12 @@ impl CommitLayout {
                 end: row + 1,
             });
             item_start = row + 1;
+
             for &(side, number, under) in lines.iter().flatten() {
                 unplaced.place_line(self, under, side, number);
             }
         }
+
         if item_start < count {
             self.push(Item::Rows {
                 file,
@@ -790,11 +819,14 @@ impl<'a> UnplacedComments<'a> {
             if comment.line.is_some() {
                 by_line[side_index(comment.side)].indices.push(index);
             }
+
             if comment.text.is_some() {
                 by_first[side_index(comment.side)].indices.push(index);
             }
         }
+
         let first = |index: &usize| comments[*index].text.map(|text| text.first);
+
         for cursor in &mut by_first {
             cursor.indices.sort_by_key(first);
         }
@@ -813,6 +845,7 @@ impl<'a> UnplacedComments<'a> {
     /// their numbers.
     fn start(&mut self, under: Under, side: Side, number: LineNumber) {
         let cursor = &mut self.by_first[side_index(side)];
+
         while let Some(index) = cursor.peek() {
             let Some(text) = self.comments[index].text.filter(|text| text.first <= number) else {
                 break;
@@ -820,6 +853,7 @@ impl<'a> UnplacedComments<'a> {
             if number <= text.last {
                 self.starts[index].get_or_insert(under);
             }
+
             cursor.next += 1;
         }
     }
@@ -828,6 +862,7 @@ impl<'a> UnplacedComments<'a> {
     /// the order of their numbers, and the comments on the lines before stay for the end of the entry.
     fn has_line(&mut self, side: Side, number: LineNumber) -> bool {
         let cursor = &mut self.by_line[side_index(side)];
+
         while let Some(index) = cursor.peek()
             && self.comments[index].line.is_some_and(|line| line < number)
         {
@@ -857,6 +892,7 @@ impl<'a> UnplacedComments<'a> {
             .iter()
             .take_while(|comment| comment.line.is_none())
             .count();
+
         for index in 0..count {
             self.place(layout, index, under);
         }
@@ -896,6 +932,7 @@ impl CommitModel {
         let changes = self.changes();
         // Only the stack and combined documents show comments. Both can identify exact copies of divergent changes.
         let first = self.combined_first().unwrap_or(index);
+
         for (comment, place, range) in comments.within(changes, Some(first), true) {
             let (entry, side) = match &comment.target {
                 CommentTarget::Description { change, .. } if self.description().is_some() && self.change == *change => {
@@ -926,6 +963,7 @@ impl CommitModel {
                 text: (comment.target.anchor()).filter(|_| !place.outdated).map(|anchor| {
                     let range = anchor.range();
                     let last = anchor.last_line();
+
                     CommentedText {
                         side,
                         first: range.start.line,
@@ -937,6 +975,7 @@ impl CommitModel {
                 line: place.line,
             });
         }
+
         for comments in on_entries.values_mut() {
             comments.sort_by_key(|comment| comment.line);
         }

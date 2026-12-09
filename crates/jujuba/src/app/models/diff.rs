@@ -49,6 +49,7 @@ impl<'a> DiffPane<'a> {
             Some(Loading::Failed(error)) => DiffBody::Failed(ErrorChain(error.as_ref()).to_string()),
             _ => DiffBody::Lines,
         };
+
         let window = app.diff_window();
         // The first row of the position marks it, unless the position is on the commit, whose rows the window shows.
         let position = app.position();
@@ -94,9 +95,11 @@ impl<'a> DiffPane<'a> {
         let mut notes = Vec::from_iter(copy.map(Cow::Borrowed));
         let limits = self.app.limits();
         let falls_back_to_lines = !text.has_words && self.app.diff_mode() != DiffMode::Line;
+
         if falls_back_to_lines {
             notes.push(format!("line mode: larger than {}", format_size(limits.word_diff, *SIZE_FORMAT)).into());
         }
+
         if text.has_long_lines {
             notes.push(
                 format!(
@@ -106,14 +109,17 @@ impl<'a> DiffPane<'a> {
                 .into(),
             );
         }
+
         let key = file.shown_key();
         let syntax = match self.app.plain_reason(&file.path, key) {
             // The note on tokens says it.
             Some(PlainReason::LongLines) | None => None,
             Some(reason) => Some(self.plain_reason_note(reason)),
         };
+
         // A file without syntax has no semantic diff either, for the same reason.
         let semantic = self.app.semantic_status(&file.path, key);
+
         match syntax {
             Some(syntax)
                 if !falls_back_to_lines
@@ -141,6 +147,7 @@ impl<'a> DiffPane<'a> {
                     NoSemantic::Timeout => "the diff took too long".into(),
                     NoSemantic::Failed => "the diff failed".into(),
                 };
+
                 Some(format!("word mode: {reason}").into())
             }
             SemanticStatus::Ready(semantic) if !semantic.fallbacks.is_empty() => {
@@ -153,6 +160,7 @@ impl<'a> DiffPane<'a> {
     /// Why a file has no syntax, as its header says it after "no syntax: " or "word mode, no syntax: ".
     fn plain_reason_note(&self, reason: PlainReason) -> Cow<'static, str> {
         let limits = self.app.limits();
+
         match reason {
             PlainReason::AboveSyntaxLimit => format!("larger than {}", format_size(limits.syntax, *SIZE_FORMAT)).into(),
             PlainReason::LongLines => format!("lines over {}", format_size(limits.tokenized_line, *SIZE_FORMAT)).into(),
@@ -186,12 +194,14 @@ impl<'a> DiffPane<'a> {
                     )
                 };
                 let commit = commit.index_in_parent();
+
                 entries
                     .runs_at(&self.document.tree, Level::Entry)
                     .filter_map(|[first, last]| {
                         let ((first_commit, first), (last_commit, last)) = (place(first), place(last));
                         let start = if first_commit < commit { 0 } else { first };
                         let end = if last_commit > commit { entry_count } else { last + 1 };
+
                         (first_commit <= commit && commit <= last_commit).then_some(start..end)
                     })
                     .collect_vec()
@@ -224,9 +234,11 @@ impl<'a> DiffPane<'a> {
                     .iter()
                     .map(|run| run.end.min(first_file).saturating_sub(run.start))
                     .sum();
+
                 Shown::Files(count - descriptions)
             }
         };
+
         let lines = runs
             .iter()
             .map(|run| model.entries_line_counts(run.clone()))
@@ -235,6 +247,7 @@ impl<'a> DiffPane<'a> {
             });
         let progress = self.app.document_progress(commit.index_in_parent()).map(|progress| {
             let shown: Progress = runs.iter().map(|run| progress.entries(run.clone())).sum();
+
             (shown, progress.total)
         });
         // The notes of one file show also when the file is the one entry of a folder.
@@ -260,12 +273,14 @@ impl<'a> DiffPane<'a> {
         let child = |node: Option<Node<'a, HunkId>>, index: usize| node?.child(index);
         let of_total = |progress: Progress| {
             let total = self.app.document_progress(commit)?.total;
+
             progress.is_known().then_some((progress, total))
         };
 
         Some(match item {
             Item::DescriptionHeader => {
                 model.description()?;
+
                 DiffItem::DescriptionHeader {
                     change: ChangeLabel {
                         id: &model.change,
@@ -310,7 +325,9 @@ impl<'a> DiffPane<'a> {
                         is_whole_file: false,
                     });
                 }
+
                 let text = description.line(line as usize);
+
                 DiffItem::DescriptionLine {
                     number: line + 1,
                     line_count: hunk.map_or(1, |hunk| hunk.children().len().max(1)),
@@ -330,6 +347,7 @@ impl<'a> DiffPane<'a> {
 
             Item::DescriptionPlaceholder => {
                 let description = model.description()?;
+
                 DiffItem::DescriptionPlaceholder {
                     is_unchanged: matches!(description.lines, DescriptionLines::Unchanged),
                     title: description.title(),
@@ -339,6 +357,7 @@ impl<'a> DiffPane<'a> {
 
             Item::File { file } => {
                 let file_model = &model.files()[file];
+
                 DiffItem::FileHeader {
                     file: FileLabel::of(file_model),
                     path_matches: self.app.matches_on(
@@ -368,6 +387,7 @@ impl<'a> DiffPane<'a> {
                     return None;
                 };
                 let hunk_shape = &shape.hunks[hunk];
+
                 DiffItem::HunkHeader {
                     header: hunk_shape.header(),
                     // A hunk of the combined diff of several commits belongs to no one commit, so it has no mark of
@@ -395,9 +415,11 @@ impl<'a> DiffPane<'a> {
                     is_selected: self.tokens.ends.is_none() && is_selected(node(line).or(hunk_node)),
                     line: line.map_or(SideLine::Empty, |line| {
                         let line_ref = NodeRef::line(commit as u32, model.file_entry(file) as u32, hunk as u32, line);
+
                         self.file_line(file_model, line_ref, side, self.tokens.of(node(Some(line))))
                     }),
                 };
+
                 DiffItem::Rows {
                     sides: match self.app.layout().splits(file_model) {
                         true => RowSides::Split {
@@ -417,6 +439,7 @@ impl<'a> DiffPane<'a> {
 
             Item::Whole { file } => {
                 let file_model = &model.files()[file];
+
                 DiffItem::Whole {
                     // A file that is only copied or renamed says so in its header.
                     note: file_model
@@ -431,6 +454,7 @@ impl<'a> DiffPane<'a> {
             Item::ModeChange { file, hunk } => {
                 let file_model = &model.files()[file];
                 let (_, mode) = file_model.diff.shape()?.mode_hunk()?;
+
                 DiffItem::HunkHeader {
                     header: mode.label().to_owned(),
                     is_reviewed: (!model.is_combined())
@@ -451,7 +475,9 @@ impl<'a> DiffPane<'a> {
                         .is_some_and(|file| self.app.layout().splits(&model.files()[file])),
                     Under::Entry(_) => false,
                 };
+
                 let comment = PaneComment::new(self.app, placed.id, offset)?;
+
                 DiffItem::Comment {
                     half: is_split.then_some(match comment.comment.target {
                         CommentTarget::Text { side, .. } => side,
@@ -531,7 +557,9 @@ impl<'a> DiffPane<'a> {
         if self.app.interdiff().is_some() {
             return None;
         }
+
         let model = &self.document.commits[commit];
+
         match item {
             Item::DescriptionHeader | Item::DescriptionLines { .. } | Item::DescriptionPlaceholder => {
                 self.app.description_pulse(&model.change)
@@ -547,6 +575,7 @@ impl<'a> DiffPane<'a> {
             Item::ModeChange { file, .. } => {
                 let file_model = &model.files()[file];
                 let (_, mode) = file_model.diff.shape()?.mode_hunk()?;
+
                 self.app.hunk_pulse(&model.change, &file_model.path, mode.id())
             }
             _ => None,
@@ -562,6 +591,7 @@ impl<'a> PaneModel for DiffPane<'a> {
         let header = match self.app.interdiff() {
             Some(_) => {
                 let entry = self.app.shown_evolution_entry();
+
                 Some(DiffHeader {
                     shown: Shown::Version {
                         place: self.app.shown_evolution_place(),
@@ -605,6 +635,7 @@ impl<'a> PaneModel for DiffPane<'a> {
         if index >= self.len() {
             return None;
         }
+
         let row = self.document.layout.row(self.window.row(index as u32))?;
         let (commit, item) = (row.commit, row.item);
 

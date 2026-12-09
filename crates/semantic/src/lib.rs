@@ -81,6 +81,7 @@ pub fn highlights(
         found.read(index, &mut scope, &mut budget)?;
         differ.diff_scope(&scope, &mut budget)?;
     }
+
     for change in &found.uncovered {
         differ
             .fallbacks
@@ -264,6 +265,7 @@ impl<'tree> Differ<'_, 'tree> {
             if self.items.len() <= index {
                 self.items.push(Default::default());
             }
+
             let (old_items, new_items) = &mut self.items[index];
             let items = if region.kind == RegionKind::SyntaxError {
                 Err(FallbackReason::SyntaxError.into())
@@ -274,6 +276,7 @@ impl<'tree> Differ<'_, 'tree> {
             };
             converted.push(Failure::split(items)?);
         }
+
         if self.same_tokens(scope, &converted, budget)? {
             if self.indentation_is_syntax {
                 self.mark_moved_rows(scope, &converted);
@@ -289,6 +292,7 @@ impl<'tree> Differ<'_, 'tree> {
                     let searched = self
                         .search
                         .diff(old_items, new_items, self.changes, budget, &mut self.changed);
+
                     Failure::split(searched)?
                 }
                 Err(reason) => Err(reason),
@@ -299,6 +303,7 @@ impl<'tree> Differ<'_, 'tree> {
                 self.changed.new.truncate(new_count);
                 let span = |entries: &[Entry]| {
                     let (first, last) = (entries.first()?, entries.last()?);
+
                     Some(first.byte_range().start..last.byte_range().end)
                 };
                 let old_span = span(&scope.old[region.old.clone()]);
@@ -333,10 +338,13 @@ impl<'tree> Differ<'_, 'tree> {
             {
                 continue;
             }
+
             let span = |items: &Items| {
                 let first = items.items.first().map_or(0, |item| item.bytes.start as usize);
+
                 first..items.items.last().map_or(first, |item| item.bytes.end as usize)
             };
+
             for change in self.changes.touching(&span(old_items), &span(new_items)) {
                 let change = self.changes.get(change);
                 let old_rows = self.old_text[change.old.clone()].split_inclusive('\n');
@@ -345,18 +353,23 @@ impl<'tree> Differ<'_, 'tree> {
                 if !old_rows.clone().map(unindented).eq(new_rows.clone().map(unindented)) {
                     continue;
                 }
+
                 let (mut old_start, mut new_start) = (change.old.start, change.new.start);
+
                 for (old_row, new_row) in old_rows.zip(new_rows) {
                     let indent = |row: &str| row.len() - row.trim_start_matches(is_space).len();
                     let (old_indent, new_indent) = (indent(old_row), indent(new_row));
+
                     if old_indent != new_indent {
                         let old_token = old_items.token_at(old_start + old_indent);
                         let new_token = new_items.token_at(new_start + new_indent);
+
                         if let (Some(old_token), Some(new_token)) = (old_token, new_token) {
                             self.changed.old.push(old_items.items[old_token as usize].byte_range());
                             self.changed.new.push(new_items.items[new_token as usize].byte_range());
                         }
                     }
+
                     (old_start, new_start) = (old_start + old_row.len(), new_start + new_row.len());
                 }
             }
@@ -389,6 +402,7 @@ impl<'tree> Differ<'_, 'tree> {
                 old_tokens.pop_front();
                 new_tokens.pop_front();
             }
+
             old_tokens.is_empty() || new_tokens.is_empty()
         };
         let mut changed_index = 0;
@@ -397,7 +411,9 @@ impl<'tree> Differ<'_, 'tree> {
             if changed_index == converted.len() {
                 break;
             }
+
             let balanced = old_tokens.is_empty() && new_tokens.is_empty();
+
             match region.kind {
                 RegionKind::Unchanged | RegionKind::Skipped { .. } if balanced => {}
                 RegionKind::Unchanged => {
@@ -409,6 +425,7 @@ impl<'tree> Differ<'_, 'tree> {
                     {
                         return Ok(false);
                     }
+
                     old_tokens.extend(&self.unchanged.tokens);
                     new_tokens.extend(&self.unchanged.tokens);
                 }
@@ -426,6 +443,7 @@ impl<'tree> Differ<'_, 'tree> {
                         if !reader.read(&mut entries) {
                             break;
                         }
+
                         entries.retain(|entry: &Entry| entry.byte_range().start >= start);
                         if entries.first().is_some_and(|entry| entry.byte_range().start >= end) {
                             break;
@@ -433,6 +451,7 @@ impl<'tree> Differ<'_, 'tree> {
                         if Failure::split(self.unchanged.convert(self.old_text, &entries, budget))?.is_err() {
                             return Ok(false);
                         }
+
                         old_tokens.extend(&self.unchanged.tokens);
                         new_tokens.extend(&self.unchanged.tokens);
                         if !agree(&mut old_tokens, &mut new_tokens) {
@@ -444,12 +463,14 @@ impl<'tree> Differ<'_, 'tree> {
                     if converted[changed_index].is_err() {
                         return Ok(false);
                     }
+
                     let (old_items, new_items) = &self.items[changed_index];
                     old_tokens.extend(&old_items.tokens);
                     new_tokens.extend(&new_items.tokens);
                     changed_index += 1;
                 }
             }
+
             if !agree(&mut old_tokens, &mut new_tokens) {
                 return Ok(false);
             }
@@ -472,6 +493,7 @@ impl SideCursor<'_> {
         while self.fallbacks.first().is_some_and(|(span, _)| span.end <= bytes.start) {
             self.fallbacks = &self.fallbacks[1..];
         }
+
         self.fallbacks
             .iter()
             .take_while(|(span, _)| span.start < bytes.end.max(bytes.start + 1))
@@ -484,16 +506,20 @@ impl SideCursor<'_> {
     /// without the indentation of its lines.
     fn ranges_within(&mut self, row: &diff::Row, ranges: &mut Vec<Range<usize>>) {
         let bytes = row.byte_range();
+
         while self.changed.first().is_some_and(|range| range.end <= bytes.start) {
             self.changed = &self.changed[1..];
         }
+
         ranges.clear();
+
         for range in self.changed.iter().take_while(|range| range.start < bytes.end) {
             let start = range.start.max(bytes.start) - bytes.start;
             let end = range.end.min(bytes.end) - bytes.start;
             let text = &row.text[start..end];
             let start = start + (text.len() - text.trim_start_matches(is_space).len());
             let end = end - (text.len() - text.trim_end_matches(is_space).len());
+
             match ranges.last_mut() {
                 _ if start >= end => {}
                 Some(Range { end: last_end, .. }) if *last_end == start => *last_end = end,
@@ -556,6 +582,7 @@ impl Budget<'_> {
     fn spend(&mut self, work: usize) -> Result<(), Failure> {
         self.work = self.work.checked_sub(work).ok_or(FallbackReason::TooComplex)?;
         self.until_check = self.until_check.saturating_sub(work.max(1));
+
         if self.until_check == 0 {
             self.check()?;
         }
@@ -566,6 +593,7 @@ impl Budget<'_> {
     /// Counts a step of work that the budget doesn't limit, but which must stop at the deadline or the cancellation.
     fn tick(&mut self) -> Result<(), Unavailable> {
         self.until_check = self.until_check.saturating_sub(1);
+
         if self.until_check == 0 {
             self.check()?;
         }
@@ -576,6 +604,7 @@ impl Budget<'_> {
     /// Checks the deadline and the cancellation now, which a step that may take long does before it starts.
     fn check(&mut self) -> Result<(), Unavailable> {
         self.until_check = Self::CHECK_INTERVAL;
+
         if self.cancel.load(Ordering::Relaxed) {
             Err(Unavailable::Cancelled)
         } else if Instant::now() >= self.deadline {

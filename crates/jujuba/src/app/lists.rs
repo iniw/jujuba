@@ -137,8 +137,10 @@ impl Unreviewed {
                         .filter_map(ReviewTarget::of)
                         .collect_vec();
                     changed = true;
+
                     items
                 });
+
                 (commit.revision(), items)
             })
             .collect();
@@ -149,10 +151,12 @@ impl Unreviewed {
 
         self.starts.clear();
         self.starts.push(0);
+
         for (_, items) in self.commits.iter().rev() {
             let start = self.starts.last().copied().unwrap_or(0);
             self.starts.push(start + items.len());
         }
+
         self.revision = Revision::next();
     }
 
@@ -192,6 +196,7 @@ impl Unreviewed {
             .filter(|(_, (_, items))| items.first().is_some_and(|item| item.change() == change))
             .find_map(|(order, (_, items))| {
                 let index = items.iter().position(|item| item.has_key(key))?;
+
                 Some(self.starts[order] + index)
             })
     }
@@ -299,6 +304,7 @@ impl<'a> ListRef<'a> {
     /// The selected items, in order.
     pub(crate) fn selected(&self) -> impl Iterator<Item = ListItem> + 'a {
         let items = self.items;
+
         self.selected_range().filter_map(move |index| items.get(index))
     }
 
@@ -313,6 +319,7 @@ impl<'a> ListRef<'a> {
     /// The indices of the items from `distance` before the head to `distance` after it.
     fn near_head(&self, distance: usize) -> Range<usize> {
         let len = self.items.len();
+
         self.head.saturating_sub(distance).min(len)..(self.head + distance + 1).min(len)
     }
 }
@@ -497,6 +504,7 @@ impl App {
             ListKind::Search => ListItems::Search(self.search_matches()),
             ListKind::Evolution => {
                 let change = self.lists.evolution.as_ref();
+
                 ListItems::Evolution {
                     change,
                     entries: change
@@ -546,6 +554,7 @@ impl App {
     /// open or when the movement means nothing in a list.
     pub(super) fn go_in_list(&mut self, movement: Movement, wraps: bool) -> Option<Moved> {
         let extending = self.modes.extending().is_some();
+
         self.change_list(|len, anchor, head| go(len, anchor, head, movement, extending, wraps))?
     }
 
@@ -595,6 +604,7 @@ impl App {
             {
                 continue;
             }
+
             let items = self.list_items(kind);
             let (len, old_len) = (items.len(), self.lists.carried[kind as usize].1);
 
@@ -622,26 +632,32 @@ impl App {
                 .collect_vec();
             // The cursor of an open list is on the items that it shows, whose keys it keeps.
             let is_open = cursors.iter().any(Option::is_some);
+
             if is_open && len > 0 {
                 let key = |index: usize| items.get(index).and_then(|item| self.item_key(&item));
                 head.item = key(head.index);
+
                 for (anchor, _) in cursors.iter_mut().flatten() {
                     anchor.item = key(anchor.index);
                 }
             }
+
             let reselects = innermost.is_some() && head.item != place.item;
             let emptied = innermost.is_some() && len == 0 && old_len > 0;
 
             self.lists.carried[kind as usize] = (revision, len);
             *self.lists.places.get_mut(kind) = head;
+
             for ((_, list), cursor) in iter::zip(self.modes.lists_mut(), cursors) {
                 if let Some((anchor, under)) = cursor {
                     (list.anchor, list.under.place) = (anchor, under);
                 }
             }
+
             if reselects {
                 self.select_list_head();
             }
+
             match kind {
                 ListKind::Comments if emptied => self.notify(Info::Emptied(Emptied::Comments)),
                 ListKind::Unreviewed if emptied => self.notify(Info::Emptied(Emptied::Review)),
@@ -666,9 +682,11 @@ impl App {
         let items = self.list_items(kind);
         let place = self.lists.places.get(kind);
         let mut place = self.carried(items, place, place.index);
+
         if !items.is_empty() {
             place.item = items.get(place.index).and_then(|item| self.item_key(&item));
         }
+
         *self.lists.places.get_mut(kind) = place.clone();
 
         self.modes.open_list(kind, |replaced| OpenList {
@@ -680,6 +698,7 @@ impl App {
         if kind == ListKind::Search && self.has_search_destination() {
             return;
         }
+
         self.select_list_head();
     }
 
@@ -697,10 +716,13 @@ impl App {
         let Some((kind, OpenList { under, .. })) = self.modes.leave_list() else {
             return;
         };
+
         self.selection = self.restored(&under.selection);
+
         if let Some(outer) = self.list() {
             self.lists.shown_kind = outer.kind();
         }
+
         *self.lists.places.get_mut(kind) = under.place;
     }
 
@@ -717,6 +739,7 @@ impl App {
         };
         let items = self.list_items(kind);
         let anchor = self.carried(items, anchor, anchor.index);
+
         if let Some((_, list)) = self.modes.list_mut() {
             list.anchor = anchor;
         }
@@ -732,6 +755,7 @@ impl App {
         };
         list.anchor = place.clone();
         *self.lists.places.get_mut(ListKind::Search) = place;
+
         if let Some(selection) = item.and_then(|item| self.item_selection(&item)) {
             self.selection = selection;
         }
@@ -750,6 +774,7 @@ impl App {
         // The counts of the progress, which change with the marks, such as of the reviewed version that the evolution
         // marks.
         self.progress.revision().hash(&mut hasher);
+
         if kind == ListKind::Evolution {
             self.evolution_age_fingerprint().hash(&mut hasher);
         }
@@ -790,16 +815,19 @@ impl App {
             let period = if age_label.get_years() != 0 || age_label.get_months() != 0 || age_label.get_days() != 0 {
                 // A calendar calculation uses both the UTC date and the timestamp's time of day.
                 expires_at = expires_at.min((measured_at.div_euclid(DAY) + 1) * DAY);
+
                 DAY
             } else if age_label.get_hours() != 0 {
                 HOUR
             } else {
                 MINUTE
             };
+
             let start = then.as_nanosecond();
             let age = (measured_at - start).max(0);
             expires_at = expires_at.min(start + (age / period + 1) * period);
         }
+
         let fingerprint = hasher.finish();
         self.lists.evolution_ages.set(Some(EvolutionAges {
             revision,
@@ -821,6 +849,7 @@ impl App {
 
         self.list_panel_rows.columns = if kind == ListKind::Unreviewed {
             let revision = self.stack_document.revision();
+
             if self
                 .list_panel_rows
                 .unreviewed
@@ -831,6 +860,7 @@ impl App {
                 let columns = Columns::widest(self.list_panel_rows.commits.iter().map(|rows| &rows.columns));
                 self.list_panel_rows.unreviewed = Some((revision, columns));
             }
+
             self.list_panel_rows
                 .unreviewed
                 .as_ref()
@@ -839,6 +869,7 @@ impl App {
                 .clone()
         } else {
             let items = self.list_items(kind);
+
             Columns::of((0..items.len()).filter_map(|index| ListRow::at(self, items, index).map(|(_, row)| row)))
         };
         self.list_panel_rows.content = Some(content);
@@ -863,6 +894,7 @@ impl App {
                 Some(old) => old.files,
                 None => HashMap::new(),
             };
+
             // A file whose diff isn't known yet has no rows.
             let mut files = HashMap::with_capacity(model.files().len());
             files.extend(
@@ -875,10 +907,12 @@ impl App {
                         let columns = old_files
                             .remove(&key)
                             .unwrap_or_else(|| Columns::of([ListRow::hunk(&model.change, Some(model), &file.path)]));
+
                         (key, columns)
                     }),
             );
             let description = Columns::of([ListRow::description(&model.change, Some(model))]);
+
             CommitRows {
                 change: model.change.clone(),
                 revision: model.revision(),
@@ -922,6 +956,7 @@ impl App {
         if let Some(ItemKey::Evolution { change, .. }) = &places.evolution.item {
             self.lists.evolution = Some(change.clone());
         }
+
         self.lists.places = places;
         self.lists.shown_kind = shown_kind;
         // The places were left among the items of another time, so the next refresh finds their items by their keys.
@@ -944,6 +979,7 @@ impl App {
                 selected: Some(list.selected_range()),
             };
         }
+
         let kind = self.lists.shown_kind;
         let items = self.list_items(kind);
         let head = self.lists.places.get(kind).index;
@@ -966,6 +1002,7 @@ impl App {
                 return;
             }
         }
+
         self.change_list(|len, anchor, head| {
             if let Some(last) = len.checked_sub(1) {
                 let index = index.min(last);
@@ -981,6 +1018,7 @@ impl App {
         self.change_list(|len, anchor, head| {
             if let Some(last) = len.checked_sub(1) {
                 *head = index.min(last);
+
                 if !extending {
                     *anchor = *head;
                 }
@@ -1047,11 +1085,14 @@ impl App {
             let items = self.list_items(kind);
             let key = |index: usize| items.get(index).and_then(|item| self.item_key(&item));
             let (anchor, head) = (key(anchor), key(head));
+
             if let Some((_, list)) = self.modes.list_mut() {
                 list.anchor.item = anchor;
             }
+
             self.lists.places.get_mut(kind).item = head;
         }
+
         self.select_list_head();
 
         Some(result)
@@ -1091,11 +1132,13 @@ impl App {
             (ListItems::Unreviewed(unreviewed), key) => unreviewed.index_of(key),
             (ListItems::Search(matches), ItemKey::Match(place)) => {
                 self.search_document()?;
+
                 self.match_at_or_after(matches, place)
                     .or_else(|| matches.len().checked_sub(1))
             }
             (ListItems::Search(matches), key) => matches.iter().position(|found| {
                 let item = ListItem::Match(found.clone());
+
                 self.has_key(self.searched_item(&item), key)
             }),
             (ListItems::Evolution { change, entries }, ItemKey::Evolution { change: other, entry }) => entries
@@ -1112,6 +1155,7 @@ impl App {
         let Some(last) = items.len().checked_sub(1) else {
             return place.clone();
         };
+
         let index = place.item.as_ref().and_then(|key| self.index_of(items, key));
 
         ListPlace {
@@ -1162,6 +1206,7 @@ fn go(
     let Some(last) = len.checked_sub(1) else {
         return Some(Moved::Unchanged);
     };
+
     let wraps = wraps && !extending;
     let (new_head, wrapped) = match movement {
         Movement::Next if *head == last && wraps => (0, true),
@@ -1174,6 +1219,7 @@ fn go(
     };
     let changed = new_head != *head;
     *head = new_head;
+
     if !extending {
         *anchor = new_head;
     }
@@ -1197,6 +1243,7 @@ mod comment_id {
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<CommentId, D::Error> {
         let uuid = Uuid::from_u128(u128::deserialize(deserializer)?);
+
         CommentId::try_from(uuid).map_err(D::Error::custom)
     }
 }

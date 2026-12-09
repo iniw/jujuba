@@ -97,6 +97,7 @@ async fn every_frame_of_a_reload_highlights_the_matches_on_their_own_text() {
             |screen| screen.contains(&new_text),
             |app| {
                 let runs = highlighted_matches(app);
+
                 if runs.iter().any(|run| run != "needle") {
                     misplaced.push(format!("{runs:?}\n{}", app.screen()));
                 }
@@ -187,9 +188,11 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     app.keys(["<enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("2/2"));
+
     if let Some(file) = expected_file {
         assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new(file))]);
     }
+
     if let Some(expected) = expected_title {
         assert!(app.stack_pane().lines().any(|line| {
             matches!(

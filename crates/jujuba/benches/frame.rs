@@ -94,6 +94,7 @@ fn launch() -> (TestRepo, TempDir, tokio::runtime::Runtime, TestApp) {
 fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtime, TestApp) {
     let line = |index: usize, changed: bool| {
         let marker = if changed { "changed" } else { "line" };
+
         format!("    let value_{index} = compute({marker}, {index});\n")
     };
     let old: String = (0..LINES).map(|index| line(index, false)).collect();
@@ -118,6 +119,7 @@ fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtim
         .await;
         // From the commit to its description, the file, its first hunk, and the hunk's first line.
         harness.keys(["l", "j", "ll"]).await;
+
         harness
     });
 

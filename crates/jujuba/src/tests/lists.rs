@@ -26,6 +26,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     for code in [KeyCode::Char('s'), KeyCode::Char('u')] {
         app.press_checking_frames(code, &mut regressions).await;
     }
+
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]

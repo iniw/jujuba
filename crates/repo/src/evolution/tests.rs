@@ -296,6 +296,7 @@ async fn reviewed_commits_decode_from_their_encoding_only() {
 
     assert_eq!(ReviewedCommit::decode(encoded.as_bytes()), Some(reviewed));
     let (trees, _) = encoded.split_once('\n').expect("the description follows the trees");
+
     for encoded in ["", " ", "ab", "ab,cd ef", "xy ef", "\nab", trees] {
         assert_eq!(ReviewedCommit::decode(encoded.as_bytes()), None, "{encoded:?}");
     }

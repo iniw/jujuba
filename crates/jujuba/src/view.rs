@@ -68,6 +68,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
     } else {
         let areas = [Pane::Stack, Pane::Files, Pane::Diff].map(|pane| panes.area(pane));
         let complete = app.panes_draw_complete();
+
         if !state.hold.keeps(complete, areas, app.now().instant, frame.buffer_mut()) {
             let [stack, files, diff] = areas;
             let limit = line_panes::draw_stack(app, frame, stack, state.side_scrolls.column(Pane::Stack));
@@ -78,6 +79,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
             state.side_scrolls.set_limit(Pane::Diff, limit);
             state.hold.drew(complete, areas, frame.buffer_mut());
         }
+
         let limit = lists::draw_list_panel(
             app,
             frame,
@@ -94,6 +96,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
         Some(Overlay::View) => draw_menu(app, None, frame),
         Some(Overlay::Input(_)) | None => {}
     }
+
     match app.modes().input() {
         Some(OverlayState::Editor(editor)) => comments::draw_editor(app, editor, &panes, frame),
         Some(OverlayState::Search(prompt)) => draw_search_prompt(app, prompt, frame),
@@ -261,6 +264,7 @@ pub mod theme {
         use syntax::Kind;
 
         let color = |color| Style::new().fg(color);
+
         match kind {
             Kind::Keyword => color(Color::Magenta),
             Kind::Function | Kind::Tag => color(Color::Blue),
@@ -306,6 +310,7 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
         Some(menu) => (Overlay::Menu(menu), menu.label(), app.modes().menu_rows(menu, applies)),
         None => (Overlay::View, "View", Table::View.rows(applies)),
     };
+
     // The keys of a row are joined by a muted comma, such as `j, down`.
     let keys_width = |row: &MenuRow| row.keys.iter().map(|key| key.to_string().width() + 2).sum::<usize>() - 2;
     let key_width = rows.iter().map(keys_width).max().unwrap_or(0);
@@ -317,8 +322,10 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
                 if index > 0 {
                     spans.push(Span::styled(", ", theme::DIM));
                 }
+
                 spans.push(Span::raw(key.to_string()));
             }
+
             spans.push(Span::raw(" ".repeat(key_width - keys_width(row) + 2)));
             spans.push(Span::raw(row.label()));
             let options = app.view_options();
@@ -333,6 +340,7 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
             if let Some(value) = value {
                 spans.push(Span::styled(format!(" · {value}"), theme::DIM));
             }
+
             Line::from(spans)
         })
         .collect_vec();
@@ -346,8 +354,10 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
                 if line.width() > 0 {
                     line.push_span(" ".repeat(cell_width + 1 - line.width() % (cell_width + 1)));
                 }
+
                 line.extend(cell.spans.iter().cloned());
             }
+
             line
         })
         .collect_vec();
@@ -378,11 +388,13 @@ fn draw_search_prompt(app: &App, prompt: &SearchPrompt, frame: &mut Frame) {
         ),
         Field::text(Kind::Subject, prompt.scope().pane()),
     ];
+
     match prompt.status(app.now().instant) {
         Some(Ok(count)) => header.push(Field::text(Kind::Count, count)),
         Some(Err(error)) => header.push(Field::new(Kind::Note, vec![(error, theme::ERROR)])),
         None => {}
     }
+
     header.extend(hints(app, Input::SearchPrompt));
 
     Panel {
@@ -448,6 +460,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
                     .collect(),
             };
             spans.push(("  · current".to_owned(), theme::DIM));
+
             spans
         }
         PickerRow::Revset {
@@ -458,6 +471,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
                 .map(|(text, kind)| (text.to_owned(), kind.map_or_else(Style::new, theme::syntax)))
                 .collect_vec();
             spans.push((format!("  · {}", plural(*commit_count, "commit")), theme::DIM));
+
             spans
         }
         PickerRow::Commit(commit) => {
@@ -469,8 +483,10 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
             for bookmark in &commit.bookmarks {
                 spans.push((format!(" {bookmark}"), theme::BOOKMARK));
             }
+
             let (title, title_style) = commit_title(commit);
             spans.push((format!(" {title}"), title_style));
+
             spans
         }
         PickerRow::Workspace(workspace) => {
@@ -479,6 +495,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
             } else {
                 " "
             };
+
             let commit = &workspace.working_copy;
             let (title, title_style) = commit_title(commit);
             let mut spans = vec![(format!("{current} {}  ", workspace.name), Style::new())];
@@ -488,17 +505,20 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
                 theme::CHANGE_PREFIX,
             ));
             spans.push((format!(" {title}"), title_style));
+
             spans
         }
         PickerRow::Branch(branch) => {
             let commit = &branch.commit;
             let (title, title_style) = commit_title(commit);
             let mut spans = vec![(format!(" {}", branch.name), theme::BOOKMARK)];
+
             if let PickerState::Branch(picker) = picker
                 && picker.current() == Some(branch.name.as_str())
             {
                 spans.push(("  · current".to_owned(), theme::DIM));
             }
+
             spans.push((format!("  {}  ", plural(branch.commit_count, "commit")), theme::DIM));
             spans.extend(fields::change_id(
                 commit.change_id.as_ref(),
@@ -506,6 +526,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
                 theme::CHANGE_PREFIX,
             ));
             spans.push((format!(" {title}"), title_style));
+
             spans
         }
     };
@@ -589,6 +610,7 @@ impl Scrollbar {
         if height == 0 || count <= u32::from(height) || area.width < 2 {
             return;
         }
+
         // The track's row of a line, as a number of rows from the top, which is below `height` for a line of the pane.
         let row = |line: u32| u64::from(line) * u64::from(height) / u64::from(count);
         let y = |row: u64| area.y + 1 + u16::try_from(row).unwrap_or(height).min(height - 1);
@@ -599,9 +621,11 @@ impl Scrollbar {
         let x = area.right() - 1;
         let buffer = frame.buffer_mut();
         let style = if focused { theme::FOCUS_BORDER } else { theme::BORDER };
+
         for row in start..end {
             buffer[(x, y(row))].set_symbol("┃").set_style(style);
         }
+
         if let Some(mark) = mark {
             buffer[(x, y(row(mark)))].set_symbol("◀").set_style(theme::SCROLL_MARK);
         }

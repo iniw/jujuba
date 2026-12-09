@@ -29,6 +29,7 @@ fn blend(background: Color, progress: f32, truecolor: bool) -> Color {
     }
 
     let nearest = nearest_indexed(blended);
+
     if nearest == nearest_indexed(own) {
         background
     } else {
@@ -83,6 +84,7 @@ fn rgb(color: Color) -> [u8; 3] {
         0..16 => NAMED[usize::from(index)],
         16..232 => {
             let cube = index - 16;
+
             [cube / 36, cube / 6 % 6, cube % 6].map(|level| CUBE[usize::from(level)])
         }
         _ => [8 + 10 * (index - 232); 3],

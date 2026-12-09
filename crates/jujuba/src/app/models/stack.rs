@@ -84,6 +84,7 @@ impl<'a> PaneModel for StackPane<'a> {
                 });
             }
         };
+
         let commits = self.app.commits();
         let graph = self.app.graph_line(commit);
         let Some(model) = commits.get(commit) else {

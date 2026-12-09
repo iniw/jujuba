@@ -55,6 +55,7 @@ impl App {
             }
             Action::OpenMenu(Menu::Comments) | Action::YankCommentsOfSelection | Action::DeleteNearestComment => {
                 require(list.is_none(), Unavailability::Only(Place::Panes))?;
+
                 require(!shows_version, Unavailability::Only(Place::FullCommit))
             }
             Action::YankComments | Action::DeleteComments | Action::EditComment => {
@@ -62,6 +63,7 @@ impl App {
                     list == Some(ListKind::Comments),
                     Unavailability::Only(Place::CommentsList),
                 )?;
+
                 require(!shows_version, Unavailability::Only(Place::FullCommit))
             }
 
@@ -78,15 +80,18 @@ impl App {
             Action::Leave => require(list.is_some() || shows_version, Unavailability::NothingToLeave),
             Action::OlderVersion => {
                 self.entries_availability()?;
+
                 require(self.older_entry().is_some(), Unavailability::NoOlderVersion)
             }
             Action::NewerVersion => {
                 self.entries_availability()?;
+
                 require(self.newer_entry().is_some(), Unavailability::NoNewerVersion)
             }
             Action::ReviewedVersion => self.entries_availability(),
             Action::FullCommit => {
                 self.entries_availability()?;
+
                 require(shows_version, Unavailability::Only(Place::Version))
             }
 

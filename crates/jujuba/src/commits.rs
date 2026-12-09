@@ -119,6 +119,7 @@ impl CommitModel {
         else {
             return self.files().binary_search_by(|file| file.path.cmp(path)).ok();
         };
+
         let paths = source_paths.get_or_init(|| {
             let mut paths: HashMap<RepoPath, Vec<(usize, usize)>> = HashMap::new();
             for (index, file) in files.iter().enumerate() {
@@ -129,6 +130,7 @@ impl CommitModel {
                         .push((source.commit, index));
                 }
             }
+
             for sources in paths.values_mut() {
                 sources.sort_unstable();
             }
@@ -184,6 +186,7 @@ impl CommitModel {
                 continue;
             };
             let old_combined_file = &old_combined_files[old];
+
             if combined_file
                 .versions(file)
                 .eq(old_combined_file.versions(&self.files[old]))
@@ -191,6 +194,7 @@ impl CommitModel {
                 combined_file.hunk_commits = old_combined_file.hunk_commits.clone();
             }
         }
+
         *old_combined_files = combined_files;
         source_paths.take();
         self.files = files;
@@ -256,6 +260,7 @@ impl CommitModel {
     /// from the files is derived again.
     pub(crate) fn files_mut(&mut self) -> &mut Vec<FileModel> {
         self.touch();
+
         &mut self.files
     }
 
@@ -277,8 +282,10 @@ impl CommitModel {
             let counts = (0..self.file_entry(self.files.len())).map(|entry| self.entry_line_counts(entry));
             let sums = counts.scan((0, 0), |(added, removed), (more, fewer)| {
                 (*added, *removed) = (*added + more, *removed + fewer);
+
                 Some((*added, *removed))
             });
+
             iter::once((0, 0)).chain(sums).collect()
         });
         let ((added_before, removed_before), (added, removed)) = (sums[entries.start], sums[entries.end]);
@@ -315,8 +322,10 @@ impl CommitModel {
     /// user can select and mark it separately.
     pub(crate) fn add_to(&self, tree: &mut TreeBuilder<HunkId>) {
         let mut commit = tree.commit(self.change.clone());
+
         if let Some(model) = self.description() {
             let mut hunk = commit.description(self.change.clone(), u128::from(model.hash));
+
             match &model.lines {
                 DescriptionLines::Text { token_counts, .. } if !token_counts.is_empty() => {
                     for (index, &token_count) in token_counts.iter().enumerate() {
@@ -353,10 +362,12 @@ impl CommitModel {
                     for hunk in &text.hunks {
                         let mut hunk_builder = file_builder.hunk(hunk.id);
                         let token_counts = &text.token_counts[hunk.rows.start as usize..hunk.rows.end as usize];
+
                         for (kind, &token_count) in text.row_kinds(hunk).zip(token_counts) {
                             hunk_builder.line(line_key(kind)).tokens(token_count);
                         }
                     }
+
                     if let Some((_, mode)) = shape.mode_hunk() {
                         file_builder.hunk(mode.id()).line(LineKey {
                             side: Side::New,
@@ -467,6 +478,7 @@ impl DescriptionLines {
             .lines()
             .map(|line| {
                 let start = line.as_ptr() as usize - description.as_ptr() as usize;
+
                 (
                     offset(start)..offset(start + line.len()),
                     limits.token_count(line).unwrap_or(0),
@@ -712,6 +724,7 @@ pub(crate) fn file_of<'c>(
     node: Node<'_, HunkId>,
 ) -> Option<(&'c CommitModel, &'c FileModel)> {
     let commit = commits.get(node.ancestor(Level::Commit)?.index_in_parent())?;
+
     match commit.entry(node.ancestor(Level::Entry)?.index_in_parent())? {
         Entry::File(file) => Some((commit, file)),
         Entry::Description(_) => None,

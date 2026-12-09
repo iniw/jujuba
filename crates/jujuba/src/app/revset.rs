@@ -18,17 +18,20 @@ impl HighlightedRevset {
         let tree = Tree::parse(Language::Revset, Arc::from(revset), deadline, &AtomicBool::new(false));
         let mut pieces = Vec::new();
         let mut end = 0;
+
         if let Ok(tree) = &tree {
             for span in tree.highlights(0..revset.len()) {
                 let (start, stop) = (span.range.start as usize, span.range.end as usize);
                 if start < end || !revset.is_char_boundary(start) || !revset.is_char_boundary(stop) {
                     continue;
                 }
+
                 pieces.push((revset[end..start].to_owned(), None));
                 pieces.push((revset[start..stop].to_owned(), Some(span.kind)));
                 end = stop;
             }
         }
+
         pieces.push((revset[end..].to_owned(), None));
         pieces.retain(|(text, _)| !text.is_empty());
 

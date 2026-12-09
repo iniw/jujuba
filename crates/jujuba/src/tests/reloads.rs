@@ -24,6 +24,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
+
     let mut commits = vec![trunk];
     for number in 1..=6 {
         let path = format!("file{number}.rs");
@@ -35,6 +36,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
         );
         commits.push(commit);
     }
+
     repo.edit(&commits[6]);
     let mut app = TestApp::launch(repo.root()).await;
 
@@ -111,6 +113,7 @@ async fn the_rows_have_the_syntax_colours_of_their_text_after_the_agent_rewrites
             format!("{}// a comment after deletions\n{}", functions(1, 2), functions(3, 6)),
         ),
     ];
+
     for (marker, content) in &rewrites {
         repo.write("src/lib.rs", content);
         app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text.contains(marker)))
@@ -149,11 +152,13 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
     let not_cancelled = AtomicBool::new(false);
     let parse = |text: &str| {
         let deadline = Instant::now() + Duration::from_secs(10);
+
         syntax::Tree::parse(syntax::Language::Rust, text.into(), deadline, &not_cancelled).expect("the text parses")
     };
     let (old_tree, new_tree) = (old.map(parse), parse(new));
 
     let (mut misdrawn, mut checked) = (Vec::new(), 0);
+
     for row in app.cells() {
         let symbols = row.iter().map(|(symbol, _)| symbol.as_str()).collect_vec();
         // The diff pane starts after the border of the files pane and its own.
@@ -170,6 +175,7 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
                 .find_map(|width| gutter_line(cells, width))
                 .and_then(|(sign, number, text_start)| {
                     let tree = if sign == "-" { old_tree.as_ref()? } else { &new_tree };
+
                     Some((tree, number, text_start))
                 })
         else {
@@ -182,6 +188,7 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
         // Each character of the test's texts takes one cell.
         let expected = line_text.char_indices().map(|(byte, _)| {
             let byte = (line_start + byte) as u32;
+
             spans
                 .iter()
                 .find(|span| span.range.contains(&byte))
@@ -194,10 +201,12 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
             .map(|(_, style)| style.fg.unwrap_or(Color::Reset));
         let (expected, drawn): (Vec<_>, Vec<_>) = expected.zip(drawn).unzip();
         checked += 1;
+
         if expected != drawn {
             misdrawn.push(format!("{line_text}\nexpected {expected:?}\ndrawn    {drawn:?}"));
         }
     }
+
     assert!(checked >= 3, "the diff pane shows rows of text:\n{}", app.screen());
 
     misdrawn
@@ -213,6 +222,7 @@ fn gutter_line(cells: &[(String, Style)], width: usize) -> Option<(&str, usize, 
         if digits.is_empty() {
             return Some(None);
         }
+
         digits
             .bytes()
             .all(|byte| byte.is_ascii_digit())
@@ -222,6 +232,7 @@ fn gutter_line(cells: &[(String, Style)], width: usize) -> Option<(&str, usize, 
     if symbol(width)? != " " || symbol(2 * width + 1)? != "┊" {
         return None;
     }
+
     let sign = symbol(2 * width + 2)?;
     let line = match (sign, old, new) {
         ("-", Some(old), None) => old,
@@ -251,9 +262,11 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
         .await;
     app.key_ahead(KeyCode::Char('v'));
     app.key_ahead(KeyCode::Char('k'));
+
     for event in held {
         app.handle(event);
     }
+
     app.key_ahead(KeyCode::Char('j'));
     app.settle().await;
 
@@ -316,6 +329,7 @@ async fn a_reload_keeps_the_selected_line_on_its_row(
     let selected_row = |app: &mut TestApp| {
         app.cells().iter().position(|row| {
             let start = row.windows(2).rposition(|pair| pair[0].0 == "│" && pair[1].0 == "│");
+
             start.is_some_and(|start| row[start + 2].1.bg == Some(crate::view::SELECTION_BACKGROUND))
         })
     };
@@ -345,6 +359,7 @@ async fn select_in_the_middle(app: &mut TestApp, text: &str) {
         "l", "jj", "ll",
     ])
     .await;
+
     for _ in 0..200 {
         if app.diff_pane().lines().any(|line| {
             matches!(
@@ -357,8 +372,10 @@ async fn select_in_the_middle(app: &mut TestApp, text: &str) {
         }) {
             break;
         }
+
         app.keys(["j"]).await;
     }
+
     app.keys(["zz"]).await;
 }
 
@@ -402,9 +419,11 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
         })
         .await,
     );
+
     for event in held {
         app.handle(event);
     }
+
     app.settle().await;
 
     assert_matches!(

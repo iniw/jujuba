@@ -57,6 +57,7 @@ impl Diffs {
         let results = |kept: &Kept| kept.results(&sources, one_item_per_source);
 
         let (mut ready, mut missing) = (Vec::new(), Vec::new());
+
         for (index, source) in sources.iter().enumerate() {
             match source {
                 Source::Diff { key, .. } => match self.caches.rows_texts.get(key) {
@@ -69,6 +70,7 @@ impl Diffs {
                 _ => ready.push((index, None)),
             }
         }
+
         let Some(scanned) = self.scan(&query, &sources, ready, &cancel).await else {
             return;
         };
@@ -94,6 +96,7 @@ impl Diffs {
                     let Source::Diff { key, path, .. } = source else {
                         unreachable!("only diffs are missing");
                     };
+
                     (index, self.prepare(path, key).await.ok().map(DiffRows::Diff))
                 }
             })
@@ -105,10 +108,13 @@ impl Diffs {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
+
             let is_last = next.is_none();
+
             if let Some((index, diff)) = next {
                 batch.push((index, diff));
             }
+
             if !is_last && sent.elapsed() < PROGRESS_INTERVAL {
                 continue;
             }
@@ -122,9 +128,11 @@ impl Diffs {
                     done: is_last,
                 });
             }
+
             if is_last {
                 return;
             }
+
             sent = Instant::now();
         }
     }
@@ -156,17 +164,21 @@ impl Diffs {
                             (DiffRows::Diff(diff), Source::Diff { key, .. }) => {
                                 let rows = Arc::new(RowsText::new(&diff));
                                 caches.rows_texts.insert(key.clone(), rows.clone());
+
                                 rows
                             }
                             (DiffRows::Diff(_), _) => unreachable!("only the source of a diff has its rows"),
                         });
                         let count = rows.as_ref().map_or(0, |rows| rows.rows.len());
+
                         (0..count.div_ceil(CHUNK_ROWS).max(1)).map(move |chunk| {
                             let range = chunk * CHUNK_ROWS..((chunk + 1) * CHUNK_ROWS).min(count);
+
                             (index, rows.clone(), range)
                         })
                     })
                     .collect::<Vec<_>>();
+
                 chunks
                     .into_par_iter()
                     .map_init(
@@ -175,6 +187,7 @@ impl Diffs {
                             if cancelled.load(Ordering::Relaxed) {
                                 return (index, Vec::new());
                             }
+
                             let source = u32::try_from(index).expect("a search has fewer than 2^32 sources");
                             let matched = |hunk, line, found: TextMatch| SearchMatch {
                                 source,
@@ -195,6 +208,7 @@ impl Diffs {
                                     .take(MAX_MATCHES)
                                     .map(|(row, found)| {
                                         let row = text.rows[row];
+
                                         matched(row.hunk, row.row, found)
                                     })
                                     .collect(),
@@ -214,6 +228,7 @@ impl Diffs {
         });
 
         let matches = receiver.await.ok()?;
+
         (!cancel.load(Ordering::Relaxed)).then_some(matches)
     }
 }
@@ -234,13 +249,17 @@ impl Kept {
         for (index, matches) in &scanned {
             self.counts[*index] += matches.len();
         }
+
         let mut total = 0;
+
         if let Some(last) = self.counts[..limit.load(Ordering::Relaxed)].iter().position(|count| {
             total += count;
+
             total >= MAX_MATCHES
         }) {
             limit.store(last + 1, Ordering::Relaxed);
         }
+
         // The parts of a large diff are in order already, and a stable sort keeps them so.
         scanned.sort_by_key(|(index, _)| *index);
         let mut found = scanned
@@ -251,6 +270,7 @@ impl Kept {
         let Some(first) = found.peek() else {
             return false;
         };
+
         // Each source is scanned once, so the new matches go between the matches of the sources before and after them.
         let after = self
             .matches
@@ -265,6 +285,7 @@ impl Kept {
     /// The results of the kept matches in `sources`, as [`SearchResults::new`] builds them.
     fn results(&self, sources: &[Source], one_item_per_source: bool) -> SearchResults {
         let is_truncated = self.counts.iter().sum::<usize>() >= MAX_MATCHES;
+
         SearchResults::new(sources, &self.matches, one_item_per_source, is_truncated)
     }
 }

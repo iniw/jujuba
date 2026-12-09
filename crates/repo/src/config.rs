@@ -56,6 +56,7 @@ impl Config {
     #[must_use]
     pub fn with_user_config(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
         self.user_config = paths.into_iter().collect();
+
         self
     }
 
@@ -63,6 +64,7 @@ impl Config {
     #[must_use]
     pub fn with_repo_configs_dir(mut self, dir: PathBuf) -> Self {
         self.repo_configs_dir = Some(dir);
+
         self
     }
 
@@ -127,9 +129,11 @@ impl Config {
             files.push(location.dir.join(location.legacy_file));
 
             let path = location.path()?;
+
             if path.is_file() {
                 raw_config.as_mut().load_file(source, &path)?;
             }
+
             files.push(path);
         }
 
@@ -240,6 +244,7 @@ impl FileStamps {
                 .into_iter()
                 .map(|path| {
                     let stamp = modified(&path);
+
                     (path, stamp)
                 })
                 .collect(),

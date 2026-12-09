@@ -26,6 +26,7 @@ pub fn words(line: &str) -> impl Iterator<Item = Range<usize>> {
     } else {
         Either::Right(line.grapheme_indices(true).map(|(start, cluster)| {
             let first = cluster.chars().next().unwrap_or_default();
+
             (start..start + cluster.len(), Class::of(first))
         }))
     };
@@ -143,11 +144,13 @@ impl<'a> WordDiffer<'a> {
             if known_to_resemble || diffed.is_some() {
                 pairs.push((index(removed_row), index(added_row)));
             }
+
             if let Some((removed_ranges, added_ranges)) = diffed {
                 row_highlights[removed_row] = RowHighlightData::Ranges(removed_ranges);
                 row_highlights[added_row] = RowHighlightData::Ranges(added_ranges);
             }
         };
+
         if self.pairing.pair(removed_count, added_count, line) {
             for index in 0..self.pairing.pairs.len() {
                 let (r, a) = self.pairing.pairs[index];
@@ -159,6 +162,7 @@ impl<'a> WordDiffer<'a> {
                 if self.is_spent() {
                     break;
                 }
+
                 diff_rows(self, i, removed_count + i, false);
             }
         }
@@ -201,6 +205,7 @@ impl<'a> WordDiffer<'a> {
             }
             return None;
         }
+
         self.diff_budget -= word_count;
 
         if self.input.interner.num_tokens() > MAX_KEPT_INTERNED_WORDS {
@@ -208,6 +213,7 @@ impl<'a> WordDiffer<'a> {
         } else {
             self.input.clear();
         }
+
         self.input
             .update_before(self.removed_words.iter().map(|word| &removed_middle[word.clone()]));
         self.input
@@ -217,12 +223,14 @@ impl<'a> WordDiffer<'a> {
         if !known_to_resemble {
             let word_len = |token: u32| {
                 let word = input.interner[Token(token)];
+
                 if word.starts_with(char::is_whitespace) {
                     0
                 } else {
                     word.len()
                 }
             };
+
             for (sorted, tokens) in [
                 (&mut self.removed_sorted, &input.before),
                 (&mut self.added_sorted, &input.after),
@@ -231,6 +239,7 @@ impl<'a> WordDiffer<'a> {
                 sorted.extend(tokens.iter().map(|token| token.0));
                 sorted.sort_unstable();
             }
+
             // The words of the prefix and the suffix are in both lines, so they count fully as shared.
             let affixes_len =
                 non_whitespace_len(&removed[..prefix_len]) + non_whitespace_len(&removed[removed.len() - suffix_len..]);
@@ -308,6 +317,7 @@ pub(crate) fn word_changes(
         if start < end {
             return words[start].1.start..words[end - 1].1.end;
         }
+
         let position = match words.get(start) {
             Some((_, positions)) => positions.start,
             None => words.last().expect("each line has a line break").1.end,
@@ -450,6 +460,7 @@ impl<'a> Pairing<'a> {
         } else {
             self.words.clear();
         }
+
         // Each line's words are sorted, so that the words that two lines share are found by walking both lists once.
         // Splitting stops as soon as it spends the budget, rather than splitting all lines in vain.
         for (lines, words, ends) in [
@@ -463,17 +474,21 @@ impl<'a> Pairing<'a> {
             words.clear();
             ends.clear();
             ends.push(0);
+
             for line in lines.map(line) {
                 let start = words.len();
+
                 for word in self::words(line).map(|word| &line[word]) {
                     let Some(budget) = self.budget.checked_sub(Self::SPLIT_WORD_WORK) else {
                         return false;
                     };
                     self.budget = budget;
+
                     if !word.starts_with(char::is_whitespace) {
                         words.push(self.words.intern(word).0);
                     }
                 }
+
                 words[start..].sort_unstable();
                 ends.push(words.len());
             }
@@ -490,6 +505,7 @@ impl<'a> Pairing<'a> {
         self.word_lens
             .extend((0..self.words.num_tokens()).map(|word| self.words[Token(word)].len()));
         let word_lens = &self.word_lens;
+
         for (lens, words, ends) in [
             (&mut self.removed_lens, &self.removed_words, &self.removed_ends),
             (&mut self.added_lens, &self.added_words, &self.added_ends),
@@ -502,6 +518,7 @@ impl<'a> Pairing<'a> {
                     .sum::<usize>()
             }));
         }
+
         let (removed_words, removed_ends, removed_lens) = (&self.removed_words, &self.removed_ends, &self.removed_lens);
         let (added_words, added_ends, added_lens) = (&self.added_words, &self.added_ends, &self.added_lens);
         // The length in bytes of the words that both lines have, if the lines resemble each other.
@@ -511,6 +528,7 @@ impl<'a> Pairing<'a> {
                 &added_words[added_ends[a]..added_ends[a + 1]],
                 |word| word_lens[word as usize],
             );
+
             resembles(shared, removed_lens[r] + added_lens[a]).then_some(shared)
         };
 
@@ -518,6 +536,7 @@ impl<'a> Pairing<'a> {
         let best = &mut self.best;
         best.clear();
         best.resize((removed_count + 1) * width, 0);
+
         for r in 1..=removed_count {
             for a in 1..=added_count {
                 let paired =
@@ -529,8 +548,10 @@ impl<'a> Pairing<'a> {
         // Walk back from all lines to none, along the choices that gave each best value: pairing the last two lines,
         // or leaving the last removed or the last added line without a pair.
         let (mut r, mut a) = (removed_count, added_count);
+
         while r > 0 && a > 0 {
             let score = best[r * width + a];
+
             if resembling_shared_len(r - 1, a - 1).is_some_and(|shared| score == best[(r - 1) * width + a - 1] + shared)
             {
                 // A change has fewer than 2^32 lines, because a text shorter than 4 GiB has.
@@ -542,6 +563,7 @@ impl<'a> Pairing<'a> {
                 a -= 1;
             }
         }
+
         self.pairs.reverse();
 
         true
@@ -561,6 +583,7 @@ fn positioned_words((lines, first): (&str, LineNumber), max_words: usize) -> Opt
                 byte,
             };
             let line_break = position(text.len())..TextPosition::line_start(LineNumber::from_index(index + 1));
+
             words(text)
                 .map(move |word| (&text[word.clone()], position(word.start)..position(word.end)))
                 .chain([("\n", line_break)])
@@ -590,6 +613,7 @@ fn common_affixes(removed: &str, added: &str) -> (usize, usize) {
         if is_word_boundary(removed, prefix_len) && is_word_boundary(added, prefix_len) {
             break;
         }
+
         prefix_len = if step < MAX_BOUNDARY_STEPS { prefix_len - 1 } else { 0 };
     }
 
@@ -603,6 +627,7 @@ fn common_affixes(removed: &str, added: &str) -> (usize, usize) {
         if is_word_boundary(removed, removed.len() - suffix_len) && is_word_boundary(added, added.len() - suffix_len) {
             break;
         }
+
         suffix_len = if step < MAX_BOUNDARY_STEPS { suffix_len - 1 } else { 0 };
     }
 
@@ -630,7 +655,9 @@ fn is_word_boundary(line: &str, at: usize) -> bool {
         {
             return false;
         }
+
         let first_char = |cluster: Option<&str>| cluster.and_then(|cluster| cluster.chars().next()).unwrap_or_default();
+
         (
             Class::of(first_char(line[..at].graphemes(true).next_back())),
             Class::of(first_char(line[at..].graphemes(true).next())),

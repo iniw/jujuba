@@ -122,6 +122,7 @@ impl Parser {
                     let Some(old) = &old else {
                         return Tree::parse(language, text.new.clone(), deadline, cancel);
                     };
+
                     let edits = text
                         .diff
                         .edits()
@@ -130,6 +131,7 @@ impl Parser {
                             new: edit.new,
                         })
                         .collect_vec();
+
                     old.reparse(text.new.clone(), &edits, deadline, cancel)
                 })?),
             };
@@ -155,6 +157,7 @@ impl Parser {
         if let Some(tree) = self.trees.get(&key) {
             return Ok(tree);
         }
+
         let tree = Arc::new(parse()?);
         self.trees.insert(key, tree.clone());
 
@@ -174,11 +177,13 @@ impl Parser {
         ) else {
             return Some(Err(NoSemantic::Failed));
         };
+
         // The trees must be those of the diff's texts. Trees of other versions mean that the app paired them wrongly,
         // which says nothing about the versions, so the failure isn't cached.
         if *request.old.text() != *text.diff.old_text() || *request.new.text() != *text.diff.new_text() {
             return Some(Err(NoSemantic::Failed));
         }
+
         let key: SemanticKey = (old_id.clone(), new_id.clone(), request.language);
         if let Some(cached) = self.semantic.get(&key) {
             return Some(cached.result);

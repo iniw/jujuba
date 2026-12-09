@@ -22,6 +22,7 @@ impl<'a> CommentModel<'a> {
     pub fn all(app: &'a App) -> impl Iterator<Item = Self> {
         app.comments().in_order().map(|comment| {
             let place = app.comments().place(comment.id);
+
             Self {
                 comment,
                 is_shown: place.is_some(),

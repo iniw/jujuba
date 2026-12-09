@@ -179,6 +179,7 @@ impl Snapshot {
                             ignores
                         };
                         directories.insert(directory.clone(), chained.clone());
+
                         chained
                     }
                 };
@@ -226,6 +227,7 @@ impl Snapshot {
         let changed = paths.iter().flat_map(|path| {
             let path = PathBuf::from(path.as_ref());
             let git_ignore = path.join(".gitignore");
+
             [path, git_ignore]
         });
 
@@ -292,6 +294,7 @@ impl Workspace {
             let threads = thread::available_parallelism()
                 .map_or(4, |threads| threads.get() / 2)
                 .clamp(4, 8);
+
             rayon::ThreadPoolBuilder::new()
                 .num_threads(threads)
                 .thread_name(|index| format!("jujuba-snapshot-{index}"))
@@ -327,6 +330,7 @@ impl Workspace {
         let load = |fsmonitor_settings| {
             let mut tree_state_settings = settings.tree_state.clone();
             tree_state_settings.fsmonitor_settings = fsmonitor_settings;
+
             TreeState::load(
                 self.store().clone(),
                 self.root().to_owned(),
@@ -390,6 +394,7 @@ impl Workspace {
                     .map(|entry| entry.path)
                     .collect()
                     .await;
+
                 (dirty, None)
             }
         };

@@ -56,6 +56,7 @@ async fn main() {
         repository_changed: false,
         paths: ChangedPaths::Unknown,
     };
+
     if let Some(stack) = live.apply(first_snapshot).await.expect("the first snapshot succeeds") {
         println!("took the first snapshot");
         print_stack(&stack);
@@ -78,6 +79,7 @@ async fn main() {
     }
 
     let deadline = Instant::now() + Duration::from_secs(args.seconds);
+
     while let Ok(Some(notification)) = timeout_at(deadline, receiver.recv()).await {
         let notification = notification.expect("the watcher works");
         let description = format!("{notification:?}");
@@ -133,6 +135,7 @@ fn print_stack(stack: &Stack) {
                 WorkingCopyFiles::Stale => "stale".to_owned(),
                 WorkingCopyFiles::Failed { error } => format!("failed: {error:?}"),
             };
+
             println!("  working copy at {}: {files}", working_copy.index);
         }
 

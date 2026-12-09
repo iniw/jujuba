@@ -35,6 +35,7 @@ impl App {
         let Some((node, offset)) = anchor else {
             return;
         };
+
         let height = self.diff_body_height();
         let document = self.document();
         let window = self.diff_window();
@@ -42,6 +43,7 @@ impl App {
             AnchorNode::Position => document.layout.rows_of(self.position().node()).start,
             AnchorNode::Top(path) => document.layout.rows_of(document.tree.find(path)).start,
         };
+
         let last = window.len().saturating_sub(height);
         let scroll = (i64::from(window.index(row)) - offset).clamp(0, i64::from(last));
         *self.scrolls.first_mut(Pane::Diff) = u32::try_from(scroll).unwrap_or(last);

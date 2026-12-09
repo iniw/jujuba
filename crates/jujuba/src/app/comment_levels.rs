@@ -167,9 +167,11 @@ impl App {
             (Part::Folder(anchor), Part::Folder(head)) if anchor == head => Extent::Folder(head.key()),
             _ => {
                 let (first, last) = nodes.ends(tree);
+
                 Extent::Nodes(first, last)
             }
         };
+
         let model = document.commits.get(scope.bound.index_in_parent());
         let on_rows = model
             .map(|model| {
@@ -203,10 +205,12 @@ impl<'a> Here<'a> {
             Extent::Commits(indices) => {
                 let stack = app.stack.as_ref();
                 let changes = indices.clone().filter_map(|index| Some(stack?.change(index)));
+
                 comments.on(changes, false)
             }
             Extent::Folder(_) | Extent::Nodes(..) => {
                 let changes = self.model.map_or(&[][..], |model| model.changes());
+
                 comments.on(changes, false)
             }
         };
@@ -216,6 +220,7 @@ impl<'a> Here<'a> {
             let entries = iter::once(first)
                 .chain(first.following(Level::Entry))
                 .take_while(|entry| entry.cmp_in_document(last).is_le());
+
             for entry in entries {
                 let commit = entry
                     .ancestor(Level::Commit)
@@ -239,6 +244,7 @@ impl<'a> Here<'a> {
             if !self.levels.contains(&level) {
                 return None;
             }
+
             let step = match level < self.level {
                 true => self.holds(&extent).then_some(Step::Up(Reverse(level))),
                 false => self.touches(&extent).then_some(Step::Down(level)),
@@ -257,6 +263,7 @@ impl<'a> Here<'a> {
                 return match comment.target {
                     CommentTarget::Commits => {
                         app.comments.place(comment.id)?;
+
                         Some((level, Extent::Commits(app.comments.indices(comment.id)?)))
                     }
                     _ => None,
@@ -270,6 +277,7 @@ impl<'a> Here<'a> {
             }
             Extent::Nodes(first, _) => first,
         };
+
         let document = self.document?;
         let extent = match &comment.target {
             // A new comment on an empty description is on its commit, since it has no text to anchor to, so the
@@ -284,6 +292,7 @@ impl<'a> Here<'a> {
                 {
                     return None;
                 }
+
                 let entry = commit.child(0)?;
                 return Some((self.level, Extent::Nodes(entry, entry)));
             }
@@ -293,6 +302,7 @@ impl<'a> Here<'a> {
                 let CommentedRow::File(file) = *self.on_rows.get(&comment.id)? else {
                     return None;
                 };
+
                 let commit = first.ancestor(Level::Commit)?;
                 let model = document.commits.get(commit.index_in_parent())?;
                 let entry = commit.child(model.file_entry(file))?;
@@ -314,6 +324,7 @@ impl<'a> Here<'a> {
                     let entry = last.ancestor(Level::Entry)?;
                     return Some((level, Extent::Nodes(entry, entry)));
                 }
+
                 text_extent(app, comment, level, first, last)
             }
         };
@@ -386,6 +397,7 @@ fn text_extent<'d>(
         let at_start = app.comments.place(comment.id)?.line.is_none();
         let edge = |level| {
             let mut nodes = last.descendants(level);
+
             match at_start {
                 true => nodes.next(),
                 false => nodes.next_back(),
@@ -409,6 +421,7 @@ fn text_extent<'d>(
             let last_token = last_token(anchor)
                 .and_then(|token| last.child(token))
                 .or_else(|| last.children().next_back());
+
             Some(match first_token.zip(last_token) {
                 Some((first_token, last_token)) => Extent::Nodes(first_token, last_token),
                 None => Extent::Nodes(first, last),

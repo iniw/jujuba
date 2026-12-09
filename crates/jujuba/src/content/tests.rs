@@ -68,6 +68,7 @@ fn whole_file_hunks_differ_between_versions_and_kinds() {
             Some(Version { content: &new, kind }),
             SizeLimits::default(),
         );
+
         match diff.shape.body {
             ShapeBody::Whole { hunk, .. } => hunk,
             ShapeBody::Text(_) => panic!("a binary file has no text hunks"),
@@ -120,6 +121,7 @@ fn the_shape_has_the_kinds_and_line_numbers_of_the_rows() {
         diff::RowKind::Removed { old } => (Some(old.get()), None),
         diff::RowKind::Added { new } => (None, Some(new.get())),
     };
+
     for (shape_hunk, hunk) in shape.hunks.iter().zip(text.diff.hunks()) {
         assert!(
             shape
@@ -179,6 +181,7 @@ fn the_hunks_of_a_diff_over_several_commits_belong_to_the_commits_that_changed_t
         (1..=20)
             .map(|line| {
                 let text = changes.iter().find(|(changed, _)| *changed == line);
+
                 text.map_or_else(|| format!("l{line}\n"), |(_, text)| format!("{text}\n"))
             })
             .collect::<String>()

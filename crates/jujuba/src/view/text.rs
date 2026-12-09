@@ -24,11 +24,13 @@ impl Viewport {
             width: width.min(row.width.saturating_sub(1)),
             ..row
         };
+
         if !row.is_empty()
             && let Some(cell) = buffer.cell_mut((fixed.right(), row.y))
         {
             cell.set_symbol("┊").set_style(theme::DIM);
         }
+
         let area = from_column(row, fixed.right().saturating_add(1));
 
         (fixed, Self { area, column })
@@ -125,12 +127,14 @@ pub(crate) fn write_scrolled(
         let first = cluster.chars().next().unwrap_or_default();
         let (cells, replacement) = if first == '\t' {
             let cells = TAB_WIDTH - position % TAB_WIDTH;
+
             (cells, Some(&"    "[..cells]))
         } else if let Some(escaped) = escape(first, &mut escaped) {
             (escaped.len(), Some(escaped))
         } else {
             (cluster.width(), None)
         };
+
         let hidden = column.saturating_sub(position);
         position += cells;
         if cut_at.is_some() {
@@ -142,6 +146,7 @@ pub(crate) fn write_scrolled(
         if cells <= hidden {
             continue;
         }
+
         let shown = cells - hidden;
         if shown > usize::from(area.right() - x) {
             cut_at = Some(cut(buffer, area, x, last));
@@ -154,6 +159,7 @@ pub(crate) fn write_scrolled(
         let shown = shown as u16;
         let style = style_at(byte);
         last = x;
+
         if let Some(replacement) = replacement {
             let style = if first == '\t' {
                 style
@@ -170,10 +176,12 @@ pub(crate) fn write_scrolled(
             // The terminal can't draw just the part of a wide character that remains after scrolling.
             if hidden == 0 {
                 buffer[(x, area.y)].set_symbol(cluster).set_style(style);
+
                 for skipped in 1..shown {
                     buffer[(x + skipped, area.y)].reset();
                 }
             }
+
             x += shown;
         }
     }
@@ -182,6 +190,7 @@ pub(crate) fn write_scrolled(
         if cut_at.is_none() {
             cut_at = Some(cut(buffer, area, x, last));
         }
+
         position = scan_end;
     }
 
@@ -220,6 +229,7 @@ pub(crate) fn write_scrolled_spans<'a>(
         write_spans(buffer, area, spans);
         return;
     }
+
     let lookahead = if bound.is_some() { SCROLL_LOOKAHEAD } else { 0 };
     // Keep enough extra bytes for the writer to tell that it cut the text at its scan limit.
     let limit = (usize::from(area.width) + usize::from(column) + lookahead) * BYTES_PER_CELL + 4;
@@ -233,9 +243,11 @@ pub(crate) fn write_scrolled_spans<'a>(
             break;
         }
     }
+
     let mut styles = styles.into_iter().peekable();
     write_scrolled(buffer, area, &joined, column, bound, |byte| {
         while styles.next_if(|&(end, _)| end <= byte).is_some() {}
+
         styles.peek().map_or_else(Style::new, |&(_, style)| style)
     });
 }
@@ -268,11 +280,13 @@ fn cut(buffer: &mut Buffer, area: Rect, x: u16, last: u16) -> u16 {
     const CUT_MARKER: &str = "…";
 
     let marker = x.min(area.right() - 1);
+
     if marker < x {
         for column in last..marker {
             buffer[(column, area.y)].set_symbol(" ");
         }
     }
+
     buffer[(marker, area.y)]
         .set_symbol(CUT_MARKER)
         .set_style(theme::ESCAPED);

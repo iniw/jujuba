@@ -82,12 +82,14 @@ impl Marks {
             for step in old.values().flat_map(|carried| FoldStep::all(&carried.steps)) {
                 if let Some(carriers) = self.carriers.get_mut(&step.change) {
                     carriers.remove(&change);
+
                     if carriers.is_empty() {
                         self.carriers.remove(&step.change);
                     }
                 }
             }
         }
+
         if files.is_empty() {
             return;
         }
@@ -100,6 +102,7 @@ impl Marks {
                     .or_default()
                     .insert(change.clone());
             }
+
             let mut file = Carried {
                 hunks: hunks.into_iter().collect(),
                 steps,
@@ -108,6 +111,7 @@ impl Marks {
             file.update(&path, &self.changes);
             carried.insert(path, file);
         }
+
         self.carried.insert(change, carried);
     }
 
@@ -126,6 +130,7 @@ impl Marks {
         let carried = marks.files.iter().filter_map(|file| {
             let carried = self.carried.get(&marks.change)?.get(&file.path)?;
             let unmarks = carried.holds && file.hunks.iter().any(|hunk| carried.hunks.contains(hunk));
+
             unmarks.then_some((file, carried))
         });
         let mut carried_files = Vec::new();
@@ -135,6 +140,7 @@ impl Marks {
                     add_marks(&mut removed, &step.change, &file.path, &step.hunks);
                 }
             }
+
             carried_files.push((file, carried));
         }
 
@@ -155,6 +161,7 @@ impl Marks {
                             .iter()
                             .any(|file| file.path == *path && file.hunks.contains(hunk))
                 });
+
                 is_set && !is_removed
             })
         };
@@ -171,6 +178,7 @@ impl Marks {
                         .copied()
                         .sorted_unstable()
                         .collect_vec();
+
                     (!hunks.is_empty()).then(|| FileMarks {
                         path: file.path.clone(),
                         hunks,
@@ -195,6 +203,7 @@ impl Marks {
             .into_iter()
             .filter(|change| !self.changes.contains_key(change))
             .collect();
+
         for change in &new {
             self.changes.insert(change.clone(), MarkSets::default());
         }
@@ -226,9 +235,11 @@ impl Marks {
                 continue;
             };
             sets.descriptions.extend(change.description_hash);
+
             for file in &change.files {
                 sets.hunks.entry(file.path.clone()).or_default().extend(&file.hunks);
             }
+
             self.update_carried(&change.change, &change.files);
         }
     }
@@ -243,6 +254,7 @@ impl Marks {
             if let Some(hash) = change.description_hash {
                 sets.descriptions.remove(&hash);
             }
+
             for file in &change.files {
                 if let Some(hunks) = sets.hunks.get_mut(&file.path) {
                     for hunk in &file.hunks {
@@ -250,6 +262,7 @@ impl Marks {
                     }
                 }
             }
+
             self.update_carried(&change.change, &change.files);
         }
     }
@@ -277,6 +290,7 @@ impl Marks {
                     },
                     true,
                 );
+
                 (!set.is_empty()).then_some(set)
             })
             .collect()
@@ -351,6 +365,7 @@ impl<'a> ReviewedInChange<'a> {
         marks.files.retain_mut(|file| {
             file.hunks
                 .retain(|&hunk| self.is_hunk_reviewed(&file.path, hunk) == set);
+
             !file.hunks.is_empty()
         });
 
@@ -370,6 +385,7 @@ impl<'a> ReviewedInChange<'a> {
         let Some(hunks) = hunks else {
             return Progress::unknown();
         };
+
         // The hunks of a file of a change that nothing was rewritten into, and that isn't carried, are looked up in one
         // set.
         if self.rewritten.is_empty() && self.carried(path).is_none() {
@@ -389,6 +405,7 @@ impl<'a> ReviewedInChange<'a> {
     /// The hunks of the carried file at `path` while they count as reviewed.
     fn carried(self, path: &RepoPath) -> Option<&'a HashSet<HunkId, PrehashedState>> {
         let carried = self.carried?.get(path)?;
+
         carried.holds.then_some(&carried.hunks)
     }
 
@@ -478,6 +495,7 @@ impl Progress {
     /// If `reviewed > total`.
     pub fn known(reviewed: usize, total: usize) -> Self {
         assert!(reviewed <= total, "reviewed ({reviewed}) must not exceed total ({total})");
+
         Self {
             reviewed,
             total,
@@ -555,6 +573,7 @@ impl fmt::Display for Progress {
 pub fn whole_file_hunk(old: Option<&[u8]>, new: Option<&[u8]>) -> HunkId {
     let mut hasher = Xxh3::new();
     hasher.update(&[0xff]);
+
     for version in [old, new] {
         match version {
             None => hasher.update(&[0]),
@@ -620,6 +639,7 @@ fn add_marks(marks: &mut Vec<ChangeMarks>, change: &ChangeId, path: &RepoPath, h
                 description_hash: None,
                 files: Vec::new(),
             });
+
             marks.len() - 1
         }
     };
@@ -631,10 +651,12 @@ fn add_marks(marks: &mut Vec<ChangeMarks>, change: &ChangeId, path: &RepoPath, h
                 path: path.clone(),
                 hunks: Vec::new(),
             });
+
             files.len() - 1
         }
     };
     let file = &mut files[index];
+
     for hunk in hunks {
         if !file.hunks.contains(hunk) {
             file.hunks.push(*hunk);

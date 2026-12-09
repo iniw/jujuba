@@ -83,6 +83,7 @@ impl<B: Backend> Session<B> {
         if matches!(event, Event::Wake) && self.view.hold.has_ended(now.instant) {
             self.app.redraw();
         }
+
         // A click or a drag on a pane that shows an earlier frame would hit what the state lays out there, which the
         // screen doesn't show, so it does nothing.
         if let Event::Terminal(TerminalEvent::Mouse(mouse)) = &event
@@ -91,7 +92,9 @@ impl<B: Backend> Session<B> {
         {
             return Vec::new();
         }
+
         let effects = self.app.update(event, now);
+
         for scroll in self.app.take_side_scrolls() {
             self.view.side_scrolls.apply(scroll);
         }
@@ -120,6 +123,7 @@ impl<B: Backend> Session<B> {
                 }
                 HostRequest::Suspend => {
                     host.suspend(self).await?;
+
                     None
                 }
             };
@@ -149,6 +153,7 @@ impl<B: Backend> Session<B> {
         if self.handle_with(event, host).await?.is_break() {
             return Ok(ControlFlow::Break(()));
         }
+
         // They include the events that `event` led to, such as the diffs that the cache had.
         for event in self.runtime.queued_events() {
             if self.handle_with(event, host).await?.is_break() {
@@ -201,6 +206,7 @@ impl<B: Backend> Session<B> {
         app.frame_drawn();
         // The frame at the end of the hold draws the state's panes, complete or not.
         let hold_end = view.hold.ends_in(now.instant).map(Effect::WakeAfter);
+
         for effect in app.take_effects().into_iter().chain(hold_end) {
             self.runtime.perform(effect);
         }

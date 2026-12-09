@@ -126,6 +126,7 @@ impl Selection {
     /// are found. `None` while the keys move the commits.
     pub(crate) fn nodes(&self) -> Option<&outline::Selection> {
         let inside = self.inside()?;
+
         match self.depth() {
             Depth::Stack => None,
             Depth::Files => inside.files.found(),
@@ -270,17 +271,20 @@ impl CommitRange {
     /// The indices of the commits in `stack`, the stack that the range belongs to.
     pub(super) fn indices(&self, stack: &StackModel) -> RangeInclusive<usize> {
         self.check(stack);
+
         self.anchor_index.min(self.head_index)..=self.anchor_index.max(self.head_index)
     }
 
     /// The index of the end that the movements move.
     pub(super) fn head_index(&self, stack: &StackModel) -> usize {
         self.check(stack);
+
         self.head_index
     }
 
     pub(super) fn anchor_index(&self, stack: &StackModel) -> usize {
         self.check(stack);
+
         self.anchor_index
     }
 
@@ -430,6 +434,7 @@ impl App {
                 listed: None,
             });
         }
+
         let listed = self
             .documents
             .listed()
@@ -473,6 +478,7 @@ impl App {
         if is_current(&inside.files) && inside.diff.as_ref().is_none_or(is_current) {
             return;
         }
+
         // Keys wait for the files of the document, and for a tree that has the diffs that its files have.
         if (!scope.is_listed() || scope.document.tree_is_stale) && selection.is_awaiting() {
             return;
@@ -486,11 +492,13 @@ impl App {
             Finding::Later(_) => return,
             Finding::Gone => None,
         };
+
         let nodes = match inside.diff.as_ref().map(|nodes| self.find_nodes(nodes, scope)) {
             Some(Finding::Found(nodes)) => Some(Nodes::Found(nodes)),
             Some(Finding::Later(keys)) => Some(Nodes::Awaiting(keys)),
             Some(Finding::Gone) | None => None,
         };
+
         let entries = entries.filter(|entries| in_bound(entries.head(tree)) && in_bound(entries.anchor(tree)));
         let resolved = entries.map(|entries| Inside {
             diff: nodes.filter(|nodes| match nodes {
@@ -526,6 +534,7 @@ impl App {
 
             Some(selection.with_inside(Some(inside), selection.depth()))
         };
+
         if let Some(selection) = detach(&self.selection) {
             self.selection = selection;
         }
@@ -571,6 +580,7 @@ impl App {
         let Some(indices) = self.indices_of(&self.selection) else {
             return Vec::new();
         };
+
         let model = position
             .node()
             .ancestor(Level::Commit)
@@ -585,11 +595,13 @@ impl App {
         match position {
             Part::Folder(folder) => {
                 let directory = folder.key();
+
                 indices
                     .filter(|&index| {
                         // The files under a directory follow the directory in the order of paths.
                         let files = self.stack_document.commits[index].files();
                         let under = files.partition_point(|file| file.path <= *directory);
+
                         files.get(under).is_some_and(|file| file.path.is_under(directory))
                     })
                     .collect()
@@ -612,9 +624,11 @@ impl App {
                     Some(traced) => Either::Left(traced.iter().map(|&file| &commit_files[file])),
                     None => Either::Right(commit_files.iter()),
                 };
+
                 if !matches!(self.document_loading(), Some(Loading::Listed)) {
                     return Vec::new();
                 }
+
                 changed.map(|file| indices.start() + file.commit).collect()
             }
         }
@@ -696,6 +710,7 @@ impl App {
     /// pane selects, or those of the whole range while the keys move the commits.
     pub(crate) fn window(&self, selection: &Selection, scope: Scope<'_>) -> Window {
         let document = scope.document;
+
         match selection.entries().filter(|entries| entries.is_in(&document.tree)) {
             Some(entries) => document.window_of_entries(entries),
             None => document.window_of(scope.bound),
@@ -711,6 +726,7 @@ impl App {
             Depth::Diff => {
                 let tree = &self.scope(&self.selection)?.document.tree;
                 let entries = self.selection.entries().filter(|entries| entries.is_in(tree))?;
+
                 Some(Within::Entries { tree, entries })
             }
         }
@@ -723,6 +739,7 @@ impl App {
     pub(super) fn go(&mut self, movement: Movement, extending: bool) -> Moved {
         let depth = self.selection.depth();
         let at_top = |selection: &Selection| selection.nodes().is_some_and(|nodes| nodes.level() <= Level::Hunk);
+
         match (depth, movement) {
             (Depth::Stack, Movement::Parent) => Moved::Unchanged,
             (Depth::Files, Movement::Parent) => self.leave(),
@@ -731,6 +748,7 @@ impl App {
             (Depth::Stack | Depth::Files, Movement::Position) => {
                 // The keys go as deep as the parts reach.
                 let entered = self.go_to_depth(Depth::Diff);
+
                 match self.move_part(|nodes, within, folds| nodes.go(within, folds, movement, false)) {
                     Some(Moved::Changed) => Moved::Changed,
                     _ => entered,
@@ -748,6 +766,7 @@ impl App {
         if moved.depth() == self.selection.depth() {
             return Moved::Unchanged;
         }
+
         self.selection = moved;
 
         Moved::Changed
@@ -768,6 +787,7 @@ impl App {
             Depth::Stack => self.commits_in_stack(self.selection.commits()?),
             Depth::Files | Depth::Diff => {
                 let tree = &self.stack_document.tree;
+
                 self.selection.nodes().filter(|nodes| nodes.is_in(tree)).cloned()
             }
         }
@@ -793,6 +813,7 @@ impl App {
             let Some(part) = tree.part(part) else {
                 return false;
             };
+
             let kept_nodes = self.selection.inside().and_then(|inside| inside.diff.as_ref()?.found());
             let (inside, depth) = match part.level() {
                 Level::Root | Level::Commit => (None, Depth::Stack),
@@ -803,6 +824,7 @@ impl App {
                         files: Nodes::Found(entries),
                         diff: nodes.cloned().map(Nodes::Found),
                     };
+
                     (Some(inside), Depth::Files)
                 }
                 Level::Hunk | Level::Line | Level::Token => {
@@ -821,6 +843,7 @@ impl App {
                         files: Nodes::Found(entries),
                         diff: Some(Nodes::Found(outline::Selection::part(part))),
                     };
+
                     (Some(inside), Depth::Diff)
                 }
             };
@@ -851,6 +874,7 @@ impl App {
             return Selection::Empty;
         };
         let commits = CommitRange::one(stack, commit.index_in_parent());
+
         match part.level() {
             Level::Commit => Selection::new(commits, None, None, Depth::Stack),
             _ => Selection::of_part(&commits, part),
@@ -875,6 +899,7 @@ impl App {
         if !keeps {
             return selection;
         }
+
         let inside = Inside {
             files: Nodes::Found(entries.clone()),
             diff: inside.diff.clone(),
@@ -894,12 +919,14 @@ impl App {
         else {
             return SavedSelection::Empty;
         };
+
         let keys = |nodes: &Nodes| match nodes {
             Nodes::Found(nodes) => self.tree_holding(nodes).map(|tree| Keys::Document(nodes.keys(tree))),
             Nodes::Awaiting(keys) => Some(keys.clone()),
         };
         let inside = inside.as_ref().and_then(|inside| {
             let entries = keys(&inside.files)?;
+
             Some(Box::new((entries, inside.diff.as_ref().and_then(keys))))
         });
 
@@ -971,6 +998,7 @@ impl App {
                 if restored.anchor_found && restored.head_found {
                     return Finding::Found(found);
                 }
+
                 (found, Cow::Owned(nodes.keys(old)))
             }
             Nodes::Awaiting(Keys::Document(keys)) => {
@@ -978,6 +1006,7 @@ impl App {
                 if restored.anchor_found && restored.head_found {
                     return Finding::Found(found);
                 }
+
                 (found, Cow::Borrowed(keys))
             }
             Nodes::Awaiting(Keys::FirstEntry) => {
@@ -1026,6 +1055,7 @@ impl App {
                     } => outline::Selection::first_in(Within::Node(scope.bound)).as_ref() == Some(entries),
                     _ => false,
                 };
+
                 (Depth::Stack, inside.filter(|inside| !is_first(inside)).cloned())
             }
             (Depth::Diff, Some(inside)) => {
@@ -1044,6 +1074,7 @@ impl App {
                     files: inside.files.clone(),
                     diff,
                 };
+
                 (Depth::Files, Some(inside))
             }
         };
@@ -1093,6 +1124,7 @@ impl App {
         let Some(inside) = inside else {
             return Moved::Unchanged;
         };
+
         let depth = match depth {
             Depth::Stack => Depth::Files,
             Depth::Files | Depth::Diff => Depth::Diff,
@@ -1122,6 +1154,7 @@ impl App {
         else {
             return None;
         };
+
         let depth = *depth;
         let folds = &self.view_options.folds;
 
@@ -1137,6 +1170,7 @@ impl App {
                     nodes.head(tree).index_in_parent(),
                 );
                 let stays = moved == *commits;
+
                 (
                     Selection::new(
                         moved,
@@ -1159,11 +1193,13 @@ impl App {
                 if !entries.is_in(tree) {
                     return None;
                 }
+
                 let mut entries = entries.clone();
                 let (nodes, result) = match (depth, nodes) {
                     (Depth::Diff, Some(Nodes::Found(nodes))) if nodes.is_in(tree) => {
                         let mut nodes = nodes.clone();
                         let result = movement(&mut nodes, self.pane_within()?, folds);
+
                         (Some(nodes), result)
                     }
                     (Depth::Diff, _) => return None,
@@ -1173,6 +1209,7 @@ impl App {
                             .as_ref()
                             .and_then(Nodes::found)
                             .filter(|nodes| holds(&entries, nodes, tree));
+
                         (nodes.cloned(), result)
                     }
                 };
@@ -1180,6 +1217,7 @@ impl App {
                     files: Nodes::Found(entries),
                     diff: nodes.map(Nodes::Found),
                 };
+
                 (self.selection.with_inside(Some(inside), depth), result)
             }
             (Depth::Files | Depth::Diff, _) => return None,

@@ -151,6 +151,7 @@ async fn saved_marks(store: &Store, changes: &[ChangeId]) -> Marks {
 /// Queues the writes of the marks `marks`, and the version `version` of the first change.
 fn set_marks(store: &Store, marks: Vec<ChangeMarks>, version: Option<&str>) {
     drop(store.write(Write::Marks { marks, set: true }));
+
     if let Some(version) = version {
         drop(store.write(Write::ReviewedVersion {
             change: change(),
@@ -201,12 +202,14 @@ async fn what_is_saved_comes_back_after_reopening() {
         ids: vec![comments[0].id],
         sent: false,
     }));
+
     for value in ["first", "second"] {
         drop(store.write(Write::SaveUiState {
             key: "view".to_owned(),
             value: value.as_bytes().to_vec(),
         }));
     }
+
     store.close().await;
 
     let store = store_in(&directory).await.unwrap();
@@ -464,6 +467,7 @@ async fn several_instances_can_open_and_write_one_database_at_once() {
 async fn stored_rows_decode_as_they_were_written() {
     let directory = TempDir::new().unwrap();
     let store = store_in(&directory).await.unwrap();
+
     for statement in [
         "INSERT INTO description_marks VALUES ('kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu', x'70528e2ef7735b8330d923672300462b')",
         "INSERT INTO hunk_marks VALUES ('kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu', 'src/a.rs', x'000102030405060708090a0b0c0d0e0f')",

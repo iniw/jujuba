@@ -90,17 +90,22 @@ impl OpenRequest {
         else {
             return Ok((self.path, LineNumber::from_index(0)));
         };
+
         if metadata.len() > read_limit {
             return Err(OpenInEditorError::TooLarge);
         }
+
         let mut bytes = Vec::new();
         fs::File::open(&self.path)
             .and_then(|file| file.take(read_limit.saturating_add(1)).read_to_end(&mut bytes))
             .map_err(OpenInEditorError::Read)?;
+
         if bytes.len() as u64 > read_limit {
             return Err(OpenInEditorError::TooLarge);
         }
+
         let current = String::from_utf8(bytes).map_err(|error| OpenInEditorError::Encoding(error.utf8_error()))?;
+
         let text = diff.text.as_ref().expect("a text hunk has a text diff");
         let hunk = text
             .diff
@@ -120,11 +125,13 @@ impl OpenRequest {
             };
             start = start.or(mapped);
         }
+
         let start = start.ok_or(OpenInEditorError::HunkMissing)?;
         let line = match line {
             Some(line) => changes.find_equivalent_line(line).ok_or(OpenInEditorError::LineMissing)?,
             None => start,
         };
+
         Ok((self.path, line))
     }
 }
@@ -136,11 +143,13 @@ impl App {
                 OverlayState::Editor(_) => ".md",
                 _ => ".txt",
             };
+
             let textarea = input.textarea_mut();
             let cursor = textarea.cursor();
             let lines = textarea.lines();
             let line = &lines[cursor.0];
             let byte = line.char_indices().nth(cursor.1).map_or(line.len(), |(byte, _)| byte);
+
             let id = self.requests.next();
             self.pending_text_edit = Some(id);
             self.effects.push(Effect::EditText(TextEditRequest {
@@ -165,20 +174,24 @@ impl App {
         if self.pending_text_edit != Some(id) {
             return;
         }
+
         self.pending_text_edit = None;
 
         let text = match result {
             Ok(text) => text,
             Err(error) => return self.report(&error),
         };
+
         let Some(input) = self.modes.input_mut() else {
             return;
         };
+
         let multiline = input.accepts_newlines();
         let textarea = input.textarea_mut();
         if text.split('\n').eq(textarea.lines().iter().map(String::as_str)) {
             return;
         }
+
         let text = if multiline { text } else { text.replace('\n', " ") };
         textarea.select_all();
         // `select_all` uses a cursor jump with 16-bit coordinates, so extend to the end of longer inputs too.
@@ -199,14 +212,17 @@ impl App {
         let stack = &self.stack.as_ref().ok_or(OpenInEditorError::NoFile)?.stack;
         let document = self.document();
         let tree = &document.tree;
+
         let (first, last) = match self.selection.nodes().filter(|nodes| nodes.is_in(tree)) {
             Some(nodes) => nodes.ends(tree),
             None => (self.head_node(), self.head_node()),
         };
+
         let entry = first.ancestor(Level::Entry).ok_or(OpenInEditorError::NoFile)?;
         let (_, file) = document.file_of(entry).ok_or(OpenInEditorError::NoFile)?;
         let path = stack.workspace().root().join(file.path.as_ref());
         let version = file.shown_key().after.as_ref().or(file.shown_key().before.as_ref());
+
         if first.level() == Level::Entry
             || !file.shows_text()
             || version.is_some_and(|version| version.kind() == FileKind::Symlink)
@@ -216,6 +232,7 @@ impl App {
                 target: OpenTarget::File,
             });
         }
+
         let diff = file.full.as_ref().ok_or(OpenInEditorError::DiffLoading)?;
 
         let (hunk, line) = if first.level() == Level::Hunk {
@@ -231,11 +248,13 @@ impl App {
                     _ => None,
                 })
                 .ok_or(OpenInEditorError::RemovedLines)?;
+
             (
                 node.ancestor(Level::Hunk).expect("a diff line has a hunk"),
                 Some(number),
             )
         };
+
         let index = hunk.index_in_parent();
         let target = if diff.text.as_ref().and_then(|text| text.diff.hunk(index)).is_some() {
             OpenTarget::Hunk {
@@ -248,6 +267,7 @@ impl App {
             // A mode change has a row of its own and opens the whole file.
             OpenTarget::File
         };
+
         Ok(OpenRequest { path, target })
     }
 }

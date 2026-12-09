@@ -116,6 +116,7 @@ impl Tree {
         let edited = syntax.edit_until(&input_edits(&self.text, &text, edits), || {
             let now = Instant::now();
             too_slow = now >= give_up;
+
             cancelled() || now >= deadline || too_slow
         });
         if !edited {
@@ -125,9 +126,11 @@ impl Tree {
                 Err(ParseError::Timeout)
             } else {
                 debug_assert!(too_slow);
+
                 Self::parse(self.language, text, deadline, cancel)
             };
         }
+
         syntax
             .parse(
                 RopeSlice::from(&*text),
@@ -175,6 +178,7 @@ impl Tree {
     /// visible rows rather than whole large files.
     pub fn highlights(&self, range: Range<usize>) -> impl Iterator<Item = Span> + '_ {
         let end = range.end.min(self.text.len());
+
         highlight::highlights(&self.syntax, &self.text, to_u32(range.start.min(end))..to_u32(end))
     }
 }

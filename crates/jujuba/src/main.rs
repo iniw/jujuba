@@ -196,6 +196,7 @@ impl Editor {
         if words.last().is_some_and(|word| word == "--") {
             return vec![path.into()];
         }
+
         let program = words.first().map(Path::new).unwrap_or_else(|| Path::new(""));
         let name = program.file_name().and_then(|name| name.to_str());
         let resolved = match name {
@@ -215,12 +216,15 @@ impl Editor {
             (Some("nano"), Some("pico")) => Some("pico"),
             _ => name,
         };
+
         let located = |column: Option<usize>| {
             let mut located = path.as_os_str().to_os_string();
             located.push(format!(":{line}"));
+
             if let Some(column) = column {
                 located.push(format!(":{column}"));
             }
+
             located
         };
         let display_column = |prefix: &str| {
@@ -239,6 +243,7 @@ impl Editor {
                 // The temporary file must stay available until the user closes it.
                 arguments.insert(0, "--wait".into());
             }
+
             arguments
         };
 
@@ -257,6 +262,7 @@ impl Editor {
                 } else {
                     String::new()
                 };
+
                 vec![
                     format!("+setlocal virtualedit+=onemore|normal! {line}G0{right}").into(),
                     path.into(),
@@ -269,10 +275,12 @@ impl Editor {
                     format!("+setlocal virtualedit+=onemore|call cursor({line},{column})").into(),
                     path.into(),
                 ];
+
                 if matches!(name, Some("gvim" | "mvim")) || words.iter().any(|word| word == "-g") {
                     // Vim's GUI normally forks, which would let the launcher remove the temporary file too early.
                     arguments.insert(0, "-f".into());
                 }
+
                 arguments
             }
             (Some("kak"), Some(text)) => vec![format!("+{line}:{}", text.len() + 1).into(), path.into()],
@@ -289,10 +297,12 @@ impl Editor {
             }
             (Some("nano" | "rnano"), Some(text)) => {
                 let mut arguments = vec![format!("+{line},{}", display_column(text)).into(), path.into()];
+
                 if text.contains('\t') {
                     // Nano measures the column in screen cells using its configured tab size.
                     arguments.insert(0, format!("--tabsize={TAB_SIZE}").into());
                 }
+
                 arguments
             }
             (Some("vi" | "view" | "pico"), _) | (_, None) => vec![format!("+{line}").into(), path.into()],
@@ -309,6 +319,7 @@ fn resolved_program(program: &Path) -> Option<PathBuf> {
     }
 
     let path = env::var_os("PATH")?;
+
     env::split_paths(&path)
         .map(|directory| directory.join(program))
         .find(|candidate| {
@@ -333,6 +344,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("jjb: {}", ErrorChain(&error));
+
             ExitCode::FAILURE
         }
     }
@@ -374,6 +386,7 @@ async fn run(cli: Cli) -> Result<(), Error> {
     for message in terminal::take_panics() {
         eprintln!("{message}");
     }
+
     match ui {
         Ok(result) => result,
         Err(error) => panic::resume_unwind(error.into_panic()),
@@ -391,7 +404,9 @@ fn open_log(path: &Path) -> io::Result<File> {
     if let Some(directory) = path.parent() {
         fs::create_dir_all(directory)?;
     }
+
     let log = File::options().create(true).append(true).open(path)?;
+
     if log.metadata()?.len() > MAX_LEN {
         log.set_len(0)?;
     }

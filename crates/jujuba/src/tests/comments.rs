@@ -325,6 +325,7 @@ async fn cy_yanks_the_comments_that_cd_deletes_one_per_press(#[case] keys: &str,
         app.keys(["cd"]).await;
         assert_matches!(app.notice(), Some(Notice::Info(Info::Deleted(1))));
     }
+
     app.keys(["cd"]).await;
     assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoComments)));
     let remaining = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
@@ -347,6 +348,7 @@ async fn a_yank_sends_the_comments_only_when_a_clipboard_took_them(#[case] termi
     app.write_comment("Send me later.").await;
     app.set_clipboard(move |_| {
         let system = arboard::Error::ClipboardNotSupported;
+
         Err(if terminal_fails {
             YankError::Failed {
                 terminal: std::io::Error::other("the terminal is gone"),
@@ -449,10 +451,13 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
 
     app.keys(["c"]).await;
     app.type_text(" edited").await;
+
     if before_saving {
         app.handle(crate::Event::Yanked(Ok(())));
     }
+
     app.keys(["<enter>"]).await;
+
     if !before_saving {
         app.handle(crate::Event::Yanked(Ok(())));
     }
@@ -476,6 +481,7 @@ async fn repeated_y_changes_nothing_after_the_first() {
     let first_selection = app.selection();
     let first_header = {
         let header = app.list_panel().header();
+
         (header.kind, header.head, header.len)
     };
 

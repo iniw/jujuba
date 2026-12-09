@@ -58,13 +58,16 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
     let content_width = body.width.saturating_sub(panel_frame.gutter_width + 2);
     let widths = (column == 0).then(|| widths_after_gutter(columns, usize::from(content_width)));
     let buffer = frame.buffer_mut();
+
     for (y, line) in panel.visible() {
         let row = Rect { y, height: 1, ..body };
+
         if line.is_selected {
             buffer.set_style(row, theme::SELECTED);
         } else if !header.is_open && line.is_head {
             buffer.set_style(row, REMEMBERED);
         }
+
         let (fixed, viewport) = text::Viewport::with_gutter(buffer, row, panel_frame.gutter_width, column);
         // A cell is cut with the marker where it is wider than its column, which copies its text.
         let write_cell = |buffer: &mut Buffer, area: Rect, cell: &ListCell, width: usize| {
@@ -72,6 +75,7 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
                 text::write_spans(buffer, area, spans(cell));
                 return;
             }
+
             if cell
                 .text
                 .first()
@@ -85,19 +89,23 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
             }
         };
         let mut cells = line.row.cells.iter();
+
         if let Some(cell) = cells.next() {
             write_cell(buffer, fixed, cell, usize::from(fixed.width));
         }
+
         let Some(widths) = &widths else {
             let mut left = 1;
             for (cell, width) in cells.zip(columns.widths().skip(1)) {
                 if let Some(segment) = viewport.segment(left, width) {
                     text::write_scrolled_spans(buffer, segment.area, segment.column, None, spans(cell));
                 }
+
                 left += width + 2;
             }
             continue;
         };
+
         let mut area = text::from_column(viewport.area, viewport.area.x.saturating_add(1));
         for (cell, width) in cells.zip(widths) {
             let Some(width) = *width else { continue };
@@ -154,26 +162,31 @@ fn header_fields(header: &ListHeader<'_>) -> Vec<Field> {
         ListKind::Unreviewed => vec![Field::name("Unreviewed"), position],
         ListKind::Search => {
             let mut fields = vec![Field::name("Search")];
+
             if let Some(query) = header.query {
                 fields.push(Field::text(Kind::Subject, format!("{} \"{}\"", query.kind, query.text)));
             }
+
             fields.push(
                 header
                     .search_place
                     .as_ref()
                     .map_or(position, |place| Field::place(place.clone(), Style::new(), len)),
             );
+
             fields
         }
         ListKind::Evolution => {
             let mut fields = vec![Field::name("Evolution")];
             let (change, place) = header.evolution.unwrap_or((None, EvolutionPlace::Unlisted));
+
             if let Some(change) = change {
                 fields.push(Field::new(
                     Kind::Subject,
                     fields::change_id(change.id.as_ref(), change.prefix_len, theme::CHANGE_PREFIX),
                 ));
             }
+
             let place = match place {
                 // The list has no rows, which the place says as a list without items does.
                 EvolutionPlace::Unlisted => "0/0".to_owned(),
@@ -182,6 +195,7 @@ fn header_fields(header: &ListHeader<'_>) -> Vec<Field> {
                 place => place.to_string(),
             };
             fields.push(Field::place(place, Style::new(), len));
+
             fields
         }
     }

@@ -51,11 +51,13 @@ impl App {
                 self.comments.replace(review.comments);
                 self.search_history.restore(review.search_history.as_deref());
                 self.store = StoreState::Open;
+
                 review.view_state
             }
             Err(error) => {
                 self.store = StoreState::Unavailable;
                 self.report(&error);
+
                 None
             }
         };
@@ -100,7 +102,9 @@ impl App {
         if changes.is_empty() {
             return;
         }
+
         self.mark_requests.extend(changes.iter().cloned());
+
         if self.store == StoreState::Unavailable {
             self.marks.load(changes.iter().cloned(), Vec::new(), []);
             self.marks_changed.extend(changes);
@@ -127,6 +131,7 @@ impl App {
         if self.store == StoreState::Opening || self.named_changes.is_empty() {
             return;
         }
+
         self.awaits_rewrites = true;
         self.effects.push(Effect::FindRewrites(Box::new(RewritesRequest {
             generation: self.generation,
@@ -146,6 +151,7 @@ impl App {
         if generation != self.generation {
             return;
         }
+
         self.awaits_rewrites = false;
         let found = match result {
             Ok(found) => found,
@@ -160,9 +166,11 @@ impl App {
         for (change, into) in found {
             rewritten.entry(change).or_default().push(into);
         }
+
         for into in rewritten.values_mut() {
             into.sort_unstable();
         }
+
         if rewritten == self.rewritten {
             // The commits that the changes went into may have new versions, whose carried files the app needs.
             self.find_folds();
@@ -173,12 +181,14 @@ impl App {
         let old = mem::replace(&mut self.rewritten, rewritten);
         self.marks_changed
             .extend(old.into_values().chain(self.rewritten.values().cloned()).flatten());
+
         let mut into: HashMap<ChangeId, Vec<ChangeId>> = HashMap::new();
         for (change, commits) in &self.rewritten {
             for commit in commits {
                 into.entry(commit.clone()).or_default().push(change.clone());
             }
         }
+
         self.marks.set_rewritten(into);
         self.comments.invalidate();
         self.load_changes();
@@ -202,9 +212,11 @@ impl App {
             if !self.go_to_next_unreviewed() {
                 self.notify(Info::Emptied(Emptied::Review));
             }
+
             self.modes.stop_extending();
             return;
         }
+
         let is_combined = scope == MarkScope::EntriesInCommits;
         let units = match scope {
             MarkScope::ListItems => Some(self.list_units()),
@@ -222,12 +234,14 @@ impl App {
         if marks.is_empty() {
             return self.notify(Warning::NothingToReview);
         }
+
         let sent = self.sent_comments_under(&units, scope);
 
         let place = self.user_place();
         let Ok((toggled, deleted)) = self.change_review(|review| {
             let toggled = review.toggle(marks, versions)?;
             let deleted = toggled.marked.then(|| review.delete(&sent)).flatten();
+
             Ok::<_, NotLoaded>((toggled, deleted))
         }) else {
             return self.notify(Warning::ReviewLoading);
@@ -255,6 +269,7 @@ impl App {
                 if !found {
                     self.notify(Info::Emptied(Emptied::Review));
                 }
+
                 !found
             }
             None => false,
@@ -265,6 +280,7 @@ impl App {
                 emptied,
             });
         }
+
         self.modes.stop_extending();
     }
 
@@ -279,6 +295,7 @@ impl App {
     /// one commit, or in a stack without commits.
     pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
         let list = self.list().map(|list| list.kind());
+
         match list {
             Some(ListKind::Unreviewed) => return Ok(MarkScope::ListItems),
             Some(ListKind::Comments | ListKind::Evolution) => {
@@ -286,6 +303,7 @@ impl App {
             }
             Some(ListKind::Search) | None => {}
         }
+
         if self.selection.entry().is_some() {
             return Err(Unavailability::Only(Place::FullCommit));
         }
@@ -324,6 +342,7 @@ impl App {
             Level::Token => Level::Line,
             level => level,
         };
+
         let commits = &self.stack_document.commits;
         let (marks, progress) = (&self.marks, &self.progress);
         let commit_of = |node: Node<'_, HunkId>| node.ancestor(Level::Commit).map_or(0, Node::index_in_parent);
@@ -336,6 +355,7 @@ impl App {
             MinMaxResult::OneElement(node) => (node, node),
             MinMaxResult::MinMax(start, end) => (start, end),
         };
+
         // Review order is document order inside a commit, and the stack pane goes through the commits in reverse.
         let (after, before) = match self.selection.depth() {
             Depth::Stack => (
@@ -347,6 +367,7 @@ impl App {
                 Either::Right(within.nodes_before(start, level)),
             ),
         };
+
         let is_unreviewed = |&node: &Node<'_, HunkId>| needs_review(node, commits, marks, progress);
         let next = after
             .chain(before)
@@ -355,6 +376,7 @@ impl App {
                 let Within::Entries { tree, entries } = within else {
                     return None;
                 };
+
                 let [_, last] = entries.runs_at(tree, Level::Entry).last()?;
                 let commit = last.ancestor(Level::Commit)?;
                 if !is_unreviewed(&commit) {
@@ -364,6 +386,7 @@ impl App {
                 // Finish this commit before moving on. Check progress at the entry level so that wrapping past
                 // reviewed files doesn't visit all of their hunks or lines again.
                 let index = last.index_in_parent();
+
                 commit
                     .children()
                     .skip(index + 1)
@@ -376,7 +399,9 @@ impl App {
                 if self.selection.depth() == Depth::Stack {
                     return None;
                 }
+
                 let commit = commit_of(end);
+
                 commits_in_review_order(tree)
                     .skip_while(|node| node.index_in_parent() >= commit)
                     .flat_map(|node| node.descendants(level))
@@ -440,6 +465,7 @@ impl App {
         }
 
         let (marks, versions) = group_marks(self.commits(), at(Level::Hunk));
+
         Some(ToMark { marks, versions })
     }
 
@@ -454,6 +480,7 @@ impl App {
         let Some(stack) = &self.stack else {
             return Vec::new();
         };
+
         let root = self.stack_document.tree.root();
         let marked_nodes: HashSet<NodeId> = units
             .iter()
@@ -469,6 +496,7 @@ impl App {
             MarkScope::EntriesInCommits => self.comments_in_selected_rows(),
             MarkScope::ListItems | MarkScope::Selection => HashSet::new(),
         };
+
         // A comment under a marked unit is on the unit's commit.
         let changes = units
             .iter()
@@ -563,6 +591,7 @@ impl App {
         let Some(list) = self.list() else {
             return Vec::new();
         };
+
         let tree = &self.stack_document.tree;
         let part_nodes = |part: Part<'_, HunkId>| outline::Selection::part(part).nodes(tree).collect_vec();
 
@@ -611,6 +640,7 @@ impl App {
             CommentTarget::File { path, .. } | CommentTarget::Text { path, .. } => commits
                 .filter_map(|(commit, model)| {
                     let file = model.files().binary_search_by(|file| file.path.cmp(path)).ok()?;
+
                     commit.child(model.file_entry(file))
                 })
                 .collect(),
@@ -648,6 +678,7 @@ impl App {
         let commit = head
             .ancestor(Level::Commit)
             .and_then(|commit| self.stack_document.commits.get(commit.index_in_parent()));
+
         matches!(
             commit.and_then(|commit| commit.entry(head.index_in_parent())),
             Some(Entry::Description(description)) if description.is_empty()
@@ -688,6 +719,7 @@ impl fmt::Display for MarkCount {
             .filter(|&(count, _)| count > 0)
             .map(|(count, noun)| plural(count, noun))
             .join(" and ");
+
         if counts.is_empty() {
             f.write_str("0 hunks")
         } else {
@@ -781,11 +813,13 @@ fn group_marks<'t>(
                 .files()
                 .iter()
                 .any(|file| matches!(file.diff, DiffState::Outdated { .. }));
+
             if let Some(version) = &commit.details.version
                 && !shows_outdated
             {
                 versions.push((change.clone(), version.clone()));
             }
+
             changes.len() - 1
         })
     };
@@ -794,6 +828,7 @@ fn group_marks<'t>(
         match entry_of_hunk(commits, hunk) {
             Some((commit, Entry::File(file), id)) => {
                 let index = index_of(&mut changes, &commit.change, commit);
+
                 match changes[index].files.last_mut() {
                     Some(marks) if marks.path == file.path => marks.hunks.push(id),
                     _ => changes[index].files.push(FileMarks {
@@ -804,6 +839,7 @@ fn group_marks<'t>(
             }
             Some((commit, Entry::Description(description), _)) if !description.is_empty() => {
                 let index = index_of(&mut changes, &commit.change, commit);
+
                 match changes[index].description_hash {
                     None => changes[index].description_hash = Some(description.hash),
                     // Divergent copies share a change ID and can have different descriptions.
@@ -835,6 +871,7 @@ fn entry_of_hunk<'c>(
     let Key::Hunk(&id) = hunk.key() else {
         return None;
     };
+
     let commit = commits.get(hunk.ancestor(Level::Commit)?.index_in_parent())?;
 
     Some((commit, commit.entry(hunk.parent()?.index_in_parent())?, id))

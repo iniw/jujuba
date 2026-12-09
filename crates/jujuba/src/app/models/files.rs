@@ -85,6 +85,7 @@ impl<'a> FilesPane<'a> {
                     // A folder holds consecutive entries.
                     progress: self.progress.map(|progress| {
                         let first = folder.first().index_in_parent();
+
                         progress.entries(first..first + folder.entries().len())
                     }),
                     state: RowState {
@@ -159,6 +160,7 @@ impl<'a> PaneModel for FilesPane<'a> {
         FilesHeader {
             shown: FilesPaneLines::commit(self.app).map(|(commit, model)| {
                 let changes = model.changes();
+
                 ShownCommits {
                     count: changes.len(),
                     range: match changes {

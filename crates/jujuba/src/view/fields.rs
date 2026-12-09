@@ -47,16 +47,20 @@ pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(St
         .into_iter()
         .zip(widths)
         .filter_map(|(field, width)| Some((field, width?)));
+
     for (field, width) in kept {
         let part = &mut parts[field.kind.part() as usize];
+
         if !part.is_empty() {
             part.push((separator.to_owned(), separator_style));
         }
+
         part.extend(match field.cut() {
             Some(Cut::LastParts { .. }) => cut_last_parts(field.spans, width),
             _ => cut(field.spans, width),
         });
     }
+
     let [start_width, middle_width, end_width] = parts.each_ref().map(|part| width_of(part));
 
     // The fit leaves at least a gap between the parts, unless a part is alone and wider than the row. It then starts at
@@ -67,6 +71,7 @@ pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(St
         0 => inner,
         _ => end_start.saturating_sub(gap),
     };
+
     let centred = (width.saturating_sub(middle_width) / 2).saturating_sub(start);
     let middle_start = centred.min(highest.saturating_sub(middle_width)).max(lowest);
 
@@ -76,12 +81,15 @@ pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(St
         if part.is_empty() {
             continue;
         }
+
         if at > column {
             spans.extend(row.fill(at - column));
         }
+
         column = at + width_of(&part);
         spans.extend(part);
     }
+
     spans.push((" ".repeat(end), Style::new()));
     spans.retain(|(text, _)| !text.is_empty());
 
@@ -164,6 +172,7 @@ impl Field {
     /// A state of `spans`, padded to `width` columns, the width of the state's widest value.
     pub(crate) fn state(mut spans: Vec<(String, Style)>, width: usize) -> Self {
         let padding = width.saturating_sub(width_of(&spans));
+
         if padding > 0 {
             spans.push((" ".repeat(padding), Style::new()));
         }
@@ -368,6 +377,7 @@ pub(crate) fn fit(
         .multiunzip();
     let total = |widths: &[Option<usize>]| {
         let kept = widths.iter().flatten().count();
+
         widths.iter().flatten().sum::<usize>() + gap * kept.saturating_sub(1)
     };
 
@@ -388,12 +398,14 @@ pub(crate) fn fit(
             if alone {
                 break;
             }
+
             widths[lowest] = None;
             continue;
         };
 
         let without = total(&widths) - widths[cutting].unwrap_or_default();
         let room = width.saturating_sub(without);
+
         match cut {
             Cut::End if !alone && room >= MIN_CUT + CUT.width() => widths[cutting] = Some(room),
             Cut::LastParts { least } if alone || room >= least => widths[cutting] = Some(room.max(least)),
@@ -425,11 +437,14 @@ pub(crate) fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Sty
                 kept.push((taken, style));
                 break 'spans;
             }
+
             used += grapheme.width();
             taken.push_str(grapheme);
         }
+
         kept.push((taken, style));
     }
+
     let style = kept.last().map_or(Style::new(), |(_, style)| *style);
     kept.push((CUT.to_owned(), style));
 
@@ -450,15 +465,19 @@ pub(crate) fn cut_start<'a>(
             if width > room {
                 break;
             }
+
             room -= width;
             start = index;
         }
+
         kept.push((&text[start..], style));
         if start > 0 {
             break;
         }
     }
+
     kept.push((CUT, theme::DIM));
+
     kept.into_iter().rev()
 }
 
@@ -474,6 +493,7 @@ fn cut_last_parts(mut spans: Vec<(String, Style)>, width: usize) -> Vec<(String,
     while end > 1 && width_of(&spans[..=end]) + CUT.width() > width {
         end -= 2;
     }
+
     spans.truncate(end + 1);
     spans.push((CUT.to_owned(), theme::DIM));
 

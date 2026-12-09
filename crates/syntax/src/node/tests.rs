@@ -15,6 +15,7 @@ use crate::{Language, Node, Tree};
 
 fn parse(language: Language, text: &str) -> Tree {
     let deadline = Instant::now() + Duration::from_secs(600);
+
     Tree::parse(language, text.into(), deadline, &AtomicBool::new(false)).unwrap()
 }
 
@@ -27,6 +28,7 @@ fn children_of_first<'tree>(node: Node<'tree>, kind: &str) -> Option<Vec<(&'tree
                 .collect(),
         );
     }
+
     node.children().find_map(|child| children_of_first(child, kind))
 }
 
@@ -66,8 +68,10 @@ fn checked_walk(tree: &Tree) -> Vec<(&str, &str)> {
             );
             end = child_range.end;
         }
+
         stack.extend(children.into_iter().rev());
     }
+
     nodes
 }
 
@@ -156,6 +160,7 @@ fn tokens_of_the_trees(tree: &Tree) -> Vec<Token> {
                 .or_default()
                 .push(injection.range.clone());
         }
+
         layers.extend(injected);
 
         // The leaves under a node that an injection's text comes from lie in the injection's text, unless they are
@@ -172,12 +177,15 @@ fn tokens_of_the_trees(tree: &Tree) -> Vec<Token> {
                     && !node
                         .children()
                         .any(|child| (child.byte_range(), child.kind_id()) == identity);
+
                 if is_host {
                     hosts.push(identity);
                 }
+
                 nodes.extend(node.children().map(|child| (child, hosts.clone())));
                 continue;
             }
+
             for range in &ranges {
                 let cut = node_range.start.max(range.start)..node_range.end.min(range.end);
                 let replaced = injections.iter().any(|injection| {
@@ -185,13 +193,16 @@ fn tokens_of_the_trees(tree: &Tree) -> Vec<Token> {
                         && injection.range.start <= cut.start
                         && cut.end <= injection.range.end
                 });
+
                 if cut.start < cut.end && !replaced {
                     tokens.push((format!("{layer:?}"), node.kind().to_owned(), cut));
                 }
             }
         }
     }
+
     tokens.sort_unstable_by(|a, b| (a.2.start, a.2.end, &a.0, &a.1).cmp(&(b.2.start, b.2.end, &b.0, &b.1)));
+
     tokens
 }
 
@@ -204,9 +215,12 @@ fn tokens_of_the_walk(tree: &Tree) -> Vec<Token> {
         if node.node.child_count() == 0 && node.range.start < node.range.end {
             tokens.push((format!("{:?}", node.layer), node.kind().to_owned(), node.range.clone()));
         }
+
         stack.extend(node.children());
     }
+
     tokens.sort_unstable_by(|a, b| (a.2.start, a.2.end, &a.0, &a.1).cmp(&(b.2.start, b.2.end, &b.0, &b.1)));
+
     tokens
 }
 
@@ -329,6 +343,7 @@ fn check_children_from(tree: &Tree) -> Result<(), TestCaseError> {
             .map(|child| (child.kind(), child.byte_range()))
             .collect_vec();
         prop_assert_eq!(node.has_children(), !children.is_empty());
+
         for byte in node.byte_range().start..=node.byte_range().end {
             let expected = children
                 .iter()
@@ -341,8 +356,10 @@ fn check_children_from(tree: &Tree) -> Result<(), TestCaseError> {
                 .collect_vec();
             prop_assert_eq!(from, expected, "{} {:?} from {}", node.kind(), node.byte_range(), byte);
         }
+
         stack.extend(node.children());
     }
+
     Ok(())
 }
 
@@ -470,13 +487,16 @@ fn errors_and_missing_nodes() {
     let tree = parse(Language::Rust, "fn f(a: ) {}\nfn g( {\n");
     let mut stack = vec![tree.root()];
     let (mut errors, mut missing) = (Vec::new(), Vec::new());
+
     while let Some(node) = stack.pop() {
         if node.is_error() {
             errors.push(node.byte_range());
         }
+
         if node.is_missing() {
             missing.push((node.kind(), node.is_named(), node.byte_range()));
         }
+
         stack.extend(node.children());
     }
 
@@ -494,12 +514,14 @@ fn errors_of_injected_fragments_are_injected() {
     );
     let mut stack = vec![tree.root()];
     let (mut own, mut injected_errors) = (Vec::new(), 0);
+
     while let Some(node) = stack.pop() {
         if !node.is_injected() {
             own.push(node.kind());
         } else if node.is_error() || node.is_missing() {
             injected_errors += 1;
         }
+
         stack.extend(node.children());
     }
 

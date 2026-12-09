@@ -126,6 +126,7 @@ impl CommitProgress {
                         let file = commits[index]
                             .files()
                             .binary_search_by(|file| file.path.cmp(&source.path));
+
                         file.ok()
                             .and_then(|file| stack.commit(index)?.files.get(file).copied())
                             .unwrap_or_else(Progress::unknown)
@@ -167,6 +168,7 @@ impl CommitProgress {
             if description.is_empty() {
                 return Progress::default();
             }
+
             match reviewed {
                 Some(reviewed) => reviewed.description_progress(description.hash),
                 None => Progress::unknown(),
@@ -186,6 +188,7 @@ impl CommitProgress {
                     .chain(&files)
                     .scan(Progress::default(), |sum, &progress| {
                         *sum = *sum + progress;
+
                         Some(*sum)
                     }),
             )

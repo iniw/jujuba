@@ -66,6 +66,7 @@ fn search_a_large_diff(bencher: Bencher) {
                 harness.keys(["v"]).await;
             });
             harness.handle(key(KeyCode::Char('a')));
+
             runtime.block_on(harness.next_result())
         })
         .bench_local_values(|matches| harness.borrow_mut().handle(matches));
@@ -150,6 +151,7 @@ fn diffs_after_a_wide_snapshot(bencher: Bencher) {
             next = 1 - next;
             let mut harness = harness.borrow_mut();
             harness.handle(Event::StackLoaded(Box::new(Ok(stacks[next].clone()))));
+
             let mut diffs = Vec::new();
             while diffs.len() < FILES {
                 match runtime.block_on(harness.next_result()) {
@@ -157,6 +159,7 @@ fn diffs_after_a_wide_snapshot(bencher: Bencher) {
                     other => harness.handle(other),
                 }
             }
+
             Event::Diffed(diffs)
         })
         .bench_local_values(|diffs| harness.borrow_mut().handle(diffs));
@@ -191,10 +194,12 @@ fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
     runtime.block_on(async {
         // From the working-copy commit to the first hunk of the large diff.
         harness.keys(["j", "l", "j", "l"]).await;
+
         for comment in 0..COMMENTS {
             if comment > 0 {
                 harness.keys(["j"]).await;
             }
+
             harness.keys(["cc"]).await;
             harness.type_text(&format!("Comment {comment}.")).await;
             harness.key(KeyCode::Enter).await;
@@ -218,6 +223,7 @@ fn launch_with_wide_snapshots() -> (TestRepo, tokio::runtime::Runtime, TestApp, 
             for file in 0..FILES {
                 repo.write(&path(file), &text(file, version));
             }
+
             let snapshot = Notification {
                 repository_changed: false,
                 paths: ChangedPaths::Unknown,
@@ -225,6 +231,7 @@ fn launch_with_wide_snapshots() -> (TestRepo, tokio::runtime::Runtime, TestApp, 
             let stack = live.apply(snapshot).await.expect("the snapshot succeeds");
             stacks.push(stack.expect("the snapshot finds the new files"));
         }
+
         stacks
     });
     let stacks = <[Stack; 2]>::try_from(stacks).expect("the loop takes two snapshots");
@@ -257,6 +264,7 @@ fn build() -> TestRepo {
         (0..LARGE_LINES)
             .map(|index| {
                 let marker = if changed && index % 10 == 0 { "changed" } else { "line" };
+
                 format!("    let value_{index} = compute({marker}, {index});\n")
             })
             .collect()
@@ -266,6 +274,7 @@ fn build() -> TestRepo {
             .iter()
             .map(|(path, content)| (*path, Some(content.as_str())))
             .collect_vec();
+
         repo.commit(parents, description, &changes)
     };
     let all = |version| {
@@ -282,11 +291,13 @@ fn build() -> TestRepo {
         let contents = (0..FILES_PER_COMMIT)
             .map(|index| {
                 let file = (version * 7 + index) % FILES;
+
                 (paths[file].as_str(), text(file, version))
             })
             .collect_vec();
         parent = commit(&[&parent], &format!("commit {version}"), &contents);
     }
+
     parent = commit(&[&parent], "change every file", &all(COMMITS + 1));
     parent = commit(&[&parent], "change every tenth line", &[("large.rs", large(true))]);
     let working_copy = commit(&[&parent], "the agent's work", &[]);

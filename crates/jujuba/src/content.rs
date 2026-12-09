@@ -150,6 +150,7 @@ impl Version<'_> {
             FileKind::Submodule => 3,
             FileKind::Conflict => 4,
         };
+
         let id: &[u8] = self.content.id.as_ref();
 
         [id, &[kind]].concat()
@@ -212,6 +213,7 @@ impl PreparedDiff {
                         old: old_text,
                         new: new_text,
                     };
+
                     (ShapeBody::Text(shape), Some(text))
                 }
                 Err(_) => (whole(WholeReason::TooLarge), None),
@@ -237,6 +239,7 @@ impl PreparedDiff {
             ShapeBody::Text(shape) => shape.signs.len(),
             ShapeBody::Whole { .. } => 0,
         };
+
         let texts = self.text.as_ref().map_or(0, |text| text.old.len() + text.new.len());
 
         // A row costs about 40 bytes: its sign, token count and side-by-side row in the shape, and its line in the
@@ -396,6 +399,7 @@ impl DiffShape {
         else {
             return None;
         };
+
         let sizes = match (old_size, new_size) {
             (Some(old), Some(new)) => format!(
                 "{} → {}",
@@ -411,6 +415,7 @@ impl DiffShape {
             Some(mode) if *reason == WholeReason::NoTextChange => mode.label(),
             _ => reason.note(),
         };
+
         Some(format!("{note} · {sizes}"))
     }
 
@@ -494,9 +499,11 @@ impl DiffShape {
                         RowKind::Context { .. } => None,
                         RowKind::Added { new } => {
                             let mut line = new.index();
+
                             changes.iter().position(|changes| match changes.old_line(line) {
                                 Some(old) => {
                                     line = old;
+
                                     false
                                 }
                                 None => true,
@@ -504,9 +511,11 @@ impl DiffShape {
                         }
                         RowKind::Removed { old } => {
                             let mut line = old.index();
+
                             changes.iter().rposition(|changes| match changes.new_line(line) {
                                 Some(new) => {
                                     line = new;
+
                                     false
                                 }
                                 None => true,
@@ -516,6 +525,7 @@ impl DiffShape {
                     .collect_vec();
                 found.sort_unstable();
                 found.dedup();
+
                 if found.is_empty() { every() } else { found }
             })
             .chain(mode_commit())
@@ -608,27 +618,33 @@ impl TextShape {
                 let start = signs.len();
                 let mut line_counts = HunkLineCounts::default();
                 is_crlf.clear();
+
                 for row in hunk.rows() {
                     is_crlf.push(row.ending == LineEnding::CrLf);
                     signs.push(match row.kind {
                         RowKind::Context { .. } => {
                             line_counts.context += 1;
+
                             Sign::Context
                         }
                         RowKind::Removed { .. } => {
                             line_counts.removed += 1;
+
                             Sign::Removed
                         }
                         RowKind::Added { .. } => {
                             line_counts.added += 1;
+
                             Sign::Added
                         }
                     });
                     token_counts.push(limits.token_count(row.text).unwrap_or_else(|| {
                         has_long_lines = true;
+
                         0
                     }));
                 }
+
                 let split_start = split_rows.len();
                 lay_out_side_by_side(
                     &signs[start..],
@@ -649,6 +665,7 @@ impl TextShape {
                         crlf_rows.push(index(start) + crlf);
                     }
                 }
+
                 HunkShape {
                     id: hunk.id(),
                     old_start: hunk.old_lines().start,
@@ -694,6 +711,7 @@ impl TextShape {
             .map(move |sign| match sign {
                 Sign::Context => {
                     (old, new) = (old + 1, new + 1);
+
                     RowKind::Context {
                         old: LineNumber::from_index(old - 1),
                         new: LineNumber::from_index(new - 1),
@@ -701,12 +719,14 @@ impl TextShape {
                 }
                 Sign::Removed => {
                     old += 1;
+
                     RowKind::Removed {
                         old: LineNumber::from_index(old - 1),
                     }
                 }
                 Sign::Added => {
                     new += 1;
+
                     RowKind::Added {
                         new: LineNumber::from_index(new - 1),
                     }
@@ -737,6 +757,7 @@ impl TextShape {
                     }
                 }
             }
+
             changes.extend(change);
         }
 
@@ -776,6 +797,7 @@ impl HunkShape {
     pub(crate) fn header(&self) -> String {
         let side = |start: LineNumber, count: u32| {
             let start = if count == 0 { start.get() - 1 } else { start.get() };
+
             format!("{start},{count}")
         };
         let HunkLineCounts {
@@ -916,6 +938,7 @@ fn lay_out_side_by_side(
             }));
             continue;
         }
+
         let mut next_added = added.start;
         for line in removed {
             match partner(line) {
@@ -927,6 +950,7 @@ fn lay_out_side_by_side(
                 None => split_rows.push(row(Some(line), None)),
             }
         }
+
         split_rows.extend((next_added..added.end).map(|line| row(None, Some(line))));
     }
 }

@@ -75,9 +75,11 @@ fn _assert_futures_are_send(
     assert_send(workspace.open_live(Range::default()));
     assert_send(live.apply(Notification::default()));
     assert_send(live.set_range(Range::default()));
+
     if let Some(tracking) = live.take_copy_tracking() {
         assert_send(tracking.run());
     }
+
     assert_send(workspace.read(path, version, 0));
     assert_send(workspace.read_content(path, &version.content_id(), 0));
     assert_send(stack.diff(0..=0));

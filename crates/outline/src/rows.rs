@@ -37,6 +37,7 @@ impl Folds {
         if self.is_closed(&directory) {
             return false;
         }
+
         Arc::make_mut(&mut self.closed).insert(directory)
     }
 
@@ -45,6 +46,7 @@ impl Folds {
         if !self.is_closed(directory) {
             return false;
         }
+
         Arc::make_mut(&mut self.closed).remove(directory)
     }
 
@@ -92,9 +94,11 @@ impl Folds {
         let start = row.range().start;
         // The folders that start with the row and hold it come right before it, the outermost first.
         let mut starting = tree.folders_starting_at(start);
+
         if let Part::Folder(folder) = row {
             starting.end = folder.index();
         }
+
         if self.layout == FileLayout::Tree
             && let Some(innermost) = starting.next_back()
         {
@@ -138,6 +142,7 @@ impl Folds {
     fn first_row_at<'t, H>(&self, commit: Node<'t, H>, entry: u32, after: Option<Folder<'t, H>>) -> Part<'t, H> {
         let tree = commit.tree();
         let mut starting = tree.folders_starting_at(entry);
+
         if let Some(after) = after {
             starting.start = after.index() + 1;
         }

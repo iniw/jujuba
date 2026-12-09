@@ -21,9 +21,11 @@ async fn a_repository_has_the_config_id_that_jj_finds(#[case] existing: Option<&
         .expect("the workspace exists")
         .join(".jj")
         .join("repo");
+
     if let Some(id) = existing {
         fs::write(repo_path.join("config-id"), id).expect("the config ID can be written");
     }
+
     let repo_configs = TempDir::new().expect("the temporary directory can be created");
     let config = Config::from_environment()
         .with_user_config([])
@@ -37,6 +39,7 @@ async fn a_repository_has_the_config_id_that_jj_finds(#[case] existing: Option<&
     if let Some(existing) = existing {
         assert_eq!(id, existing);
     }
+
     // `jj` finds the repository's config through `maybe_load_config`, which creates nothing for an ID whose directory
     // exists, and warns when it creates something.
     let loaded = SecureConfig::new_repo(repo_path)

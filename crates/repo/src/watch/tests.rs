@@ -90,6 +90,7 @@ async fn the_watcher_ignores_the_files_of_jj_and_git() {
     repo.write("a", "a\n");
 
     let notifications = notifications_until(&receiver, |notification| reports(notification, "a"));
+
     for notification in notifications {
         let Notification {
             repository_changed: false,

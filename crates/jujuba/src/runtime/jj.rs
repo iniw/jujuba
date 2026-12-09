@@ -45,6 +45,7 @@ pub(super) fn spawn(
         let mut current = match open(&path, config.clone()).await {
             Ok((opened, info)) => {
                 job.send(Event::WorkspaceOpened(Ok(info)));
+
                 opened
             }
             Err(error) => return job.send(Event::WorkspaceOpened(Err(error))),
@@ -56,6 +57,7 @@ pub(super) fn spawn(
         // The watcher starts before the stack loads, so that no change between the two goes unnoticed.
         let watch = |workspace: &Workspace, job: &Job| {
             let (notifications, outbox) = (notifications.clone(), outbox.clone());
+
             workspace
                 .watch(move |notification| {
                     let _ = notifications.send((notification, outbox.start()));
@@ -84,6 +86,7 @@ pub(super) fn spawn(
                     Command::Review(range) => new_range = Some(range),
                     Command::Switch { path, range } => switch = Some((path, range)),
                 }
+
                 jobs.push(job);
             };
 
@@ -110,6 +113,7 @@ pub(super) fn spawn(
             while let Ok((received, job)) = received_commands.try_recv() {
                 command(received, job, &mut jobs);
             }
+
             while let Ok((received, job)) = received_notifications.try_recv() {
                 merge(&mut notification, received, &job);
                 jobs.push(job);
@@ -170,6 +174,7 @@ async fn open(path: &Path, config: Config) -> Result<(Workspace, WorkspaceInfo),
 fn merge(notification: &mut Notification, received: Result<Notification, WatchError>, job: &Job) {
     let received = received.unwrap_or_else(|error| {
         job.send(Event::WatchFailed(error));
+
         Notification {
             repository_changed: true,
             paths: ChangedPaths::Unknown,
@@ -198,6 +203,7 @@ async fn update(
                 .await
                 .map(|opened| live.insert(opened).stack().clone()),
         };
+
         // A range that failed to load leaves the live stack on the range before it.
         let stack = stack.map_err(|error| failure(error, live.as_ref()));
         job.send(Event::StackLoaded(Box::new(stack)));
@@ -208,6 +214,7 @@ async fn update(
         // The app hasn't asked for a range yet, and the first one loads everything anyway.
         return;
     };
+
     // `None` means that the stack still shows the same.
     if let Some(result) = live.apply(notification).await.transpose() {
         let result = result.map_err(|error| failure(error, Some(live)));

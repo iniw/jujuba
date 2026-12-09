@@ -69,6 +69,7 @@ impl Item{index} {{
                 )
                 .expect("writing to a `String` succeeds");
             }
+
             text.into()
         });
         static MARKDOWN: LazyLock<Arc<str>> = LazyLock::new(|| {
@@ -102,6 +103,7 @@ echo {index} | wc -l
                 )
                 .expect("writing to a `String` succeeds");
             }
+
             text.into()
         });
 
@@ -118,6 +120,7 @@ echo {index} | wc -l
 
 fn parse(language: Language, text: Arc<str>) -> Tree {
     let deadline = Instant::now() + Duration::from_secs(60);
+
     Tree::parse(language, text, deadline, &AtomicBool::new(false)).expect("the input parses before the deadline")
 }
 
@@ -208,6 +211,7 @@ fn walk_the_whole_tree(bencher: Bencher, input: Input) {
             count += 1;
             nodes.extend(node.children());
         }
+
         count
     });
 }
@@ -225,6 +229,7 @@ fn seek_the_leaf_in_the_middle(bencher: Bencher, input: Input) {
             node = child;
             depth += 1;
         }
+
         depth
     });
 }
@@ -249,6 +254,7 @@ fn walk_50_lines(bencher: Bencher, input: Input) {
                     .take_while(|child| child.byte_range().start < end),
             );
         }
+
         count
     });
 }
@@ -270,6 +276,7 @@ fn seek_the_leaf_in_the_middle_of(bencher: Bencher, seek: Seek) {
     let text: String = match seek {
         Seek::LongList => {
             let elements = (0..340_000).map(|index| index.to_string()).join(", ");
+
             format!("const L: [u32; 340000] = [{elements}];\n")
         }
         Seek::ManyInjections => (0..3_000)
@@ -285,6 +292,7 @@ fn seek_the_leaf_in_the_middle_of(bencher: Bencher, seek: Seek) {
             node = child;
             depth += 1;
         }
+
         depth
     });
 }

@@ -53,6 +53,7 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) 
 
     draw_pane(app, frame, &pane, header, column, |line| {
         let mut drawn = DrawnLine::default();
+
         match line {
             // A row shows the commit's node in the graph, its change ID and its title, in the colours of `jj log`.
             StackLine::Commit {
@@ -70,19 +71,23 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) 
                     true => (("@", theme::WORKING_COPY_NODE), theme::WORKING_COPY_CHANGE_PREFIX),
                     false => (("○", Style::new()), theme::CHANGE_PREFIX),
                 };
+
                 if is_working_copy {
                     drawn.style = theme::WORKING_COPY;
                 }
+
                 let placeholder = match (is_empty, is_working_copy) {
                     (false, _) => theme::DESCRIPTION_PLACEHOLDER,
                     (true, false) => theme::EMPTY_DESCRIPTION_PLACEHOLDER,
                     (true, true) => theme::WORKING_COPY_EMPTY_DESCRIPTION_PLACEHOLDER,
                 };
+
                 drawn.push_commit(graph, node, change, prefix_style);
                 // The label ends with the title, the description's first line, whose matches it highlights.
                 let title_start = drawn.label.len();
                 let (title, title_style) = display_title(title, placeholder);
                 drawn.push(title, title_style);
+
                 DrawnLine {
                     matches: title_matches
                         .iter()
@@ -108,6 +113,7 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) 
                     false => display_title(title, theme::DESCRIPTION_PLACEHOLDER),
                 };
                 drawn.push(title, title_style);
+
                 drawn
             }
             // A comment shows under the row of its commit, after the graph's edges that go on below the row.
@@ -138,11 +144,13 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect, column: u16) 
             depth: line.depth(),
             ..DrawnLine::default()
         };
+
         if let Some(row) = line.row() {
             drawn.progress = row.progress;
             drawn.state = row.state;
             drawn.pulse = row.pulse;
         }
+
         match line {
             FilesLine::Description { .. } => drawn.label.push_str("description"),
             FilesLine::File {
@@ -228,19 +236,25 @@ impl DrawnLine<'_> {
             let mut end = 0;
             for (start, cell) in graph.match_indices([GRAPH_COMMIT, GRAPH_ELIDED]) {
                 self.push(&graph[end..start], Style::new());
+
                 if cell.starts_with(GRAPH_COMMIT) {
                     self.push(node.0, node.1);
                 } else {
                     self.push(cell, theme::ELIDED);
                 }
+
                 end = start + cell.len();
             }
+
             self.push(&graph[end..], Style::new());
         }
+
         self.push(" ", Style::new());
+
         for (text, style) in fields::change_id(change.id.as_ref(), change.prefix_len, prefix_style) {
             self.push(&text, style);
         }
+
         self.push(" ", Style::new());
     }
 }
@@ -263,6 +277,7 @@ fn files_header(app: &App, header: FilesHeader<'_>) -> Vec<Field> {
     } else if let Some(authored) = shown.authored {
         fields.push(Field::age(authored, app.now().timestamp));
     }
+
     fields.push(Field::count(shown.files, "file"));
     fields.push(Field::lines(shown.lines));
     fields.extend(shown.progress.map(Field::progress));
@@ -285,6 +300,7 @@ fn draw_pane<'a, P: PaneModel>(
     if pane.is_empty() {
         return 0;
     }
+
     Scrollbar {
         count: pane.len() as u32,
         first: pane_frame.first,
@@ -297,6 +313,7 @@ fn draw_pane<'a, P: PaneModel>(
     for (y, line) in pane.visible() {
         let line = drawn(line);
         let row = Rect { y, height: 1, ..body };
+
         if line.state.holds_position {
             buffer.set_style(row, theme::POSITION);
         } else if line.state.is_selected {
@@ -304,6 +321,7 @@ fn draw_pane<'a, P: PaneModel>(
         }
 
         let (fixed, viewport) = text::Viewport::with_gutter(buffer, row, pane_frame.gutter_width, column);
+
         if let Some(progress) = line.progress {
             let count = progress.to_string();
             let width = u16::try_from(count.len()).unwrap_or(u16::MAX).min(fixed.width);
@@ -314,11 +332,13 @@ fn draw_pane<'a, P: PaneModel>(
             };
             text::write(buffer, counter, &count, |_| theme::progress(progress, theme::DIM));
         }
+
         if line.separator {
             let label = text::from_column(viewport.area, viewport.area.x.saturating_add(1));
             text::write(buffer, label, &"─".repeat(usize::from(label.width)), |_| theme::DIM);
             continue;
         }
+
         // The indentation and label occupy the same scrollable row. Cap the indentation so that deep trees
         // still show their names at the left edge.
         let indent = 1 + line.depth.saturating_mul(2).min(usize::from(row.width / 3));
@@ -329,6 +349,7 @@ fn draw_pane<'a, P: PaneModel>(
             comments::draw_line(buffer, label, comment, &line.label, &mut bound);
             continue;
         }
+
         text::write_scrolled(
             buffer,
             label.area,
@@ -341,6 +362,7 @@ fn draw_pane<'a, P: PaneModel>(
                     .iter()
                     .find(|(bytes, _)| bytes.contains(&byte))
                     .map_or(line.style, |&(_, style)| line.style.patch(style));
+
                 if line.matches.iter().any(|range| range.contains(&byte)) {
                     style.patch(theme::SEARCH_MATCH)
                 } else {
@@ -348,6 +370,7 @@ fn draw_pane<'a, P: PaneModel>(
                 }
             },
         );
+
         if let Some(pulse) = line.pulse {
             pulse::draw(buffer, row, pulse.progress(), app.truecolor());
         }
@@ -360,6 +383,7 @@ fn draw_pane<'a, P: PaneModel>(
 fn suffix_matches(matches: &[Range<u32>], start: usize) -> impl Iterator<Item = Range<usize>> + '_ {
     matches.iter().filter_map(move |bytes| {
         let bytes = (bytes.start as usize).max(start) - start..(bytes.end as usize).saturating_sub(start);
+
         (!bytes.is_empty()).then_some(bytes)
     })
 }

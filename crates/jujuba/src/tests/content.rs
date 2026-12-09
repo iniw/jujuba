@@ -165,6 +165,7 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
             .expect("the diff shows the line");
         let start = line.text.find(snippet).expect("the line has the snippet");
         let range = start..start + snippet.len();
+
         match line.changed {
             RowHighlight::WholeLine => true,
             RowHighlight::Ranges(ranges) => ranges.iter().any(|changed| changed.start <= range.start && changed.end >= range.end),

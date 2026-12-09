@@ -24,20 +24,24 @@ async fn every_pane_draws_at_any_size_down_to_one_cell() {
                 app.resize(width, height);
             }
         }
+
         app.resize(120, 40);
     };
     // The commit, a file, a hunk, the notices of a wrap and of unmapped keys, the comment editor, the comments list and
     // the keymaps menu. In the diff pane's settings menu, `b` works only in the stack pane and `f` isn't mapped, so
     // ` b` and ` f` only close the menu.
     draw_all_sizes(&mut app);
+
     for keys in ["lj", "l", "j", "[", "<esc>"] {
         app.keys([keys]).await;
         draw_all_sizes(&mut app);
     }
+
     app.keys(["cc"]).await;
     app.type_text("a comment").await;
     draw_all_sizes(&mut app);
     app.keys(["<enter>"]).await;
+
     for keys in ["sc", "<esc>", " b", "<esc>", " f", "<esc>", "?", "<esc>"] {
         app.keys([keys]).await;
         draw_all_sizes(&mut app);
@@ -55,6 +59,7 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
     for code in ['%', 'l', 'j'] {
         app.key_ahead(KeyCode::Char(code));
     }
+
     app.key_ahead(KeyCode::Esc);
     app.settle().await;
     assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("m"))]);
@@ -62,6 +67,7 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
     for code in ['%', 'l', 'j', 'q'] {
         app.key_ahead(KeyCode::Char(code));
     }
+
     assert!(app.has_quit());
 }
 
@@ -78,6 +84,7 @@ async fn a_range_whose_files_failed_to_list_shows_the_error() {
     let Some(Event::FilesListed { id, .. }) = held.into_iter().next() else {
         unreachable!("`hold_events` returns the listing");
     };
+
     let error = repo::BackendError::Other("the object is missing".into());
     app.handle(Event::FilesListed { id, result: Err(error) });
     app.settle().await;
@@ -118,6 +125,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 
     // The agent rewrites the first file of the working-copy commit, the newer one, which shows alone.
     app.keys(["l", "zg", "<esc>", "jj"]).await;
+
     for rewrite in 0..4 {
         let marker = format!("fn rewrite_{rewrite}");
         let above: String = (0..rewrite).map(|line| format!("fn above_{line}() {{}}\n")).collect();
@@ -131,6 +139,7 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
         )
         .await;
     }
+
     assert!(
         frames.is_empty(),
         "{} frames without syntax after a rewrite:\n{}",
@@ -178,19 +187,23 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
         for (code, _) in parse_keys(keys) {
             app.press_checking_frames(code, &mut regressions).await;
         }
+
         let screen = app.screen();
         assert!(screen.contains(expected), "after {keys:?}:\n{screen}");
     }
+
     if let Some(text) = click {
         let position = app.position_of(text).expect("the screen shows the text");
         let mut complete = app.incompleteness().is_none();
         let mut check = |app: &mut TestApp| {
             let incomplete = app.incompleteness();
+
             if let Some(reason) = &incomplete
                 && complete
             {
                 regressions.push(format!("after the click, {reason}"));
             }
+
             complete = incomplete.is_none();
         };
         app.mouse(MouseEventKind::Down(MouseButton::Left), position);
@@ -238,6 +251,7 @@ async fn a_wake_that_changes_nothing_on_the_screen_draws_no_frame() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.send_key(KeyCode::Char('j'), KeyModifiers::NONE);
+
     while let Some(event) = tokio::time::timeout(TIMEOUT, app.session.next_event_or_idle())
         .await
         .expect("the work of the key ends in time")
@@ -268,6 +282,7 @@ async fn a_listing_ahead_of_time_draws_no_frame() {
     // A write to the working copy lists the evolution of the selected commit again, and the files of the newest
     // version.
     repo.write("c", "c\n");
+
     let mut listed = Vec::new();
     while listed.len() < 2 {
         let event = app
@@ -282,6 +297,7 @@ async fn a_listing_ahead_of_time_draws_no_frame() {
                 continue;
             }
         };
+
         app.draw();
         app.session.handle(event);
         listed.push((name, app.session.needs_redraw()));
@@ -302,18 +318,22 @@ async fn a_listing_that_the_app_already_took_draws_no_frame() {
     // version, which the app prepares.
     repo.write("c", "c\n");
     let (mut files, mut evolution) = (None, None);
+
     while files.is_none() || evolution.is_none() {
         let event = app
             .next_event(Instant::now() + TIMEOUT)
             .await
             .expect("the listings arrive in time");
+
         match &event {
             Event::FilesListed { id, .. } => files = Some(*id),
             Event::EvolutionListed { id, .. } => evolution = Some(*id),
             _ => {}
         }
+
         app.handle(event);
     }
+
     app.settle().await;
     let (Some(files), Some(evolution)) = (files, evolution) else {
         unreachable!("the loop ends once both arrived");
@@ -345,11 +365,13 @@ async fn a_file_that_the_agent_adds_shows_complete_in_its_first_frame() {
         |screen| screen.contains("fn new_file"),
         |app| {
             let incomplete = app.incompleteness();
+
             if let Some(reason) = &incomplete
                 && complete
             {
                 regressions.push(reason.clone());
             }
+
             complete = incomplete.is_none();
         },
     )
@@ -379,11 +401,13 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
     for event in held {
         app.handle(event);
     }
+
     while !app.session.is_idle() {
         if let Some(event) = app.session.next_event_or_idle().await {
             app.handle(event);
         }
     }
+
     assert!(app.diff_texts().iter().any(|line| line.text.contains("fn new_file")));
     assert_eq!(app.incompleteness(), None);
 }
@@ -392,6 +416,7 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
 fn panes(app: &mut TestApp) -> String {
     let screen = app.screen().to_string();
     let lines = screen.lines().collect_vec();
+
     lines[..lines.len() - 1].join("\n")
 }
 
@@ -411,6 +436,7 @@ async fn the_panes_draw_a_reload_whose_diffs_are_late_once_the_hold_ends() {
         let event = app.session.skip_to_next_timer().expect("the app waits for a timer");
         app.handle(event);
     }
+
     let screen = app.screen();
     assert!(screen.contains("new.rs"), "{screen}");
     assert!(app.incompleteness().is_some(), "{screen}");
@@ -473,6 +499,7 @@ impl TestApp {
                 f == "f" && n == "n" && space == " " && style.fg != keyword
             })
         });
+
         if plain {
             frames.push(self.screen().to_string());
         }
@@ -506,11 +533,13 @@ impl TestApp {
         self.key_ahead(code);
         let mut check = |app: &mut Self| {
             let incomplete = app.incompleteness();
+
             if let Some(reason) = &incomplete
                 && complete
             {
                 regressions.push(format!("after {code:?}, {reason}"));
             }
+
             complete = incomplete.is_none();
         };
         check(self);

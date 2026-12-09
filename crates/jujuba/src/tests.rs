@@ -160,6 +160,7 @@ impl TestApp {
             for (code, modifiers) in parse_keys(group.as_ref()) {
                 self.send_key(code, modifiers);
             }
+
             self.settle().await;
         }
     }
@@ -186,6 +187,7 @@ impl TestApp {
             };
             self.send_key(code, KeyModifiers::NONE);
         }
+
         self.settle().await;
     }
 
@@ -228,6 +230,7 @@ impl TestApp {
             .now_or_never()
             .expect("the harness's host does its work at once");
         self.quit |= flow.is_break();
+
         if self.session.needs_redraw() {
             self.draw();
         }
@@ -249,6 +252,7 @@ impl TestApp {
     /// If `done` doesn't accept the screen within the timeout.
     pub async fn wait_until(&mut self, mut done: impl FnMut(&Screen) -> bool) -> Screen {
         let deadline = Instant::now() + TIMEOUT;
+
         loop {
             let screen = self.screen();
             if done(&screen) {
@@ -269,6 +273,7 @@ impl TestApp {
     /// If `done` doesn't accept the state within the timeout.
     pub async fn wait_until_state(&mut self, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + TIMEOUT;
+
         loop {
             self.draw();
             if done(self) {
@@ -295,6 +300,7 @@ impl TestApp {
         mut check: impl FnMut(&mut Self),
     ) -> Screen {
         let deadline = Instant::now() + TIMEOUT;
+
         loop {
             let screen = self.screen();
             if done(&screen) {
@@ -307,6 +313,7 @@ impl TestApp {
             self.handle_queued(event);
             check(self);
         }
+
         self.settle_checking(check).await;
 
         self.screen()
@@ -320,6 +327,7 @@ impl TestApp {
     /// If no such event arrives within the timeout.
     pub async fn wait_for_event(&mut self, mut matches: impl FnMut(&Event) -> bool) {
         let deadline = Instant::now() + TIMEOUT;
+
         loop {
             let Some(event) = self.next_event(deadline).await else {
                 panic!("the event didn't arrive in time:\n{}", self.screen());
@@ -330,6 +338,7 @@ impl TestApp {
                 break;
             }
         }
+
         self.settle().await;
     }
 
@@ -352,9 +361,11 @@ impl TestApp {
     /// If the app is still busy after the timeout.
     pub async fn settle_checking(&mut self, mut check: impl FnMut(&mut Self)) {
         let deadline = Instant::now() + TIMEOUT;
+
         loop {
             let event = if !self.session.is_idle() {
                 let remaining = deadline.saturating_duration_since(Instant::now());
+
                 match tokio::time::timeout(remaining, self.session.next_event_or_idle()).await {
                     Ok(Some(event)) => event,
                     Ok(None) => continue,
@@ -365,6 +376,7 @@ impl TestApp {
                     Instant::now() < deadline,
                     "the app still waits for timers after {TIMEOUT:?}"
                 );
+
                 self.session.skip_to_next_timer().expect("the app waits for a timer")
             } else {
                 break;
@@ -455,6 +467,7 @@ impl TestApp {
     #[cfg(test)]
     pub(crate) fn menu_rows(&self, menu: keymap::Menu) -> Vec<keymap::MenuRow> {
         let state = self.state();
+
         state.modes().menu_rows(menu, |action| state.availability(action).is_ok())
     }
 
@@ -474,11 +487,13 @@ impl TestApp {
         loop {
             let event = self.next_result().await;
             let is_last = last(&event);
+
             if hold(&event) {
                 held.push(event);
             } else {
                 self.handle(event);
             }
+
             if is_last {
                 return held;
             }
@@ -504,15 +519,18 @@ impl TestApp {
                 |event| {
                     review |= matches!(event, Event::ReviewLoaded(_));
                     stack |= matches!(event, Event::StackLoaded(_));
+
                     review && stack
                 },
             )
             .await;
         // The sort is stable, so the stacks keep their order.
         events.sort_by_key(|event| matches!(event, Event::ReviewLoaded(_)) == stack_first);
+
         for event in events {
             app.handle(event);
         }
+
         app.settle().await;
 
         app
@@ -630,6 +648,7 @@ impl TestApp {
     /// the closed app saved its review and its view.
     pub async fn restart(self, root: &Path, state_dir: &Path) -> Self {
         self.close().await;
+
         Self::launch_in(root, state_dir).await
     }
 
@@ -651,9 +670,11 @@ impl TestApp {
                 .any(|cell| [SELECTION_BACKGROUND, POSITION_BACKGROUND].contains(&cell.bg));
             text.push(if selected { '▌' } else { ' ' });
             let start = text.len();
+
             for cell in row {
                 text.push_str(cell.symbol());
             }
+
             text.truncate(start + text[start..].trim_end().len());
             text.push('\n');
         }
@@ -666,6 +687,7 @@ impl TestApp {
         self.draw();
 
         let buffer = self.session.terminal().backend().buffer();
+
         buffer
             .content
             .chunks(usize::from(buffer.area.width))
@@ -694,13 +716,16 @@ impl TestApp {
         let width = usize::from(buffer.area.width);
         // The text of a row, and the byte where the symbol of each of its cells starts in the text.
         let (mut line, mut starts) = (String::new(), Vec::with_capacity(width));
+
         for (y, row) in (0..).zip(buffer.content.chunks(width)) {
             line.clear();
             starts.clear();
+
             for cell in row {
                 starts.push(line.len());
                 line.push_str(cell.symbol());
             }
+
             if let Some(byte) = line.find(text) {
                 let x = starts.partition_point(|&start| start <= byte) - 1;
                 return Some(Position::new(u16::try_from(x).ok()?, y));
@@ -770,6 +795,7 @@ impl TestApp {
             .now_or_never()
             .expect("the harness's host does its work at once");
         self.quit |= flow.is_break();
+
         if self.session.needs_redraw() {
             self.draw();
         }
@@ -804,6 +830,7 @@ impl TestApp {
         }
 
         let remaining = deadline.saturating_duration_since(Instant::now());
+
         tokio::time::timeout(remaining, self.session.next_event()).await.ok()
     }
 }
@@ -849,6 +876,7 @@ impl crate::Host<TestBackend> for Host {
         line: u32,
     ) -> Result<Result<(), EditorError>, Infallible> {
         self.opened.push((path, line));
+
         Ok(Ok(()))
     }
 
@@ -890,6 +918,7 @@ impl Screen {
                 line[left..].starts_with(&corner)
                     && line.get(left + corner.len()).is_none_or(|next| !next.is_alphanumeric())
             })?;
+
             Some((top, left))
         }) else {
             return Pane::default();
@@ -910,6 +939,7 @@ impl Screen {
                     .unwrap_or_default()
                     .iter()
                     .collect();
+
                 row.trim_end().to_owned()
             })
             .collect_vec();
@@ -965,6 +995,7 @@ pub(super) fn parse_keys(keys: &str) -> Vec<(KeyCode, KeyModifiers)> {
 /// Parses the contents of a `<...>` key token, such as `esc`, `enter` or `c-z`.
 fn parse_key_token(token: &str) -> (KeyCode, KeyModifiers) {
     let lower = token.to_ascii_lowercase();
+
     match lower.as_str() {
         "esc" => (KeyCode::Esc, KeyModifiers::NONE),
         "enter" | "cr" => (KeyCode::Enter, KeyModifiers::NONE),
@@ -993,6 +1024,7 @@ fn parse_key_token(token: &str) -> (KeyCode, KeyModifiers) {
             {
                 return (KeyCode::Char(character), KeyModifiers::ALT);
             }
+
             panic!("unknown key token <{token}>");
         }
     }

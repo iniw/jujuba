@@ -332,9 +332,11 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
     repo.write("a.rs", "fn a() { changed(); }\n");
     let held = app.reload_holding_diffs().await;
     app.key_ahead(KeyCode::Char('r'));
+
     for event in held {
         app.handle(event);
     }
+
     app.settle().await;
 
     // The user saw no part of the newest version.
@@ -396,10 +398,13 @@ async fn the_change_since_the_review_survives_a_restart_whose_marks_arrive_last(
             app.handle(event);
         }
     }
+
     assert!(!held.is_empty(), "the app loads the marks of the stack's changes");
+
     for event in held {
         app.handle(event);
     }
+
     app.settle().await;
 
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
@@ -671,6 +676,7 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
         app.keys(["["]).await;
         walked.push(app.selection().version);
     }
+
     let expected = places.iter().copied().map(Some).collect_vec();
     assert_eq!(walked, expected);
     app.keys(["["]).await;
@@ -688,6 +694,7 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
         app.keys(["]"]).await;
         walked.push(app.selection().version);
     }
+
     let back = places
         .iter()
         .rev()
@@ -804,6 +811,7 @@ async fn the_unreviewed_list_keeps_the_change_since_the_review_across_its_items(
 
     let step = |app: &TestApp| {
         let selection = app.selection();
+
         (selection.head.after_commit()[0].clone(), selection.version)
     };
     let mut shown = vec![step(&app)];

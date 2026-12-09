@@ -175,10 +175,12 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
     let launch = async || {
         let mut app = TestApp::launch(repo.root()).await;
         app.resize(120, 60);
+
         for (code, modifiers) in parse_keys(start) {
             app.send_key(code, modifiers);
             app.settle().await;
         }
+
         app
     };
     let mut app = launch().await;
@@ -188,6 +190,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             true => None,
             false => Some(RoundTrip::of(&mut app).await),
         };
+
         app.keys([setup]).await;
         let before = RoundTrip::of(&mut app).await;
         // A setup that changes nothing, such as a key that doesn't apply where the focus is, leaves no state for the
@@ -195,6 +198,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         if start.is_some_and(|start| start == before) {
             continue;
         }
+
         let extending = app.state().open_modes().any(|mode| mode == Mode::Extend);
         let focus = app.selection().focused;
         let mut changes = true;
@@ -206,12 +210,14 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             changes &= now != last;
             last = now;
         }
+
         if !changes || last == before {
             if !setup.is_empty() || last != before {
                 app = launch().await;
             }
             continue;
         }
+
         let modes = app.state().open_modes().collect_vec();
         let closed_extend_mode = extending
             && modes.first() == Some(&Mode::Tree)
@@ -219,9 +225,11 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             && !matches!(modes.last(), Some(Mode::Overlay(Overlay::Input(_))))
             && app.selection().focused != focus;
         app.keys([opposite]).await;
+
         if closed_extend_mode {
             app.keys(["v"]).await;
         }
+
         let after = RoundTrip::of(&mut app).await;
 
         if after != before {
@@ -235,6 +243,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
                 before.difference(&after),
             ));
         }
+
         // A setup leaves the app elsewhere, and so does a failed pair.
         if !setup.is_empty() || after != before {
             app = launch().await;
@@ -292,6 +301,7 @@ impl RoundTrip {
     /// The rows of `self` and `other` that differ, by their texts.
     fn difference(&self, other: &Self) -> String {
         let text = |row: &[(String, Style)]| row.iter().map(|(symbol, _)| symbol.as_str()).collect::<String>();
+
         self.rows
             .iter()
             .zip(&other.rows)
@@ -702,6 +712,7 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
         let files = names.iter().map(|name| (name.as_str(), Some("fn x() {}\n"))).collect_vec();
         parent = repo.commit(&[&parent], &format!("big {commit_index}"), &files);
     }
+
     let small = repo.commit(&[&parent], "small", &[("only.rs", Some("fn only() {}\n"))]);
     repo.edit(&small);
     let mut app = TestApp::launch(repo.root()).await;
@@ -897,6 +908,7 @@ async fn the_files_pane_keeps_both_ends_of_a_selection_across_closed_folders() {
     app.keys(["ljjj<bs>", "jvk"]).await;
     let selected = |app: &TestApp| {
         let frame = app.files_pane().frame();
+
         app.state().selected_lines(Pane::Files, u32::from(frame.body.height))
     };
     assert_eq!(selected(&app), Some(4..6));

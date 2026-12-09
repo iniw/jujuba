@@ -14,13 +14,16 @@ fn main() {
         if !directory.is_dir() {
             continue;
         }
+
         for file in fs::read_dir(&directory).expect("a directory of queries is readable") {
             let path = file.expect("a directory of queries is readable").path();
+
             if path.extension().is_some_and(|extension| extension == "scm") {
                 files.push(path);
             }
         }
     }
+
     files.sort();
 
     let mut arms = String::new();
@@ -30,6 +33,7 @@ fn main() {
         let (Some(directory), Some(kind)) = (directory, kind) else {
             panic!("the path of the query {} isn't UTF-8", path.display());
         };
+
         writeln!(
             arms,
             "        ({directory:?}, {kind:?}) => Some(include_str!({:?})),",
@@ -37,6 +41,7 @@ fn main() {
         )
         .expect("writing to a `String` succeeds");
     }
+
     let code = format!(
         "/// The text of the query of `kind`, such as `highlights`, in `directory` of the queries, if it exists.
 fn vendored_query(directory: &str, kind: &str) -> Option<&'static str> {{

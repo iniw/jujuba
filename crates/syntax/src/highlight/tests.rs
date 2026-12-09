@@ -12,6 +12,7 @@ use crate::{Kind, Language, Span, Tree};
 
 fn parse(language: Language, text: &str) -> Tree {
     let deadline = Instant::now() + Duration::from_secs(600);
+
     Tree::parse(language, text.into(), deadline, &AtomicBool::new(false)).unwrap()
 }
 
@@ -202,12 +203,14 @@ fn spans_of_the_range_and_of_the_whole_file(text: &str, range: Range<usize>) -> 
         .highlights(0..text.len())
         .filter_map(|span| {
             let cut = span.range.start.max(start)..span.range.end.min(end);
+
             (!cut.is_empty()).then_some(Span {
                 range: cut,
                 kind: span.kind,
             })
         })
         .collect_vec();
+
     (spans, cut)
 }
 

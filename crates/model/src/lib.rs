@@ -69,6 +69,7 @@ impl Ord for RepoPath {
             b'/' => 0,
             byte => u16::from(byte) + 1,
         };
+
         self.0.bytes().map(key).cmp(other.0.bytes().map(key))
     }
 }

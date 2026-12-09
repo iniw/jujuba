@@ -96,6 +96,7 @@ impl App {
     pub(super) fn view_state_loaded(&mut self, encoded: Option<&[u8]>) {
         let saved: Option<ViewState> = encoded.and_then(|encoded| postcard::from_bytes(encoded).ok());
         let state = &mut self.view_state;
+
         if let Some(saved) = &saved {
             if state.restores_reviewing
                 && let Some(reviewing) = &saved.reviewing
@@ -103,9 +104,11 @@ impl App {
                 self.reviewing = Reviewing::restore(reviewing);
                 self.effects.push(Effect::Review(self.reviewing.range()));
             }
+
             self.view_options = saved.view_options.clone();
             self.panes = Panes::new(Rect::from((Position::ORIGIN, self.size)), &self.view_options);
         }
+
         state.restores_reviewing = false;
         state.saved_view = saved.as_ref().and_then(|saved| saved.view.clone());
         state.startup = Startup::AwaitingStack {
@@ -131,6 +134,7 @@ impl App {
         if !self.shows_range() {
             return;
         }
+
         match &mut self.view_state.startup {
             Startup::AwaitingStore | Startup::Done => {}
             Startup::AwaitingStack { draft } => {
@@ -142,6 +146,7 @@ impl App {
                         // view.
                         self.modes.close_lists();
                         self.search = None;
+
                         Startup::Restoring {
                             view: Box::new(view),
                             draft,
@@ -156,15 +161,18 @@ impl App {
             Startup::Restoring { view, tried_search, .. } => {
                 let (selection, restores_search) = (view.selection.clone(), !mem::replace(tried_search, true));
                 let search = view.query.clone().filter(|_| restores_search);
+
                 if let Some((query, scope)) = search
                     && let Some(scope) = self.stack.as_ref().and_then(|stack| scope.restored(stack))
                 {
                     self.search_for(query, scope);
                 }
+
                 if self.restore_selection(&selection) {
                     let Startup::Restoring { view, draft, .. } = mem::take(&mut self.view_state.startup) else {
                         unreachable!("the start is restoring the view state");
                     };
+
                     self.restore_modes(*view, draft);
                     self.advance_startup();
                 }
@@ -178,6 +186,7 @@ impl App {
                 else {
                     unreachable!("the start is opening a list");
                 };
+
                 self.act(Action::OpenList(kind));
                 self.restore_draft(draft);
             }
@@ -185,6 +194,7 @@ impl App {
                 if !self.unreviewed_place_is_known() {
                     return;
                 }
+
                 self.view_state.startup = Startup::Done;
                 // The stack pane has the focus, so that the review starts from the commit, and `su` opens the list on
                 // the item. A review with nothing left to review stays on the first commit.
@@ -200,6 +210,7 @@ impl App {
                         index: 0,
                     },
                 );
+
                 if let Some(commit) = commit {
                     self.selection = commit;
                 }
@@ -229,16 +240,19 @@ impl App {
         if !matches!(self.view_state.startup, Startup::Done) || self.store != StoreState::Open {
             return;
         }
+
         let current = self.current_view_state();
         let state = &mut self.view_state;
         if state.last_saved.as_ref() == Some(&current) {
             state.changed_at = None;
             return;
         }
+
         let only_draft = state
             .last_saved
             .as_ref()
             .is_some_and(|last| last.eq_without_draft(&current));
+
         if only_draft && draft_save == DraftSave::Debounced {
             match state.changed_at {
                 Some(changed_at) if self.now.instant - changed_at >= DEBOUNCE => {}
@@ -250,6 +264,7 @@ impl App {
                 }
             }
         }
+
         state.changed_at = None;
         self.write_view_state(&current);
         self.view_state.last_saved = Some(current);
@@ -268,6 +283,7 @@ impl App {
             if !progress.total.is_known() {
                 return false;
             }
+
             let is_place = match item {
                 Some(ItemKey::Hunk(HunkRef { change, .. }) | ItemKey::Description(change)) => {
                     *change == self.stack_document.commits[index].change
@@ -300,6 +316,7 @@ impl App {
             Some(kind) => Startup::OpeningList { kind, draft },
             None => {
                 self.restore_draft(draft);
+
                 Startup::Done
             }
         };
@@ -311,7 +328,9 @@ impl App {
         let Some(draft) = draft else {
             return;
         };
+
         self.act(Action::Comment);
+
         if let Some(OverlayState::Editor(editor)) = self.modes.input_mut() {
             editor.set_text(&draft);
         }

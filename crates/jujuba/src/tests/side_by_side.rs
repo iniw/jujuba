@@ -77,6 +77,7 @@ fn line_is_split(app: &TestApp, text: &str) -> Option<bool> {
             ..
         } => {
             let has = |side: &DiffSide<'_>| matches!(side.line, SideLine::Text(ref row) if row.text.contains(text));
+
             (has(&old) || has(&new)).then_some(true)
         }
         DiffItem::Rows {
@@ -288,6 +289,7 @@ async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
     let screen = app.screen();
     let gutter = app.position_of("1 1┊ one").expect("the context row shows");
     let cells = &app.cells()[usize::from(gutter.y)];
+
     for offset in 0..4 {
         assert_eq!(
             cells[usize::from(gutter.x) + offset].1.bg,

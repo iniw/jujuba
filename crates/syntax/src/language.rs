@@ -55,6 +55,7 @@ impl Language {
         for language in Self::iter() {
             Grammar::Language(language).config();
         }
+
         Grammar::MarkdownInline.config();
     }
 
@@ -70,6 +71,7 @@ impl Language {
         };
         by_name.or_else(|| {
             let (_, extension) = name.rsplit_once('.')?;
+
             match extension.to_ascii_lowercase().as_str() {
                 "ash" | "bash" | "dash" | "ebuild" | "eclass" | "ksh" | "mksh" | "sh" | "zsh" => Some(Self::Bash),
                 "cjs" | "js" | "mjs" => Some(Self::JavaScript),
@@ -92,6 +94,7 @@ impl Language {
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         let mut words = lines.next()?.strip_prefix("#!")?.split_whitespace();
         let mut program = words.next()?;
+
         if program.rsplit('/').next() == Some("env") {
             // `env` takes options, some with an argument, and variable assignments before the program. The argument
             // of `-S` is the command line, which starts with the program.
@@ -103,6 +106,7 @@ impl Language {
                 {
                     break command;
                 }
+
                 if matches!(word, "-u" | "--unset" | "-C" | "--chdir") {
                     words.next()?;
                 } else if !word.starts_with('-') && !word.contains('=') {
@@ -110,6 +114,7 @@ impl Language {
                 }
             };
         }
+
         let program = program.rsplit('/').next()?;
         if program == "nix-shell" {
             // nix-shell reads the interpreter from the `-i` option of the `#! nix-shell` lines that follow. In
@@ -123,6 +128,7 @@ impl Language {
             options.find(|&word| word == "-i")?;
             return Self::from_interpreter(options.next()?);
         }
+
         Self::from_interpreter(program)
     }
 
@@ -191,6 +197,7 @@ impl Grammar {
             let config = LanguageConfig::new(tree_sitter_grammar, &query("highlights"), &query("injections"), "")
                 .unwrap_or_else(|error| panic!("the queries of {self:?} don't compile: {error}"));
             config.configure(|scope| Kind::from_scope(scope).map(Kind::highlight));
+
             config
         })
     }
@@ -229,6 +236,7 @@ impl Grammar {
 impl From<Grammar> for tree_house::Language {
     fn from(grammar: Grammar) -> Self {
         let index = u32::try_from(grammar.index()).expect("there are fewer grammars than `u32::MAX`");
+
         Self::new(index)
     }
 }
@@ -240,10 +248,12 @@ impl From<tree_house::Language> for Grammar {
         if index == Language::COUNT {
             return Self::MarkdownInline;
         }
+
         let language = u8::try_from(index)
             .ok()
             .and_then(Language::from_repr)
             .expect("tree-house only has the languages that `Loader` gave it");
+
         Self::Language(language)
     }
 }

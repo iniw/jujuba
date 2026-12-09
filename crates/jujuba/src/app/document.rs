@@ -66,6 +66,7 @@ impl Document {
     /// Replaces the commits with `commits`, whose files wait for the diffs that they don't have yet.
     pub(super) fn set_commits(&mut self, commits: Vec<CommitModel>) {
         self.waiting.clear();
+
         for (index, commit) in commits.iter().enumerate() {
             for (file_index, file) in commit.files().iter().enumerate() {
                 if matches!(file.diff, DiffState::Pending | DiffState::Outdated { .. }) {
@@ -76,6 +77,7 @@ impl Document {
                 }
             }
         }
+
         let changed = self.tree_is_stale
             || self.tree_revisions.len() != commits.len()
             || self
@@ -84,6 +86,7 @@ impl Document {
                 .zip(&commits)
                 .any(|(old, commit)| *old != commit.revision());
         self.commits = commits;
+
         if changed {
             self.invalidate();
         }
@@ -117,6 +120,7 @@ impl Document {
         if !std::mem::take(&mut self.tree_is_stale) {
             return false;
         }
+
         let old = &self.tree;
         let old_commits: HashMap<_, _> = self.tree_revisions.iter().copied().zip(old.root().children()).collect();
         // A commit whose revision is the same as before kept its model, so its nodes are the same.
@@ -137,6 +141,7 @@ impl Document {
                 None => commit.add_to(&mut builder),
             }
         }
+
         self.previous_tree = Some(std::mem::replace(&mut self.tree, builder.build()));
         self.tree_revisions.clear();
         self.tree_revisions
@@ -152,7 +157,9 @@ impl Document {
         if self.layout_inputs == Some(inputs) {
             return false;
         }
+
         self.layout_inputs = Some(inputs);
+
         self.layout.update(&self.commits, comments, split)
     }
 
@@ -162,9 +169,11 @@ impl Document {
         if files.is_empty() {
             return;
         }
+
         for (commit, file) in files {
             // Borrowing the files mutably makes a new revision of the commit, which the layout lays out again.
             let file = &mut self.commits[commit].files_mut()[file];
+
             match result {
                 Ok(diff) => {
                     file.diff = DiffState::Ready(diff.shape.clone());
@@ -176,6 +185,7 @@ impl Document {
                 }
             }
         }
+
         self.invalidate();
     }
 
@@ -265,6 +275,7 @@ impl Document {
         if let Some([_, end]) = runs.last() {
             last = end;
         }
+
         if first.id() == last.id() {
             return self.window_of(first);
         }

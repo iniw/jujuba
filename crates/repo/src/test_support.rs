@@ -108,6 +108,7 @@ pub(crate) async fn contents(
             Some(version) => Some(read(version).await),
             None => None,
         };
+
         let after = match file.change.after() {
             Some(version) => Some(read(version).await),
             None => None,

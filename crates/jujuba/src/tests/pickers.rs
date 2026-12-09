@@ -118,6 +118,7 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
     for character in "@-".chars() {
         app.key_ahead(KeyCode::Char(character));
     }
+
     app.key_ahead(KeyCode::Enter);
     app.settle().await;
     assert_eq!(range_label(&app), "trunk()..@-");
@@ -152,6 +153,7 @@ fn long_stack_and_a_short_one() -> (TestRepo, std::path::PathBuf) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
+
     let mut parent = trunk.clone();
     for number in 1..=6 {
         let path = format!("file{number}.rs");
@@ -161,6 +163,7 @@ fn long_stack_and_a_short_one() -> (TestRepo, std::path::PathBuf) {
             &[(path.as_str(), Some("fn f() {}\n"))],
         );
     }
+
     repo.edit(&parent);
     let short = repo.commit(&[&trunk], "short stack", &[("short.rs", Some("fn short() {}\n"))]);
     let other = repo.add_workspace("other", &short);

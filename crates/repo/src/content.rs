@@ -148,6 +148,7 @@ impl ContentId {
     /// Returns `bytes` as a content ID, if they are one, as those that [`FileVersion::content_id`] returns are.
     pub fn from_bytes(bytes: impl Into<Box<[u8]>>) -> Result<Self, InvalidContentId> {
         let id = Self(bytes.into());
+
         match id.decode() {
             Some(_) => Ok(id),
             None => Err(InvalidContentId),
@@ -234,6 +235,7 @@ impl Workspace {
         let version = id
             .decode()
             .expect("`ContentId::from_bytes` checks that the bytes decode");
+
         self.read(path, &version, limit).await
     }
 
@@ -267,6 +269,7 @@ impl Workspace {
                     BackendError::ObjectNotFound { .. } => ReadError::NotFound,
                     error => ReadError::Backend(error),
                 };
+
                 match try_materialize_file_conflict_value(self.store(), path, &conflict.terms, &conflict.labels)
                     .await
                     .map_err(not_found)?
@@ -278,6 +281,7 @@ impl Workspace {
 
                         // The buffer grew by doubling, and the app may keep it in a cache.
                         bytes.shrink_to_fit();
+
                         bytes
                     }
 
@@ -291,6 +295,7 @@ impl Workspace {
         if size > limit {
             return Ok(Contents::TooLarge { size });
         }
+
         Ok(Contents::Bytes(bytes))
     }
 }

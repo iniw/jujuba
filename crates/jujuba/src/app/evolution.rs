@@ -94,6 +94,7 @@ impl Evolution {
     /// The index and the entry with the identity `id`, if the listed entries have it.
     pub(crate) fn entry(&self, id: &EntryId) -> Option<(usize, &EvolutionEntry)> {
         let index = *self.entry_indices.get(id)?;
+
         Some((index, &self.entries.as_ref()?[index]))
     }
 
@@ -187,6 +188,7 @@ impl App {
             .collect_vec();
 
         let resting = one(&self.selection).filter(|_| self.list().is_none() && self.selection.entry().is_none());
+
         match (resting, &self.evolutions.resting) {
             (Some(change), Some((rested, since))) if change == *rested => {
                 if self.now.instant - *since >= PREFETCH_DELAY {
@@ -210,6 +212,7 @@ impl App {
             let Some(index) = stack.index_of(&change) else {
                 continue;
             };
+
             // The marks hold the version that the user reviewed, which decides the entries, so an evolution listed
             // before them would lack the change since the review, and a selection on that entry would leave it.
             let Some(marks) = self.marks.of(&change) else {
@@ -236,9 +239,11 @@ impl App {
                         base: None,
                         duplicate: false,
                     });
+
                     self.evolutions.listed.len() - 1
                 }
             };
+
             let request = self.requests.next();
             self.effects.push(Effect::ListEvolution(Box::new(EvolutionRequest {
                 id: request,
@@ -249,6 +254,7 @@ impl App {
             let evolution = &mut self.evolutions.listed[listed_index];
             evolution.listed_for = listed_for;
             evolution.listing = Some((request, self.now.instant));
+
             if evolution.entries.is_none() {
                 self.effects.push(Effect::WakeAfter(LOADING_DELAY));
             }
@@ -278,20 +284,24 @@ impl App {
             true => Taken::Seen,
             false => Taken::Unseen,
         };
+
         let entries: Arc<[EvolutionEntry]> = match result {
             Ok(entries) => {
                 if entries.is_empty() && shows {
                     self.notify(Warning::NoEvolution);
                 }
+
                 entries.into()
             }
             Err(error) => {
                 if shows {
                     self.report(&error);
                 }
+
                 Arc::new([])
             }
         };
+
         let reviewed = self.reviewed_commit(&change);
         let is_reviewed =
             |entry: &EvolutionEntry| reviewed.as_ref().is_some_and(|reviewed| entry.is_reviewed(reviewed));
@@ -307,9 +317,11 @@ impl App {
         let evolution = &mut self.evolutions.listed[index];
         evolution.listing = None;
         evolution.entry_indices.clear();
+
         for (index, entry) in entries.iter().enumerate() {
             evolution.entry_indices.entry(entry.id().clone()).or_insert(index);
         }
+
         let old = evolution.entries.replace(entries.clone());
         evolution.revision = Revision::next();
         evolution.base = base;
@@ -320,6 +332,7 @@ impl App {
                 .and_then(|old| old.iter().position(|entry| entry.id() == version))
         };
         let mut moved = None;
+
         if let Some(version) = self
             .selection
             .entry()
@@ -341,6 +354,7 @@ impl App {
             self.selection = self.selection.with_entry(new.clone());
             moved = new.map(|new| (version, new));
         }
+
         if let Some((_, awaited)) = self.evolutions.awaited.take_if(|(awaited, _)| *awaited == change) {
             let evolution = &self.evolutions.listed[index];
             let entry = match awaited {
@@ -361,10 +375,12 @@ impl App {
                 _ => None,
             })
             .collect_vec();
+
         for version in versions {
             match entries.iter().find(|entry| *entry.id() == version) {
                 Some(now) => {
                     let before = place_of(&version).and_then(|index| old.as_deref()?.get(index));
+
                     if before.is_none_or(|before| !has_same_interdiff(before, now)) {
                         self.list_entry_again(&change, &version, &version);
                     }
@@ -399,6 +415,7 @@ impl App {
             evolution.entries.is_none()
                 && evolution.listing.is_some_and(|(_, started)| {
                     let loading_at = started + LOADING_DELAY;
+
                     since < loading_at && loading_at <= self.now.instant
                 })
                 && self.shows_evolution_of(&evolution.change)
@@ -417,6 +434,7 @@ impl App {
         };
         let change = stack.change(newest).clone();
         let under = self.under_list(ListKind::Evolution);
+
         if !self.selection.commits().is_some_and(CommitRange::is_one) {
             self.selection = Selection::commit(stack, newest);
         }
@@ -427,11 +445,13 @@ impl App {
         };
         let version = self.selection.entry().cloned();
         let mut place = self.list_places().get(ListKind::Evolution).clone();
+
         match version {
             Some(version) => place.item = Some(item(version)),
             None if matches!(&place.item, Some(ItemKey::Evolution { change: other, .. }) if *other == change) => {}
             None => place = Default::default(),
         }
+
         self.set_list_place(ListKind::Evolution, place);
         self.set_evolution_list_change(change);
         self.open_list(ListKind::Evolution, under);
@@ -628,6 +648,7 @@ impl App {
         if from == change {
             return to.with_entry(self.selection.entry().cloned());
         }
+
         let shows_base = match self.selection.entry() {
             Some(version) => self
                 .evolutions
@@ -636,6 +657,7 @@ impl App {
                 .is_some_and(|base| base == version),
             None => self.evolutions.awaited.as_ref() == Some(&(from.clone(), Awaited::Base)),
         };
+
         let listed = self.listed_evolution(change).map(|(evolution, _)| evolution);
         let version = match self.selection.entry() {
             Some(EntryId::SinceReview) => match listed {
@@ -646,6 +668,7 @@ impl App {
                 Some(evolution) => evolution.base_entry().cloned(),
                 None => {
                     self.evolutions.awaited = Some((change.clone(), Awaited::Base));
+
                     None
                 }
             },

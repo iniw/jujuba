@@ -164,6 +164,7 @@ impl<'tree> Scopes<'tree> {
                 if changes.new_place(old_first, Bias::End) == Some(new_first) || earliest >= start {
                     return Ok::<_, Unavailable>(((old_entries, new_entries), (old_first, new_first)));
                 }
+
                 start = earliest;
             }
         };
@@ -201,14 +202,18 @@ impl<'tree> Scopes<'tree> {
         // The regions end where an old entry and a new entry end at the same place in both texts.
         let (mut old_start, mut new_start) = (0, 0);
         let (mut old_index, mut new_index) = (0, 0);
+
         loop {
             budget.tick()?;
+
             if old_index == old.len() {
                 old_entries.read(old);
             }
+
             if new_index == new.len() {
                 new_entries.read(new);
             }
+
             // An entry within lines that the line diff only added or only removed, such as an inserted statement,
             // corresponds to no entry of the other side, so at the start of a region, it makes a region of its own,
             // rather than one that runs on to the end of the next entry of the other side.
@@ -241,6 +246,7 @@ impl<'tree> Scopes<'tree> {
                 )
             });
             let new_end = new.get(new_index).map(|entry| entry.byte_range().end);
+
             match (old_end, new_end) {
                 (None, None) => break,
                 // Entries of different kinds that end at the same place, such as a loop and the `if` that wraps it now,
@@ -252,21 +258,25 @@ impl<'tree> Scopes<'tree> {
                     (old_index, new_index) = (old_index + 1, new_index + 1);
                     regions.push(region(old, new, old_start..old_index, new_start..new_index));
                     (old_start, new_start) = (old_index, new_index);
+
                     while next_change < pair.changes.end
                         && changes.get(next_change).old.end <= old_end
                         && changes.get(next_change).new.end <= new_end
                     {
                         next_change += 1;
                     }
+
                     if next_change == pair.changes.end {
                         break;
                     }
+
                     let change = changes.get(next_change);
                     // The readers seek to the entries before the next change when it lies far away and they have no
                     // entry left that the regions don't hold yet.
                     if change.old.start >= old_end + MIN_SKIP && old_index == old.len() && new_index == new.len() {
                         let (old_len, new_len) = (old.len(), new.len());
                         let (readers, (old_first, new_first)) = align(change, budget, old, new)?;
+
                         if old_first >= old_end && new_first >= new_end {
                             (old_entries, new_entries) = readers;
                             regions.push(Region {
@@ -290,9 +300,11 @@ impl<'tree> Scopes<'tree> {
                 (Some(_), _) => old_index += 1,
             }
         }
+
         if old_start < old_index || new_start < new_index {
             regions.push(region(old, new, old_start..old_index, new_start..new_index));
         }
+
         old.truncate(old_index);
         new.truncate(new_index);
 
@@ -381,6 +393,7 @@ impl Changes {
             while !(old_text.is_char_boundary(prefix) && new_text.is_char_boundary(prefix)) {
                 prefix -= 1;
             }
+
             let mut suffix = old_bytes[prefix..]
                 .iter()
                 .rev()
@@ -392,10 +405,12 @@ impl Changes {
             {
                 suffix -= 1;
             }
+
             let change = Change {
                 old: edit.old.start + prefix..edit.old.end - suffix,
                 new: edit.new.start + prefix..edit.new.end - suffix,
             };
+
             (!change.old.is_empty() || !change.new.is_empty()).then_some(change)
         });
 
@@ -460,9 +475,11 @@ impl Changes {
             .chain([None])
             .filter_map(move |change| {
                 let part = start..change.as_ref().map_or(range.end, |change| change.start.min(range.end));
+
                 if let Some(change) = change {
                     start = start.max(change.end);
                 }
+
                 (part.start < part.end).then_some(part)
             })
     }
@@ -484,6 +501,7 @@ impl Changes {
             Side::New => change.new.clone(),
         };
         let first = self.0.partition_point(|change| side(change).end <= range.start);
+
         self.0[first..]
             .iter()
             .map(side)
@@ -500,6 +518,7 @@ impl Changes {
         let end = self
             .0
             .partition_point(|change| change.old.start < old.end || change.new.start < new.end);
+
         first..end.max(first)
     }
 
@@ -511,6 +530,7 @@ impl Changes {
             Side::New => (change.new.clone(), change.old.clone()),
         };
         let index = self.0.partition_point(|change| sides(change).0.end < range.end);
+
         !range.is_empty()
             && self
                 .0
@@ -533,6 +553,7 @@ impl Changes {
     ) -> Option<usize> {
         // The first change that ends at or after the place.
         let index = self.0.partition_point(|change| sides(change).0.end < from);
+
         match self.0.get(index).map(&sides) {
             Some((change, _)) if change.start < from && from < change.end => None,
             Some((change, to)) if change.is_empty() && from == change.start => Some(match bias {
@@ -552,6 +573,7 @@ impl Changes {
     /// Whether `range` overlaps the `side` of one of the changes, or contains an empty one other than at its ends.
     fn overlap(&self, side: impl Fn(&Change) -> &Range<usize>, range: &Range<usize>) -> bool {
         let first = self.0.partition_point(|change| side(change).end < range.start);
+
         self.0[first..]
             .iter()
             .map(side)
@@ -632,6 +654,7 @@ impl<'tree> Paths<'tree> {
                 stay(group);
                 continue;
             }
+
             let mut next = group.start;
             let mut children = Vec::new();
             let mut node_children = node.children_from(ranges[next].start);
@@ -642,6 +665,7 @@ impl<'tree> Paths<'tree> {
                 if last_end > 0 && ranges[next].start > last_end + MIN_SKIP {
                     node_children = node.children_from(ranges[next].start);
                 }
+
                 let Some(child) = node_children.next() else {
                     break;
                 };
@@ -650,6 +674,7 @@ impl<'tree> Paths<'tree> {
                 if child_range.is_empty() {
                     continue;
                 }
+
                 // The ranges that start before the child, or at its start when they are empty, stay.
                 let first = next;
                 while next < group.end
@@ -659,17 +684,22 @@ impl<'tree> Paths<'tree> {
                     next += 1;
                 }
                 stay(first..next);
+
                 let first = next;
                 // The ranges are sorted and don't overlap, so those that the child contains come first.
                 next += ranges[next..group.end].partition_point(|range| contains(&child_range, range));
+
                 if first < next {
                     children.push((child, first..next));
                 }
+
                 if next == group.end {
                     break;
                 }
             }
+
             stay(next..group.end);
+
             for (child, contained) in children {
                 let index = paths.nodes.len() as u32;
                 paths.nodes.push(PathNode {
@@ -755,6 +785,7 @@ fn pairs<'tree>(
             last.changes.end = pair.changes.end;
             continue;
         }
+
         let mut pair = pair;
         while let Some(last) = pairs.last()
             && last.nests_in(&pair)
@@ -762,6 +793,7 @@ fn pairs<'tree>(
             pair.changes.start = last.changes.start;
             pairs.pop();
         }
+
         pairs.push(pair);
     }
 
@@ -778,20 +810,24 @@ fn scope_nodes(old_paths: &Paths, old_end: u32, new_paths: &Paths, new_end: u32,
     let mut old_index = old_end;
     while old_index != NONE {
         let old_node = &old_paths.nodes[old_index as usize];
+
         if let Some(range) = changes.new_range(&old_node.node.byte_range()) {
             while new_paths.nodes[new_index as usize].parent != NONE
                 && key(&new_paths.nodes[new_index as usize].node.byte_range()) > key(&range)
             {
                 new_index = new_paths.nodes[new_index as usize].parent;
             }
+
             let mut candidate = new_index;
             while candidate != NONE && new_paths.nodes[candidate as usize].node.byte_range() == range {
                 if new_paths.nodes[candidate as usize].node.kind() == old_node.node.kind() {
                     return (old_index, candidate);
                 }
+
                 candidate = new_paths.nodes[candidate as usize].parent;
             }
         }
+
         old_index = old_node.parent;
     }
 
@@ -817,6 +853,7 @@ fn joins_words(node: &Node, text: &str, range: &Range<usize>) -> bool {
     let Some(after) = text[range.end..].chars().next() else {
         return false;
     };
+
     let between_children = |byte: usize| {
         node.children_from(byte)
             .next()

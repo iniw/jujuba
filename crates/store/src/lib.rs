@@ -96,6 +96,7 @@ impl Store {
         // busy timeout of other queries. The mode persists in the file, so this only waits while the database is new.
         const SQLITE_BUSY: &str = "5";
         let deadline = Instant::now() + busy_timeout;
+
         loop {
             match pool.execute("PRAGMA journal_mode = WAL").await {
                 Err(sqlx::Error::Database(error))
@@ -132,6 +133,7 @@ impl Store {
     /// Applies the writes that are still queued, and closes the database.
     pub async fn close(self) {
         drop(self.writes);
+
         if let Err(error) = self.writer.await
             && error.is_panic()
         {
@@ -359,6 +361,7 @@ impl Write {
             .await
             .map_err(transaction_error)?;
         self.apply(&mut transaction).await?;
+
         transaction.commit().await.map_err(transaction_error)
     }
 
@@ -367,9 +370,11 @@ impl Write {
             Self::Marks { marks, set } => {
                 for change in marks {
                     let change_id: &str = change.change.as_ref();
+
                     if let Some(hash) = change.description_hash {
                         let hash = u128::from(hash).to_be_bytes();
                         let hash = hash.as_slice();
+
                         if *set {
                             sqlx::query!(
                                 "INSERT OR IGNORE INTO description_marks (change_id, hash) VALUES (?, ?)",
@@ -393,6 +398,7 @@ impl Write {
                     for file in &change.files {
                         let path: &str = file.path.as_ref();
                         let hunks = json_strings(file.hunks.iter().map(|&hunk| format!("{hunk:032x}")));
+
                         if *set {
                             sqlx::query!(
                                 "INSERT OR IGNORE INTO hunk_marks (change_id, path, hunk) \
@@ -419,6 +425,7 @@ impl Write {
             }
             Self::ReviewedVersion { change, version } => {
                 let change_id: &str = change.as_ref();
+
                 match version {
                     Some(version) => {
                         let version: &[u8] = version.as_ref();
@@ -461,6 +468,7 @@ impl Write {
                         | CommentTarget::Directory(path) => Some(AsRef::<str>::as_ref(path)),
                         CommentTarget::Commits | CommentTarget::Description { .. } => None,
                     };
+
                     let id = Uuid::from(comment.id).into_bytes();
                     let id = id.as_slice();
                     let changes = json_strings(comment.commits.changes().iter().map(AsRef::<str>::as_ref));
@@ -632,6 +640,7 @@ impl CommentRow {
             let place = |line: Option<i64>, byte: Option<i64>| {
                 let line = line.expect("the schema checks that an anchor has line numbers");
                 let byte = byte.expect("the schema checks that an anchor has bytes");
+
                 TextPosition {
                     line: LineNumber::from_index(
                         u32::try_from(line - 1).expect("the schema checks that line numbers fit in a `u32`"),
@@ -661,6 +670,7 @@ impl CommentRow {
             "commits" => CommentTarget::Commits,
             "description" => {
                 let (anchor, level) = anchor()?;
+
                 CommentTarget::Description {
                     change: ChangeId::from(
                         description_change_id
@@ -674,6 +684,7 @@ impl CommentRow {
             "file" => CommentTarget::File { path: path() },
             "text" => {
                 let (anchor, level) = anchor()?;
+
                 CommentTarget::Text {
                     side: side
                         .expect("the schema checks that text has a side")
@@ -723,11 +734,13 @@ async fn apply_writes(mut connection: PoolConnection<Sqlite>, mut queue: mpsc::U
                 for write in &writes {
                     results.push(write.apply_alone(&mut connection).await);
                 }
+
                 results
             }
 
             Err(error) => {
                 let error = Arc::new(error);
+
                 writes
                     .iter()
                     .map(|_| Err(Error::Transaction(Arc::clone(&error))))
@@ -752,6 +765,7 @@ async fn apply_together(connection: &mut SqliteConnection, writes: &[Write]) -> 
             return Ok(false);
         }
     }
+
     transaction.commit().await?;
 
     Ok(true)

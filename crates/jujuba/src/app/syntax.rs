@@ -203,14 +203,17 @@ impl App {
         if !self.highlighting.is_stale && self.highlighting.asked_for == asked_for {
             return;
         }
+
         self.highlighting.is_stale = false;
         self.highlighting.asked_for.clone_from(&asked_for);
         let (files, visible) = self.rows_around_view(height);
         let (highlighting, requests) = (&mut self.highlighting, &mut self.requests);
+
         for key in visible {
             highlighting.shown.retain(|shown| *shown != key);
             highlighting.shown.push_front(key);
         }
+
         highlighting.shown.truncate(KEPT_FILES);
         let shown = &highlighting.shown;
         let mut dropped = Vec::new();
@@ -224,6 +227,7 @@ impl App {
                     FileSyntax::Parsing { cancel, .. } => cancel.store(true, Ordering::Relaxed),
                     FileSyntax::Parsed { trees, semantic, .. } => {
                         dropped.push(trees.clone());
+
                         if let Some(SemanticState::Computing { cancel, .. }) = semantic {
                             cancel.store(true, Ordering::Relaxed);
                         }
@@ -235,6 +239,7 @@ impl App {
             if let FileSyntax::Parsed { chunks, .. } = syntax {
                 chunks.retain(|chunk, _| around.chunks.contains(chunk));
             }
+
             true
         });
 
@@ -242,6 +247,7 @@ impl App {
             let hashbrown::hash_map::EntryRef::Vacant(entry) = highlighting.files.entry_ref(key) else {
                 continue;
             };
+
             let syntax = match around.diff.language(&key.path, self.limits.syntax) {
                 Err(reason) => FileSyntax::Plain(reason),
                 Ok(language) => {
@@ -253,6 +259,7 @@ impl App {
                         diff: around.diff.clone(),
                         cancel: cancel.clone(),
                     })));
+
                     FileSyntax::Parsing { request: id, cancel }
                 }
             };
@@ -265,6 +272,7 @@ impl App {
             else {
                 continue;
             };
+
             // An added or deleted file has only added or removed rows, which both modes highlight as whole lines.
             let (Some(old), Some(new)) = (&trees.old, &trees.new) else {
                 continue;
@@ -272,6 +280,7 @@ impl App {
             if semantic.is_some() {
                 continue;
             }
+
             let (id, cancel) = (requests.next(), Arc::new(AtomicBool::new(false)));
             self.effects.push(Effect::SemanticDiff(Box::new(SemanticRequest {
                 id,
@@ -296,6 +305,7 @@ impl App {
                 let Some((old, new)) = around.diff.chunk_ranges(hunk, chunk) else {
                     continue;
                 };
+
                 entry.insert(ChunkState::Requested);
                 self.effects.push(Effect::Highlight(Box::new(HighlightRequest {
                     chunk: ChunkKey {
@@ -321,6 +331,7 @@ impl App {
     pub(super) fn draws_complete(&self, document: &Document, rows: impl IntoIterator<Item = u32>) -> bool {
         // The chunk of the previous row, which most rows share, so that only a row of another chunk is looked up.
         let mut previous: Option<(usize, usize, usize, u32)> = None;
+
         rows.into_iter().all(|row| match document.layout.row(row) {
             Some(Row {
                 commit,
@@ -335,6 +346,7 @@ impl App {
                 ..
             }) => {
                 let file = &document.commits[commit].files()[file];
+
                 !matches!(
                     self.semantic_status(&file.path, file.shown_key()),
                     Some(SemanticStatus::Pending)
@@ -354,7 +366,9 @@ impl App {
                     if previous.replace((commit, file, hunk, chunk)) == Some((commit, file, hunk, chunk)) {
                         return true;
                     }
+
                     let file = &document.commits[commit].files()[file];
+
                     file.full.is_some()
                         && self.is_highlighted(&file.path, file.shown_key(), std::iter::once((hunk as u32, chunk)))
                 }),
@@ -514,11 +528,13 @@ impl App {
             window.rows(scroll.saturating_sub(height)..scroll + 2 * height),
             &mut files,
         );
+
         for node in self.nodes_shown_next() {
             let window = document.window_of(node);
             let start = window.index(document.layout.rows_of(node).start);
             document.add_rows(window.rows(start.saturating_sub(height)..start + height), &mut files);
         }
+
         // While a version shows, the stack's document keeps the highlights of its visible rows, so that it shows them
         // at once when the commit shows again.
         if self.interdiff().is_some()
@@ -530,6 +546,7 @@ impl App {
             let window = stack.window_of(commit);
             stack.add_rows(window.rows(scroll..scroll + height), &mut files);
         }
+
         // The versions that the diff pane may show next get those of the rows that it would show of them.
         for listed in self.documents.listed() {
             if let DocumentKey::Entry { entry, .. } = &listed.key
@@ -552,10 +569,12 @@ impl App {
                 visible_files.push((commit, file));
             }
         }
+
         let visible_files = visible_files
             .into_iter()
             .map(|(commit, file)| {
                 let file = &document.commits[commit].files()[file];
+
                 FileKey::new(&file.path, file.shown_key())
             })
             .collect();
@@ -578,11 +597,14 @@ impl App {
                 DocumentKey::Entry { .. } | DocumentKey::Combined(_) => Vec::new(),
             };
         }
+
         let head = self.head_node();
         let mut nodes = Vec::new();
+
         match head.ancestor(Level::Entry) {
             Some(entry) => {
                 nodes.extend(entry.parent());
+
                 for forward in [false, true] {
                     let mut entry = entry;
                     for _ in 0..2 {
@@ -591,6 +613,7 @@ impl App {
                         };
                         entry = next;
                         nodes.push(entry);
+
                         if !forward {
                             nodes.extend(entry.descendants(Level::Line).next_back());
                         }
@@ -604,6 +627,7 @@ impl App {
                     // `j` and `k` go around the ends of the commits.
                     let (index, count) = (commit.index_in_parent(), root.children().len());
                     let neighbours = [(index + count - 1) % count, (index + 1) % count];
+
                     for neighbour in neighbours.into_iter().filter_map(|index| root.child(index)) {
                         nodes.push(neighbour);
                         nodes.extend(neighbour.child(1));
@@ -640,6 +664,7 @@ impl App {
                     || trees.old.is_none()
                     || trees.new.is_none()
                     || matches!(semantic, Some(SemanticState::Ready(_) | SemanticState::Unavailable(_)));
+
                 has_semantic && chunks.all(|chunk| matches!(ready.get(&chunk), Some(ChunkState::Ready(_))))
             }
         }
@@ -764,11 +789,13 @@ impl PreparedDiff {
 
         let (mut old, mut new): (Option<Range<usize>>, Option<Range<usize>>) = (None, None);
         let start = (chunk * CHUNK_ROWS) as usize;
+
         for row in hunk.rows().skip(start).take(CHUNK_ROWS as usize) {
             let side = match row.kind {
                 RowKind::Removed { .. } => &mut old,
                 RowKind::Context { .. } | RowKind::Added { .. } => &mut new,
             };
+
             let range = row.byte_range();
             *side = Some(side.as_ref().map_or(range.start, |side| side.start)..range.end);
         }
@@ -801,8 +828,10 @@ impl Document {
                 if previous.replace((commit, file, hunk, chunk)) == Some((commit, file, hunk, chunk)) {
                     continue;
                 }
+
                 let file = &self.commits[commit].files()[file];
                 let Some(full) = &file.full else { continue };
+
                 // The full diff is the one that the file shows, of its own versions or of the outdated ones.
                 let key = FileKey::new(&file.path, file.shown_key());
                 let around = files.entry(key).or_insert_with(|| FileAround {
@@ -821,6 +850,7 @@ fn next_entry<'t>(entry: Node<'t, HunkId>, forward: bool) -> Option<Node<'t, Hun
     let commit = entry.parent()?;
     let sibling = |node: Node<'t, HunkId>| {
         let parent = node.parent()?;
+
         match forward {
             true => parent.child(node.index_in_parent() + 1),
             false => parent.child(node.index_in_parent().checked_sub(1)?),
@@ -829,6 +859,7 @@ fn next_entry<'t>(entry: Node<'t, HunkId>, forward: bool) -> Option<Node<'t, Hun
 
     sibling(entry).or_else(|| {
         let mut entries = sibling(commit)?.children();
+
         if forward { entries.next() } else { entries.next_back() }
     })
 }

@@ -36,6 +36,7 @@ impl<'tree> Node<'tree> {
     /// The root of `syntax`'s own tree, whose injections `hosts` holds.
     pub(crate) fn root(syntax: &'tree Syntax, hosts: &'tree Hosts) -> Self {
         let node = syntax.tree().root_node();
+
         Self {
             syntax,
             hosts,
@@ -115,6 +116,7 @@ impl<'tree> Node<'tree> {
             let cut = node_range.start.max(within.start)..node_range.end.min(within.end);
             // A node without text stays where it is, if that is within the range.
             let inside = cut.start < cut.end || contains(within, &node_range);
+
             inside.then_some(Node {
                 syntax,
                 hosts,
@@ -140,6 +142,7 @@ impl<'tree> Node<'tree> {
             while first && before(&cursor.node().byte_range()) {
                 first = cursor.goto_next_sibling();
             }
+
             let children = iter::successors(first.then(|| cursor.node()), move |_| {
                 cursor.goto_next_sibling().then(|| cursor.node())
             });
@@ -158,6 +161,7 @@ impl<'tree> Node<'tree> {
             .filter_map(|node| cut(node, layer, &range))
             .filter(|child| {
                 let following = injections.partition_point(|injection| injection.range.start <= child.range.start);
+
                 following
                     .checked_sub(1)
                     .is_none_or(|holder| !contains(&injections[holder].range, &child.range))
@@ -171,6 +175,7 @@ impl<'tree> Node<'tree> {
                     .tree()
                     .expect("injections without a tree are left out");
                 let within = injection.range.start.max(range.start)..injection.range.end.min(range.end);
+
                 cut(tree.root_node(), injection.layer, &within)
             })
             .collect_vec();
@@ -214,6 +219,7 @@ impl<'tree> Node<'tree> {
                 .node
                 .children()
                 .any(|child| child.byte_range() == node_range && child.kind_id() == node_kind);
+
         if innermost { injections } else { Vec::new() }
     }
 }
@@ -245,6 +251,7 @@ impl Hosts {
             });
             hosts.insert(layer, injections);
         }
+
         Self(hosts)
     }
 
@@ -253,9 +260,11 @@ impl Hosts {
         let Some(injections) = self.0.get(&layer) else {
             return &[];
         };
+
         let key = |injection: &Injection| (injection.node_range.start, injection.node_range.end);
         let start = injections.partition_point(|injection| key(injection) < (range.start, range.end));
         let end = injections.partition_point(|injection| key(injection) <= (range.start, range.end));
+
         &injections[start..end]
     }
 }

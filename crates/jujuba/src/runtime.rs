@@ -125,6 +125,7 @@ impl Runtime {
                     // A panic on a rayon thread would abort the process, so diffs that make tracing panic leave the
                     // file's hunks untraced.
                     let commit_diffs = commit_diffs.iter().map(|diff| &**diff).collect_vec();
+
                     if let Ok(hunks) = panic::catch_unwind(AssertUnwindSafe(|| diff.hunk_commits(&commit_diffs))) {
                         job.send(Event::HunksTraced { path, versions, hunks });
                     }
@@ -161,6 +162,7 @@ impl Runtime {
             Effect::Search(request) => self.diffs.search(self.outbox.start(), *request),
             Effect::ListFiles(request) => {
                 let job = self.outbox.start();
+
                 match request.files {
                     FilesSource::Combined(_) => {
                         let _ = self.combined_listings.send((*request, job));
@@ -190,6 +192,7 @@ impl Runtime {
                             let changes =
                                 future::join_all(entries.iter().map(|entry| stack.entry_changes_commit(index, entry)))
                                     .await;
+
                             Ok(iter::zip(entries, changes)
                                 .filter_map(|(entry, changes)| changes.then_some(entry))
                                 .collect())
@@ -272,6 +275,7 @@ impl Runtime {
                 None => self.timers.iter().map(|timer| timer.at).min(),
             };
             let sleep = tokio::time::sleep_until(next_timer.unwrap_or_else(Instant::now).into());
+
             tokio::select! {
                 event = self.events.recv() => return event.expect("the runtime holds a sender of its own channel"),
                 Some(Err(error)) = self.tasks.join_next(), if !self.tasks.is_empty() => {
@@ -310,6 +314,7 @@ impl Runtime {
         }
 
         let idle = self.outbox.idle.clone();
+
         tokio::select! {
             event = self.next_event() => Some(event),
             () = idle.notified() => None,
@@ -474,12 +479,14 @@ async fn find_folds(FoldsRequest { stack, folds }: FoldsRequest, diffs: Diffs, j
                         .await
                         .ok()?;
                     let steps = fold_steps(folded.steps, &folded.path, index, &diffs).await?;
+
                     Some(CarriedFile {
                         path: folded.path,
                         hunks,
                         steps,
                     })
                 });
+
                 Ok(future::join_all(carried).await.into_iter().flatten().collect())
             }
             Err(error) => Err(error),

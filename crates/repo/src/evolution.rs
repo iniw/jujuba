@@ -152,6 +152,7 @@ impl Stack {
         }
 
         let changes = !matches!(self.interdiff(entry).await, Ok(interdiff) if interdiff.is_empty());
+
         if let Some(id) = recorded {
             cache
                 .0
@@ -188,6 +189,7 @@ impl Stack {
                         |ids: Merge<TreeId>| MergedTree::new(store.clone(), ids, ConflictLabels::from_vec(Vec::new()));
                     let old_description = reviewed.description;
                     let (reviewed_tree, reviewed_parent_tree) = (tree_of(reviewed.tree), tree_of(reviewed.parent_tree));
+
                     for reviewed in [&reviewed_tree, &reviewed_parent_tree] {
                         match reviewed
                             .tree_ids()
@@ -207,12 +209,14 @@ impl Stack {
                             Err(error) => return Err(error),
                         }
                     }
+
                     let rebased = MergedTree::merge(Merge::from_vec(vec![
                         (parent_tree, "current parents".to_owned()),
                         (reviewed_parent_tree, "reviewed parents".to_owned()),
                         (reviewed_tree, "reviewed version".to_owned()),
                     ]))
                     .await?;
+
                     (old_description, rebased, tree, CopyRecords::default())
                 }
 
@@ -225,6 +229,7 @@ impl Stack {
                         &tree,
                         recorded.id(),
                     )?);
+
                     (recorded.description().to_owned(), recorded.tree(), tree, copies)
                 }
 
@@ -383,6 +388,7 @@ impl ReviewedCommit {
     /// description.
     pub fn encode(&self) -> String {
         let encode = |tree: &Merge<TreeId>| tree.iter().map(TreeId::hex).join(",");
+
         format!(
             "{} {}\n{}",
             encode(&self.tree),
@@ -399,6 +405,7 @@ impl ReviewedCommit {
                 .split(',')
                 .map(|id| TreeId::try_from_hex(id).filter(|id| !id.as_bytes().is_empty()))
                 .collect();
+
             ids.filter(|ids| ids.len() % 2 == 1).map(Merge::from_vec)
         };
         let encoded = str::from_utf8(encoded).ok()?;

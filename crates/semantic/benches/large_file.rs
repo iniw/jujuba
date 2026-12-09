@@ -66,6 +66,7 @@ impl Input {
                 let new = (0..1000)
                     .map(|index| function(index, (index % 10 == 0).then_some(index / 10 % 10)))
                     .join("\n");
+
                 (old, new)
             }
             Self::ReindentedBlock => {
@@ -74,6 +75,7 @@ impl Input {
                         .map(|index| format!("{indent}let value_{index} = compute({index}, \"step {index}\");\n"))
                         .join("")
                 };
+
                 (
                     format!("fn run() {{\n{}}}\n", statements("    ")),
                     format!("fn run() {{\n    if enabled {{\n{}    }}\n}}\n", statements("        ")),
@@ -82,8 +84,10 @@ impl Input {
             Self::NearVertexLimit => {
                 let call = |prefix: &str| {
                     let arguments = (0..360).map(|index| format!("{prefix}{index}")).join(", ");
+
                     format!("fn run() {{\n    call({arguments});\n}}\n")
                 };
+
                 (call("old_"), call("new_"))
             }
             Self::BlankLines => {
@@ -94,6 +98,7 @@ impl Input {
                         })
                         .join(blank_lines)
                 };
+
                 (functions("\n"), functions("\n\n"))
             }
             Self::LongList => {
@@ -102,8 +107,10 @@ impl Input {
                     for index in 0..340_000 {
                         text.push_str(if index == 170_000 { inserted } else { "0,\n" });
                     }
+
                     text + "];\n"
                 };
+
                 (list("0,\n"), list("0,\n1,\n"))
             }
             Self::LongListTwoLines => {
@@ -116,8 +123,10 @@ impl Input {
                             "0,\n"
                         });
                     }
+
                     text + "];\n"
                 };
+
                 (list("0,\n"), list("0,\n1,\n"))
             }
             Self::LongStrings => {
@@ -126,13 +135,17 @@ impl Input {
                     for string in 0..340 {
                         let letters = (0..2900).map(|index| char::from(b'a' + ((string * 7 + index * 13) % 16) as u8));
                         let mut letters = letters.collect::<String>();
+
                         if changed {
                             letters.replace_range(1450..1451, "z");
                         }
+
                         writeln!(text, "    \"{letters}\",").unwrap();
                     }
+
                     text + "];\n"
                 };
+
                 (strings(false), strings(true))
             }
             Self::DeepExpression => {
@@ -140,8 +153,10 @@ impl Input {
                     let terms = (1..20_000)
                         .map(|index| format!("    + {}{index}\n", if changed && index % 2 == 1 { "b" } else { "a" }))
                         .join("");
+
                     format!("fn run() -> u32 {{\n    a0\n{terms}}}\n")
                 };
+
                 (expression(false), expression(true))
             }
         }
@@ -159,6 +174,7 @@ fn function(index: usize, edit: Option<usize>) -> String {
     } else {
         format!("helper_{index}(value, \"{label} {index}\")")
     };
+
     let body = format!(
         "    let mut total = 0;\n    for value in input {{\n        if *value % {} == 0 {{\n            total {operator}= value \
          * {factor};\n        }} else {{\n            total -= {call};\n        }}\n    }}\n",
@@ -172,11 +188,13 @@ fn function(index: usize, edit: Option<usize>) -> String {
         Some(6) => body.replace("    let mut total = 0;\n", ""),
         Some(7) => {
             let indented = body.lines().map(|line| format!("    {line}\n")).join("");
+
             format!("    if enabled {{\n{indented}    }}\n")
         }
         Some(8) => body.replace("% ", "%\n            "),
         _ => body,
     };
+
     let result = if edit == Some(9) { "total.min(limit)" } else { "total" };
 
     format!(

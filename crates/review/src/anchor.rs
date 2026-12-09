@@ -45,6 +45,7 @@ impl Anchor {
                     line: LineNumber::from_index(range.start.line.index() + count),
                 });
             }
+
             joined.push_str(line);
             joined.push('\n');
             count += 1;
@@ -168,6 +169,7 @@ impl Anchor {
             if change.old.start >= end {
                 break;
             }
+
             before = Some(change);
         }
 
@@ -180,6 +182,7 @@ impl Anchor {
             },
             Some(change) => {
                 let index = position.line.index() - change.old.end.line.index() + change.new.end.line.index();
+
                 TextPosition {
                     line: LineNumber::from_index(index),
                     byte: position.byte,

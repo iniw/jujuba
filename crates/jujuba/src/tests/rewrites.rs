@@ -57,6 +57,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
         app.write_comment("On the commit.").await;
         app.keys(["l", "j", "r"]).await;
     }
+
     // Leave the list panel showing the comments list.
     app.keys(["sc", "<esc>"]).await;
     assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
@@ -87,13 +88,16 @@ fn branches_on_alpha() -> TestRepo {
         repo.set_trunk(&trunk);
         let mut on_alpha = Vec::new();
         let alpha = repo.commit(&[&trunk], "alpha", &[("alpha.rs", Some("alpha\n"))]);
+
         for branch in [["bravo", "charlie"], ["delta", "echo"]] {
             let mut parent = alpha.clone();
             for name in branch {
                 parent = repo.commit(&[&parent], name, &[(&format!("{name}.rs"), Some(&format!("{name}\n")))]);
             }
+
             on_alpha.push(parent);
         }
+
         repo.edit(&on_alpha[0]);
 
         repo
@@ -212,6 +216,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     app.keys(["su"]).await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert_eq!(rows.iter().filter(|shown| shown.contains("description")).count(), 3, "{rows:?}");
+
     for file in ["w.txt", "x.txt"] {
         assert!(rows.iter().any(|shown| shown.contains(file)), "{file}: {rows:?}");
     }
@@ -268,11 +273,13 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     app.keys(["<esc>"]).await;
 
     let child = repo.find("child");
+
     if squash {
         repo.squash(&[&child], &repo.find("parent"));
     } else {
         repo.abandon(&child);
     }
+
     app.wait_until_state(|app| app.commit_progress("child").is_none())
         .await;
     repo.undo();
@@ -310,12 +317,14 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
     app.review_the_series().await;
 
     let first = repo.find("first");
+
     if in_one_squash {
         repo.squash(&[&repo.find("second"), &repo.find("third")], &first);
     } else {
         let first = repo.squash(&[&repo.find("second")], &first);
         repo.squash(&[&repo.find("third")], &first);
     }
+
     app.wait_until_state(|app| app.commit_progress("third").is_none())
         .await;
     app.keys(["j"]).await;
@@ -381,6 +390,7 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     repo.undo();
     app.wait_until_state(|app| app.commit_progress("third").is_some())
         .await;
+
     for (description, progress) in [
         ("first", Progress::known(3, 3)),
         ("second", Progress::known(3, 3)),
@@ -453,8 +463,10 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
         if commit > 0 {
             app.keys(["j"]).await;
         }
+
         app.write_comment(&format!("On commit {commit}.")).await;
     }
+
     app.keys([
         // Open the comments list and move to the comment of `alpha`.
         "sc", "jj",

@@ -89,6 +89,7 @@ impl ListRow {
 
     pub(crate) fn unreviewed(app: &App, commit: usize, target: &ReviewTarget) -> Self {
         let model = app.commits().get(commit);
+
         match target {
             ReviewTarget::Description(change) => Self::description(change, model),
             ReviewTarget::Hunk(hunk) => Self::hunk(&hunk.change, model, &hunk.path),
@@ -103,6 +104,7 @@ impl ListRow {
             EvolutionPlace::Version { number, reviewed, .. } => (number.to_string(), if reviewed { " ✓" } else { "" }),
             _ => (String::new(), ""),
         };
+
         let age = entry.timestamp.as_ref().map_or_else(String::new, |timestamp| {
             age_text(timestamp.timestamp(), app.now().timestamp)
         });
@@ -136,6 +138,7 @@ impl ListRow {
             CommentTarget::File { path, .. } => path.file_name().to_owned().into(),
             CommentTarget::Text { path, side, anchor, .. } => {
                 let sign = if *side == Side::Old { "-" } else { "" };
+
                 format!("{}:{sign}{}", path.file_name(), anchor.range().start.line).into()
             }
         };
@@ -145,11 +148,13 @@ impl ListRow {
             (true, false) => ("sent", ListPart::Secondary),
             (true, true) => ("sent · changed", ListPart::Outdated),
         };
+
         let first_line = comment.body.as_ref().lines().next().unwrap_or_default();
         let commits = match commits.is_one() {
             true => ListCell::commit(commits.newest(), app.commit_model(commits.newest())),
             false => ListCell::range(app, commits.oldest(), commits.newest()),
         };
+
         let place_part = match comment.target {
             CommentTarget::Directory(_) => ListPart::Directory,
             _ => ListPart::Secondary,
@@ -169,6 +174,7 @@ impl ListRow {
         let Some(source) = app.match_source(found) else {
             return Vec::new();
         };
+
         let document = app.search_document();
         // A match names its commit by its index, and the matches before a reload stay until the new ones arrive, so
         // the document may have no commit at the index.
@@ -208,6 +214,7 @@ impl ListRow {
                             RowKind::Context { new, .. } | RowKind::Added { new } => new.to_string(),
                             RowKind::Removed { old } => format!("-{old}"),
                         };
+
                         (format!("{name}:{line}"), row.text.to_owned())
                     }
                     None => (name.to_owned(), String::new()),
@@ -215,6 +222,7 @@ impl ListRow {
                 (commit(entry.commit), place.into(), text)
             }
         };
+
         // The text shows without its leading whitespace.
         let indent = text.len() - text.trim_start().len();
         let shown = ListCell::new([(text[indent..].to_owned().into(), ListPart::Text)]).cutting();
@@ -290,17 +298,21 @@ impl ListRow {
                         if from >= to || !text.is_char_boundary(from) || !text.is_char_boundary(to) {
                             continue;
                         }
+
                         pieces.push(Piece::new(text[start..from].to_owned(), kind));
                         pieces.push(Piece::new(text[from..to].to_owned(), matched));
                         start = to;
                     }
+
                     pieces.push(Piece::new(text[start..].to_owned(), kind));
                     offset += text.len();
                 }
+
                 pieces.retain(|piece| !piece.text.is_empty());
                 cell.text = pieces;
                 // The two spaces before the next cell.
                 offset += 2;
+
                 cell
             })
             .collect();
@@ -336,6 +348,7 @@ impl<'a> PaneModel for ListPanel<'a> {
             )),
             ListItems::Comments(_) | ListItems::Unreviewed(_) | ListItems::Search(_) => None,
         };
+
         let is_search = self.list.kind == ListKind::Search;
 
         ListHeader {
@@ -457,6 +470,7 @@ impl ListCell {
     /// The cell, whose column is cut to fit before it drops.
     fn cutting(mut self) -> Self {
         self.cuts = true;
+
         self
     }
 
@@ -544,6 +558,7 @@ impl Columns {
                 columns = row.cells.iter().map(|cell| (cell.width(), cell.cuts)).collect();
                 continue;
             }
+
             for ((widest, _), cell) in columns.iter_mut().zip(row.cells) {
                 *widest = (*widest).max(cell.width());
             }
@@ -561,6 +576,7 @@ impl Columns {
                 columns.clone_from(&table.0);
                 continue;
             }
+
             for ((widest, _), (width, _)) in columns.iter_mut().zip(&table.0) {
                 *widest = (*widest).max(*width);
             }

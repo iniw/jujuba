@@ -176,6 +176,7 @@ impl Workspace {
     ) -> Result<CopyRecords, BackendError> {
         let cached = {
             let cache = self.0.copies.lock().expect("no thread panics while it holds the lock");
+
             cache
                 .as_ref()
                 .filter(|cached| cached.roots == roots && cached.heads == heads)
@@ -190,9 +191,11 @@ impl Workspace {
                     heads: heads.to_vec(),
                     records: records.clone(),
                 });
+
                 records
             }
         };
+
         let mut copies = CopyRecords::default();
         copies.add_records(records.iter().cloned());
 
@@ -226,6 +229,7 @@ impl Workspace {
             .lock()
             .expect("no thread panics while it holds the lock")
             .clone();
+
         Self::open_on_this_thread(&self.0.root, &config)
     }
 
@@ -262,6 +266,7 @@ impl Workspace {
         let ids = loader.op_heads_store().get_op_heads().await?;
         let operations = futures::future::try_join_all(ids.into_iter().map(async |id| {
             let data = op_store.read_operation(&id).await?;
+
             Ok::<_, OpStoreError>(Operation::new(op_store.clone(), id, data))
         }))
         .await?;
@@ -540,11 +545,13 @@ fn base_ignores(
             _ => std::env::home_dir().map(|home| home.join(".config").join("git").join("ignore")),
         },
     };
+
     let info_exclude = backend.git_repo_path().join("info").join("exclude");
 
     if let Some(path) = &excludes_file {
         ignores = ignores.chain_with_file(JjRepoPath::root(), path.clone())?;
     }
+
     ignores = ignores.chain_with_file(JjRepoPath::root(), info_exclude.clone())?;
 
     Ok((ignores, FileStamps::of(excludes_file.into_iter().chain([info_exclude]))))

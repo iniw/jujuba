@@ -106,6 +106,7 @@ fn queries_stop_at_the_deadline_and_the_cancellation() {
             let past_deadline = scope.spawn(|| {
                 let start = Instant::now();
                 let parse = Tree::parse(Language::Nix, text.clone(), start + budget, &not_cancelled);
+
                 (parse, start.elapsed())
             });
             let start = Instant::now();
@@ -162,13 +163,17 @@ fn a_reparse_after_many_edits_of_a_deep_tree_takes_about_as_long_as_a_parse() {
                 new: at..at + 1,
             });
         }
+
         writeln!(old, "    + a{index}").expect("writing to a `String` succeeds");
     }
+
     old.push_str("}\n");
+
     let mut new = old.clone().into_bytes();
     for edit in &edits {
         new[edit.new.start] = b'b';
     }
+
     let new = String::from_utf8(new).expect("the new text is ASCII");
     let not_cancelled = AtomicBool::new(false);
     let tree = Tree::parse(Language::Rust, old.into(), far_deadline(), &not_cancelled).unwrap();
@@ -178,6 +183,7 @@ fn a_reparse_after_many_edits_of_a_deep_tree_takes_about_as_long_as_a_parse() {
     let reparsed = tree.reparse(new.clone(), &edits, far_deadline(), &not_cancelled);
     assert!(reparsed.is_ok());
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+
     for budget in (0..20).map(Duration::from_millis) {
         let start = Instant::now();
         let past_deadline = tree.reparse(new.clone(), &edits, start + budget, &not_cancelled);
@@ -192,6 +198,7 @@ fn a_reparse_after_many_edits_of_a_deep_tree_takes_about_as_long_as_a_parse() {
             start.elapsed()
         );
     }
+
     let cancelled = tree.reparse(new, &edits, far_deadline(), &AtomicBool::new(true));
     assert_eq!(cancelled.err(), Some(ParseError::Cancelled));
 }
@@ -256,6 +263,7 @@ fn a_reparse_reuses_the_unchanged_nodes(#[case] at: usize) {
     let tree = Tree::parse(Language::Rust, old.into(), far_deadline(), &AtomicBool::new(false)).unwrap();
     let last_item_id = |tree: &Tree| {
         let root = tree.syntax.tree().root_node();
+
         root.child(root.child_count() - 1).unwrap().id()
     };
 
@@ -458,6 +466,7 @@ fn edits(old: &str, new: &str, precise: bool) -> Vec<Edit> {
         .map(|hunk| {
             let mut old_range = old_lines[hunk.before.start as usize]..old_lines[hunk.before.end as usize];
             let mut new_range = new_lines[hunk.after.start as usize]..new_lines[hunk.after.end as usize];
+
             if precise {
                 let (old_bytes, new_bytes) = (&old.as_bytes()[old_range.clone()], &new.as_bytes()[new_range.clone()]);
                 let prefix = iter::zip(old_bytes, new_bytes).take_while(|(a, b)| a == b).count();
@@ -467,6 +476,7 @@ fn edits(old: &str, new: &str, precise: bool) -> Vec<Edit> {
                 old_range = old_range.start + prefix..old_range.end - suffix;
                 new_range = new_range.start + prefix..new_range.end - suffix;
             }
+
             Edit {
                 old: old_range,
                 new: new_range,
@@ -479,6 +489,7 @@ fn edits(old: &str, new: &str, precise: bool) -> Vec<Edit> {
 fn nodes(tree: &Tree) -> Vec<(usize, &str, bool, Range<usize>)> {
     fn walk<'tree>(node: Node<'tree>, depth: usize, nodes: &mut Vec<(usize, &'tree str, bool, Range<usize>)>) {
         nodes.push((depth, node.kind(), node.is_named(), node.byte_range()));
+
         for child in node.children() {
             walk(child, depth + 1, nodes);
         }
@@ -486,6 +497,7 @@ fn nodes(tree: &Tree) -> Vec<(usize, &str, bool, Range<usize>)> {
 
     let mut nodes = Vec::new();
     walk(tree.root(), 0, &mut nodes);
+
     nodes
 }
 

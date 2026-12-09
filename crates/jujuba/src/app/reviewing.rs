@@ -23,9 +23,11 @@ impl Reviewing {
     /// The range from `base` to `head`, which default to `trunk()` and the tips of the working-copy commit's branch.
     pub(crate) fn new(base: Option<Revset>, head: Option<Revset>) -> Self {
         let mut reviewing = Self::default();
+
         if let Some(base) = base {
             reviewing.base = base;
         }
+
         if let Some(head) = head {
             reviewing.pick_end(RangeEnd::Head, head);
         }
@@ -79,6 +81,7 @@ impl Reviewing {
             RangeEnd::Head if revset == Range::default().head => self.head = Head::WorkingCopy,
             RangeEnd::Head => self.head = Head::Picked(revset),
         }
+
         self.branch = None;
     }
 
@@ -139,13 +142,16 @@ impl App {
     /// clears it.
     pub(super) fn load_failed(&mut self, error: LoadError, still_under_review: Option<&Range>) {
         let fallback = self.shown_stack_review.clone().unwrap_or_default();
+
         if self.reviewing != fallback {
             if self.shown_stack_review.is_none() || still_under_review != Some(&fallback.range()) {
                 self.report(&error);
                 self.effects.push(Effect::Review(fallback.range()));
             }
+
             self.reviewing = fallback;
         }
+
         self.load_error = Some(error);
     }
 

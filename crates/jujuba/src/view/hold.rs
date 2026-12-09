@@ -28,6 +28,7 @@ impl Hold {
             kept.since = None;
             return false;
         }
+
         for area in areas {
             for y in area.top()..area.bottom() {
                 let row = buffer.index_of(area.x, y)..buffer.index_of(area.x, y) + usize::from(area.width);
@@ -46,6 +47,7 @@ impl Hold {
             self.complete = None;
             return;
         }
+
         match &mut self.complete {
             Some(kept) => {
                 kept.cells.area = buffer.area;

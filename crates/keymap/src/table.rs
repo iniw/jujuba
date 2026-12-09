@@ -113,8 +113,10 @@ impl MenuRow {
     pub fn label(&self) -> Cow<'static, str> {
         let scroll = |direction, faster| {
             let pace = if faster { " faster" } else { "" };
+
             Cow::Owned(format!("Scroll {direction}{pace}"))
         };
+
         match self.action {
             Action::ScrollRows(rows) => scroll(if rows < 0 { "up" } else { "down" }, rows.unsigned_abs() > 1),
             Action::ScrollColumns(columns) => {

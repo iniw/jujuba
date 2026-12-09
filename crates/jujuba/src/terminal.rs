@@ -69,6 +69,7 @@ impl TerminalMode {
                     let thread = std::thread::current();
                     let message = format!("thread '{}' {info}", thread.name().unwrap_or("<unnamed>"));
                     let mut panics = PANICS.lock().unwrap_or_else(PoisonError::into_inner);
+
                     if panics.len() < MAX_PANICS {
                         panics.push(message);
                     }
@@ -104,11 +105,13 @@ impl TerminalMode {
         let mut first_error = rustix::stdio::dup2_stderr(&self.stderr).err().map(io::Error::from);
 
         let mut stdout = io::stdout();
+
         if mem::take(&mut self.keyboard_flags_pushed)
             && let Err(error) = execute!(stdout, PopKeyboardEnhancementFlags)
         {
             first_error.get_or_insert(error);
         }
+
         if let Err(error) = execute!(
             stdout,
             DisableBracketedPaste,
@@ -118,12 +121,15 @@ impl TerminalMode {
         ) {
             first_error.get_or_insert(error);
         }
+
         if let Err(error) = stdout.flush() {
             first_error.get_or_insert(error);
         }
+
         if let Err(error) = terminal::disable_raw_mode() {
             first_error.get_or_insert(error);
         }
+
         if let Some(termios) = &self.original_termios
             && let Err(error) = rustix::termios::tcsetattr(&self.tty, OptionalActions::Now, termios)
         {
@@ -164,6 +170,7 @@ impl TerminalMode {
         let supports = *self
             .supports_keyboard_enhancement
             .get_or_insert_with(|| terminal::supports_keyboard_enhancement().unwrap_or(false));
+
         if supports {
             execute!(
                 stdout,
@@ -190,6 +197,7 @@ impl Drop for TerminalMode {
 /// An owned file descriptor for the controlling terminal: a duplicate of stdin when stdin is a tty, or `/dev/tty`.
 fn tty_fd() -> io::Result<OwnedFd> {
     let stdin = rustix::stdio::stdin();
+
     if rustix::termios::isatty(stdin) {
         stdin.try_clone_to_owned()
     } else {

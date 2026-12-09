@@ -153,6 +153,7 @@ fn a_movement_then_its_opposite_leaves_the_selection_as_it_was(
     for &movement in setup {
         outline.go(movement, extending);
     }
+
     let before = (outline.keys(), outline.selected());
 
     for &movement in movements {
@@ -892,6 +893,7 @@ fn going_up_and_down_comes_back_to_the_same_node(
     for &movement in up {
         outline.go(movement, false);
     }
+
     assert_eq!(outline.selected(), ["top"]);
 
     for &movement in down {
@@ -1205,6 +1207,7 @@ fn a_range_within_entries_selects_their_hunks_from_one_end_to_the_other() {
     for _ in 0..4 {
         selection.go(within, &Folds::default(), Movement::Next, true);
     }
+
     let range = selection.nodes(&tree).map(describe).collect_vec();
     let (restored, _) = Selection::restore(&tree, &selection.keys(&tree));
     selection.select_level(within, &Folds::default());

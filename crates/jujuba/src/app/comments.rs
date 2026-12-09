@@ -188,10 +188,12 @@ impl Comments {
             Some(first) => {
                 let indices = self.indices.get(&comment.id)?;
                 let range = indices.start().checked_sub(first)?..=indices.end().checked_sub(first)?;
+
                 (*range.end() < changes.len()).then_some(range)
             }
             None => {
                 let (newest, oldest) = (index(comment.commits.newest())?, index(comment.commits.oldest())?);
+
                 Some(newest.min(oldest)..=newest.max(oldest))
             }
         };
@@ -264,6 +266,7 @@ impl Comments {
             self.stale.remove(id);
             self.set_shown(*id, None);
         }
+
         // The comments list loses the comments at once, so that its items are the comments that exist.
         self.order.retain(|id| !ids.contains(id));
         self.order_revision = Revision::next();
@@ -297,6 +300,7 @@ impl Comments {
             Some(shown) => {
                 self.touch(&shown.comment.commits);
                 let on_text = shown.comment.target.anchor().is_some();
+
                 for change in shown.comment.commits.changes() {
                     self.on_changes
                         .entry(change.clone())
@@ -304,20 +308,24 @@ impl Comments {
                         .get_mut(on_text)
                         .insert(id);
                 }
+
                 self.shown.insert(id, shown)
             }
             None => {
                 self.indices.remove(&id);
+
                 self.shown.remove(&id)
             }
         };
         if let Some(old) = old {
             self.touch(&old.comment.commits);
             let on_text = old.comment.target.anchor().is_some();
+
             for change in old.comment.commits.changes() {
                 let Some(on_change) = self.on_changes.get_mut(change) else {
                     continue;
                 };
+
                 // A comment that still shows on the change stays.
                 if self
                     .shown
@@ -342,6 +350,7 @@ impl Comments {
         for change in commits.changes() {
             self.revisions.insert(change.clone(), Revision::next());
         }
+
         self.revision = Revision::next();
         self.order_is_stale = true;
     }
@@ -352,6 +361,7 @@ impl Comments {
         if let Some(comment) = self.written.get_mut(&id) {
             edit(comment);
         }
+
         if let Some(shown) = self.shown.get_mut(&id) {
             edit(&mut shown.comment);
             let commits = shown.comment.commits.clone();
@@ -390,6 +400,7 @@ impl App {
             self.comments.changed_commits.clear();
             return;
         }
+
         let placed_for = PlacedFor {
             inputs: self.comments.inputs,
             generation: self.generation,
@@ -398,9 +409,11 @@ impl App {
         if !place_all && self.comments.changed_commits.is_empty() && self.comments.stale.is_empty() {
             return;
         }
+
         let comments = if place_all {
             self.comments.on_commits = vec![BTreeSet::new(); stack.stack.commits().len()];
             self.comments.indices.clear();
+
             Either::Left(self.comments.written.values())
         } else {
             Either::Right(
@@ -422,6 +435,7 @@ impl App {
             let derived = match self.comment_span(stack, comment) {
                 Some(span) => {
                     spans.push((comment.id, span.clone()));
+
                     self.derive_comment(stack, comment, span, &mut requests)
                 }
                 None => Derived::OutOfView,
@@ -433,12 +447,15 @@ impl App {
                 Derived::OutOfView | Derived::Pending => {}
             }
         }
+
         self.comments.changed_commits.clear();
         self.comments.stale.clear();
+
         for (id, span) in spans {
             for index in span.clone() {
                 self.comments.on_commits[index].insert(id);
             }
+
             self.comments.indices.insert(id, span);
         }
 
@@ -450,15 +467,18 @@ impl App {
                 index,
             })));
         }
+
         for request in requests.locate.into_values() {
             self.comments
                 .locating
                 .extend(request.anchors.iter().map(|(id, _)| (*id, request.version.clone())));
             self.effects.push(Effect::Locate(Box::new(request)));
         }
+
         for (id, shown) in changed {
             self.comments.set_shown(id, shown);
         }
+
         self.comments.placed_for = Some(placed_for);
     }
 
@@ -466,6 +486,7 @@ impl App {
     pub(super) fn located(&mut self, version: TextVersion, located: Vec<(CommentId, Option<Location>)>) {
         for (id, location) in located {
             self.comments.locating.remove(&(id, version.clone()));
+
             if self.comments.written.contains_key(&id) {
                 self.comments.located.insert(id, (version.clone(), location));
                 self.comments.stale.insert(id);
@@ -478,6 +499,7 @@ impl App {
     pub(super) fn moved_files_found(&mut self, commits: CommitPair, result: Result<MovedFiles, repo::BackendError>) {
         let moved = result.unwrap_or_else(|error| {
             self.report(&error);
+
             Vec::new()
         });
         self.comments.moved_files.insert(commits, Some(moved));
@@ -518,6 +540,7 @@ impl App {
                 .collect(),
             place: self.user_place(),
         };
+
         if self.yanks.current.is_none() {
             self.yanks.current = Some(yank);
             self.effects.push(Effect::Yank(markdown));
@@ -531,12 +554,14 @@ impl App {
         let Some(Yank { comments, place }) = self.yanks.current.take() else {
             return;
         };
+
         // Different hosts may report a result immediately or later. Wait for the current result before sending
         // the next request so a result can only refer to one yank.
         if let Some((markdown, yank)) = self.yanks.waiting.pop_front() {
             self.yanks.current = Some(yank);
             self.effects.push(Effect::Yank(markdown));
         }
+
         if let Err(error @ YankError::Failed { .. }) = &result {
             self.report(error);
             return;
@@ -553,6 +578,7 @@ impl App {
             place,
         );
         self.finish_recording();
+
         match result {
             Ok(()) => self.notify(Info::Yanked {
                 copied: comments.len(),
@@ -589,14 +615,17 @@ impl App {
         if let Some(node) = self.comment_node(id) {
             return Some(Part::Node(node));
         }
+
         let comment = self.comments.get(id)?;
         let mut indices = self.comments.indices(id)?;
         let commit = |index: usize| self.stack_document.tree.root().child(index);
+
         match &comment.target {
             CommentTarget::Commits => commit(*indices.start()).map(Part::Node),
             CommentTarget::Description { change, .. } => {
                 let stack = self.stack.as_ref()?;
                 let index = indices.find(|&index| stack.change(index) == change)?;
+
                 self.description_node(index).map(Part::Node)
             }
             CommentTarget::Directory(key) => indices
@@ -605,6 +634,7 @@ impl App {
             CommentTarget::File { path, .. } | CommentTarget::Text { path, .. } => indices.find_map(|index| {
                 let model = &self.stack_document.commits[index];
                 let file = model.files().binary_search_by(|file| file.path.cmp(path)).ok()?;
+
                 commit(index)?.child(model.file_entry(file)).map(Part::Node)
             }),
         }
@@ -620,6 +650,7 @@ impl App {
         if comment.commits.is_one() {
             return Some(self.stack_part_selection(self.comment_item_part(id)?));
         }
+
         let stack = self.stack.as_ref()?;
         let indices = self.comments.indices(id)?;
         let commits = CommitRange::between(stack, *indices.end(), *indices.start());
@@ -660,6 +691,7 @@ impl App {
                 let entry = OwnedKey::Entry(EntryKey::File(file.clone()));
                 let line = |number| path(&[entry.clone(), OwnedKey::Line(LineKey { side: *side, number })]);
                 let lines = keys(line(anchor.range().start.line), line(anchor.last_line()), Level::Line);
+
                 (entry, Some(lines))
             }
         };
@@ -723,11 +755,13 @@ impl App {
     /// text's last character when the text isn't whole lines, or the entry of a file whose diff isn't known yet.
     pub(super) fn comment_node_in<'d>(&self, document: &'d Document, id: CommentId) -> Option<Node<'d, HunkId>> {
         let comment = self.comments.get(id)?;
+
         match &comment.target {
             CommentTarget::Commits | CommentTarget::File { .. } => return self.whole_comment_node(document, comment),
             CommentTarget::Directory(_) => return None,
             CommentTarget::Description { .. } | CommentTarget::Text { .. } => {}
         }
+
         let (commit, under) = document.layout.place_of(id)?;
         let commit = document.tree.root().child(commit)?;
         let (entry, hunk, line) = match under {
@@ -737,6 +771,7 @@ impl App {
         if entry.children().len() == 0 {
             return Some(entry);
         }
+
         let line = entry.child(hunk)?.child(line as usize)?;
 
         let token = self
@@ -745,6 +780,7 @@ impl App {
             .and_then(|comment| comment.target.anchor())
             .filter(|_| self.comments.place(id).is_some_and(|place| !place.outdated))
             .and_then(last_token);
+
         Some(token.and_then(|token| line.child(token)).unwrap_or(line))
     }
 
@@ -862,6 +898,7 @@ impl App {
                             let below = from.strip_prefix(written_path.as_ref() as &str)?.strip_prefix('/')?;
                             let to: &str = to.as_ref();
                             let dir = to.strip_suffix(below)?.strip_suffix('/')?;
+
                             (!dir.is_empty()).then(|| RepoPath::new(dir))
                         })
                         .all_equal_value()
@@ -871,6 +908,7 @@ impl App {
             if !is_in_span(&path) {
                 return Derived::OutOfView;
             }
+
             parts.path = Some(path);
         }
 
@@ -925,7 +963,9 @@ impl App {
                     parts.place.outdated = true;
                     return Derived::Shown(parts);
                 };
+
                 let kind = || TextKind::File(path.clone());
+
                 self.locate_comment(comment.id, anchor, content_id.as_ref(), kind, parts, requests)
             }
         }
@@ -956,6 +996,7 @@ impl App {
             .filter(|(located, _)| located.as_ref() == version)
         else {
             let version = TextVersion::new(version);
+
             if !self.comments.locating.contains(&(id, version.clone())) {
                 let kind = kind();
                 requests
@@ -978,6 +1019,7 @@ impl App {
             },
             Some(Location::Moved(moved)) => {
                 parts.anchor = Some(moved);
+
                 CommentPlace {
                     line: Some(moved.last_line()),
                     outdated: false,
@@ -1013,6 +1055,7 @@ impl App {
         let models = &self.stack_document.commits[newest..=oldest];
         let file_at = |model: &'a CommitModel, path: &RepoPath| {
             let files = model.files();
+
             files
                 .binary_search_by(|file| file.path.cmp(path))
                 .ok()
@@ -1022,6 +1065,7 @@ impl App {
             let Some(file) = file_at(&models[0], path) else {
                 return TextVersions::Unchanged;
             };
+
             // A file whose current diff isn't ready shows its comments once it is.
             let Some(shape) = file.diff.current() else {
                 return TextVersions::Pending;
@@ -1037,6 +1081,7 @@ impl App {
         if !(newest..oldest).all(|index| commits[index].parents == [Parent::Stack(index + 1)]) {
             return TextVersions::Unknown;
         }
+
         let mut path = path;
         let mut files = models.iter().filter_map(|model| {
             let file = file_at(model, path)?;
@@ -1044,6 +1089,7 @@ impl App {
             if let Some(source) = &file.copy_source {
                 path = &source.path;
             }
+
             Some(file)
         });
         let Some(newest) = files.next() else {
@@ -1080,15 +1126,18 @@ impl App {
             if self.stack.as_ref()?.change(first) != &model.change {
                 return None;
             }
+
             first
         };
         let range = indices.start().checked_sub(first)?..=indices.end().checked_sub(first)?;
         if *range.end() >= model.changes().len() {
             return None;
         }
+
         match &comment.target {
             CommentTarget::File { path, .. } => {
                 let file = model.file_of(range, path)?;
+
                 commit.child(model.file_entry(file))
             }
             _ => Some(commit),
@@ -1194,11 +1243,13 @@ impl ShownParts<'_> {
         let mut comment = written.clone();
         comment.commits = ChangeRange::new(self.indices.map(|index| stack.change(index).clone()).collect_vec())
             .expect("a comment in view spans commits");
+
         match &mut comment.target {
             CommentTarget::Description { change, anchor, .. } => {
                 if let Some(description) = self.description {
                     change.clone_from(description);
                 }
+
                 if let Some(shown) = self.anchor {
                     anchor.clone_from(shown);
                 }
@@ -1207,6 +1258,7 @@ impl ShownParts<'_> {
                 if let Some(shown) = self.path {
                     *path = shown.into_owned();
                 }
+
                 if let Some(shown) = self.anchor {
                     anchor.clone_from(shown);
                 }

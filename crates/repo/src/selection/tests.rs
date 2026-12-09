@@ -11,6 +11,7 @@ use crate::{
 fn indices(stack: &Stack, first: &repo_fixture::Commit, last: &repo_fixture::Commit) -> RangeInclusive<usize> {
     let (first, last) = (index_of(stack, first), index_of(stack, last));
     assert!(first <= last, "{first} comes before {last}");
+
     first..=last
 }
 

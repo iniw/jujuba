@@ -22,6 +22,7 @@ pub(crate) fn age_text(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
         .spacing(Spacing::BetweenUnitsAndDesignators);
 
     let age = age(then, now);
+
     if age.is_zero() {
         "just now".to_owned()
     } else {
@@ -36,6 +37,7 @@ pub(crate) fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Span {
     if then >= now {
         return Span::new();
     }
+
     // The calendar units need a time zone, and the age reads the same in any.
     let (then, now) = (
         then.to_zoned_datetime(TimeZone::UTC),

@@ -95,9 +95,11 @@ impl FileDiff {
                 && changes
                     .last()
                     .is_some_and(|c| old_lines.len() - (c.before.end as usize) < context_lines as usize);
+
             if !(near_start || near_end) {
                 break (common, old_lines, new_lines, changes);
             }
+
             margin *= 2;
         };
         // The line counts are below `i32::MAX`, as `line_ranges` checks.
@@ -114,6 +116,7 @@ impl FileDiff {
                 let (first, last) = (&group[0], &group[group.len() - 1]);
                 let leading = first.before.start.min(context_lines);
                 let trailing = (old_line_count - last.before.end).min(context_lines);
+
                 (last.before.end + trailing - (first.before.start - leading)) as usize
                     + group.iter().map(|change| change.after.len()).sum::<usize>()
             })
@@ -138,6 +141,7 @@ impl FileDiff {
             // Each change follows the context before it, and the trailing context follows the last change.
             for change in group.iter().map(Some).chain([None]) {
                 let context_end = change.map_or(old_range.end, |change| change.before.start);
+
                 for (old_line, new_line) in (next_old_line..context_end).zip(next_new_line..) {
                     hash_line(&mut rows_hasher, b' ', line_at(&new, &new_lines, new_line));
                     rows.push(RowData {
@@ -159,6 +163,7 @@ impl FileDiff {
                         start: old_lines[old_line as usize].start,
                     });
                 }
+
                 for new_line in change.after.clone() {
                     hash_line(&mut rows_hasher, b'+', line_at(&new, &new_lines, new_line));
                     rows.push(RowData {
@@ -168,6 +173,7 @@ impl FileDiff {
                         start: new_lines[new_line as usize].start,
                     });
                 }
+
                 (next_old_line, next_new_line) = (change.before.end, change.after.end);
             }
 
@@ -185,6 +191,7 @@ impl FileDiff {
         for rows_hash in &rows_hashes {
             *hunk_counts_by_rows.entry(*rows_hash).or_default() += 1;
         }
+
         let mut earlier_hunks_by_rows = HashMap::<u128, u64>::new();
         for (hunk, rows_hash) in hunks.iter_mut().zip(rows_hashes) {
             let earlier_hunks = earlier_hunks_by_rows.entry(rows_hash).or_default();
@@ -199,6 +206,7 @@ impl FileDiff {
         // An empty range of lines starts where the next line starts, or where the lines end.
         let byte_range = |lines: &[Range<u32>], range: &Range<u32>, end: usize| {
             let start = |index: u32| lines.get(index as usize).map_or(end as u32, |line| line.start);
+
             start(range.start)..start(range.end)
         };
         let edits = changes
@@ -249,9 +257,11 @@ impl FileDiff {
                 }
                 continue;
             }
+
             let mut input = InternedInput::default();
             input.update_before(before.clone().map(old_text));
             input.update_after(after.clone().map(new_text));
+
             for line_change in diff_lines(&input) {
                 push(
                     before.start + line_change.before.start..before.start + line_change.before.end,
@@ -317,6 +327,7 @@ impl FileDiff {
         Some(match before.checked_sub(1) {
             Some(index) => {
                 let change = &self.line_changes[index];
+
                 LineNumber::from_index(old.index() - change.old.end.index() + change.new.end.index())
             }
             None => old,
@@ -347,6 +358,7 @@ impl FileDiff {
                     &mut budget,
                     &mut changes,
                 );
+
             if !found {
                 changes.push(TextChange {
                     old: TextPosition::line_start(change.old.start)..TextPosition::line_start(change.old.end),
@@ -398,6 +410,7 @@ impl FileDiff {
             if word_differ.is_spent() {
                 return false;
             }
+
             if !rows[0].is_context() {
                 let removed_count = rows
                     .iter()
@@ -414,11 +427,13 @@ impl FileDiff {
                 );
                 // The pairs come as indices within the change, and the rows of the diff are counted from the start.
                 let offset = u32::try_from(first_row).expect("a diff has fewer than 2^32 rows");
+
                 for (removed, added) in &mut highlights.pairs[pairs_start..] {
                     *removed += offset;
                     *added += offset;
                 }
             }
+
             first_row += rows.len();
         }
 
@@ -447,6 +462,7 @@ impl FileDiff {
         };
 
         let rest = &source[row.start as usize..];
+
         &rest[..memchr::memchr(b'\n', rest.as_bytes()).map_or(rest.len(), |newline| newline + 1)]
     }
 }
@@ -510,6 +526,7 @@ impl<'a> Hunk<'a> {
     /// added lines.
     pub fn rows(&self) -> impl DoubleEndedIterator<Item = Row<'a>> + ExactSizeIterator + use<'a> {
         let diff = self.diff;
+
         self.data.rows.clone().map(|index| diff.row(index))
     }
 
@@ -641,6 +658,7 @@ impl Highlights {
                 let index = |len: usize| u32::try_from(len).expect("highlights hold at most `u32::MAX` ranges");
                 let start = index(self.changed_ranges.len());
                 self.changed_ranges.extend_from_slice(ranges);
+
                 RowHighlightData::Ranges(start..index(self.changed_ranges.len()))
             }
         };
@@ -663,6 +681,7 @@ impl Highlights {
                 *row = RowHighlightData::WholeLine;
             }
         }
+
         hunk.diff.diff_words(hunk.data, &mut WordDiffer::new(), self);
     }
 
@@ -787,6 +806,7 @@ impl CommonLines {
         let prefix = {
             let chunks = old.as_chunks::<64>().0.iter().zip(new.as_chunks::<64>().0);
             let chunks = chunks.take_while(|(old, new)| old == new).count() * 64;
+
             chunks
                 + old[chunks..]
                     .iter()
@@ -813,6 +833,7 @@ impl CommonLines {
                 &old_rest[..old_rest.len() - chunks],
                 &new_rest[..new_rest.len() - chunks],
             );
+
             chunks
                 + old_rest
                     .iter()
@@ -861,6 +882,7 @@ fn diff_lines(input: &InternedInput<&str>) -> Vec<gix_imara_diff::Hunk> {
 
     let mut histogram = Diff::compute(Algorithm::Histogram, input);
     histogram.postprocess_lines(input);
+
     histogram.hunks().collect_vec()
 }
 
@@ -878,6 +900,7 @@ fn line_ranges(text: &str, range: Range<usize>) -> Result<Vec<Range<u32>>, TooLa
     if count >= i32::MAX as usize {
         return Err(TooLarge::Lines { count });
     }
+
     let mut lines = Vec::with_capacity(count);
     // `FileDiff::new` checks that the texts are shorter than 4 GiB together.
     let mut start = range.start as u32;
@@ -886,6 +909,7 @@ fn line_ranges(text: &str, range: Range<usize>) -> Result<Vec<Range<u32>>, TooLa
         lines.push(start..end);
         start = end;
     }
+
     if !ends_with_newline {
         lines.push(start..range.end as u32);
     }

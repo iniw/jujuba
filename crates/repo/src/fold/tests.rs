@@ -35,6 +35,7 @@ fn in_one_squash(repo: &mut TestRepo, [first, second, third]: &[Commit; 3]) -> C
 /// Folds `second` into `first`, and then `third`, which the first squash rebased, into the result.
 fn one_squash_after_the_other(repo: &mut TestRepo, [first, second, _]: &[Commit; 3]) -> Commit {
     let folded = repo.squash(&[second], first);
+
     repo.squash(&[&repo.find("third")], &folded)
 }
 
@@ -46,12 +47,14 @@ fn past_a_commit_between(repo: &mut TestRepo, [first, _, third]: &[Commit; 3]) -
 /// Folds the series in one squash, and then writes the file `c` in the result, as an agent's later edit does.
 fn then_an_edit_of_another_file(repo: &mut TestRepo, commits: &[Commit; 3]) -> Commit {
     let folded = in_one_squash(repo, commits);
+
     repo.rewrite(&folded, &[("c", Some("c\n"))])
 }
 
 /// Folds the series in one squash, and then changes `a` in the result.
 fn then_an_edit_of_the_file(repo: &mut TestRepo, commits: &[Commit; 3]) -> Commit {
     let folded = in_one_squash(repo, commits);
+
     repo.rewrite(&folded, &[("a", Some("one\n2\n3\nfour\n5\n6\n7\neight\n"))])
 }
 
@@ -106,6 +109,7 @@ fn describe(steps: &[FoldStep], names: &HashMap<ChangeId, &str>) -> String {
         .iter()
         .map(|step| {
             let name = names[&step.change_id];
+
             match step.steps.is_empty() {
                 true => name.to_owned(),
                 false => format!("{name}({})", describe(&step.steps, names)),

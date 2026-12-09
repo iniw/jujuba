@@ -89,6 +89,7 @@ impl Words {
         if let Some(range) = self.atoms.get(&(side, index)) {
             return Ok(range.clone());
         }
+
         let text = items.text_of(&items.items[index as usize]);
         budget.spend(text.len())?;
         let start = self.sorted_words.len();
@@ -99,9 +100,11 @@ impl Words {
         );
         let range = if self.sorted_words.len() - start > Self::MAX_WORDS {
             self.sorted_words.truncate(start);
+
             None
         } else {
             self.sorted_words[start..].sort_unstable();
+
             Some(start..self.sorted_words.len())
         };
         self.atoms.insert((side, index), range.clone());
@@ -126,10 +129,12 @@ impl Words {
         let (old_item, new_item) = (&old.items[old_index as usize], &new.items[new_index as usize]);
         let (old_bytes, new_bytes) = (old_item.byte_range(), new_item.byte_range());
         let (old_count, new_count) = (changed.old.len(), changed.new.len());
+
         for index in line_changes.touching(&old_bytes, &new_bytes) {
             let change = line_changes.get(index);
             let within = |bytes: &Range<usize>, change: &Range<usize>| {
                 let start = bytes.start.max(change.start);
+
                 start..bytes.end.min(change.end).max(start)
             };
             let (old_part, new_part) = (within(&old_bytes, &change.old), within(&new_bytes, &change.new));
@@ -165,6 +170,7 @@ impl Words {
                     .map(|(_, range)| shifted(new_part.start, range)),
             );
         }
+
         if old_item.kind == ItemKind::Atom(AtomKind::String)
             && changed.old.len() == old_count
             && changed.new.len() == new_count

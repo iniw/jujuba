@@ -96,6 +96,7 @@ impl Search {
         if old.tokens == new.tokens {
             return Ok(());
         }
+
         self.pins.find(old, new, line_changes, budget)?;
         self.kept.clear();
         let (old_count, new_count) = (changed.old.len(), changed.new.len());
@@ -115,6 +116,7 @@ impl Search {
         changed: &mut Changed,
     ) -> Result<(), Failure> {
         let (mut old_items, mut new_items) = (0..old.items.len() as u32, 0..new.items.len() as u32);
+
         loop {
             level(old, old_items, &mut self.old_level);
             level(new, new_items, &mut self.new_level);
@@ -228,6 +230,7 @@ impl Search {
         self.kept.sort_unstable_by_key(|run| run.old);
         // The marks that the moves add on each side.
         let (mut old_added, mut new_added) = (Vec::new(), Vec::new());
+
         for side in [Side::Old, Side::New] {
             let (this, other, marks, count) = match side {
                 Side::Old => (old, new, &mut changed.old, old_count),
@@ -237,6 +240,7 @@ impl Search {
             marks.sort_unstable_by_key(|mark| mark.start);
             let marked = |bytes: &Range<usize>| {
                 let index = marks.partition_point(|mark| mark.end <= bytes.start);
+
                 marks.get(index).is_some_and(|mark| mark.start < bytes.end)
             };
             // The token of this side that the search kept unchanged with a token of the other side, and the reverse.
@@ -269,6 +273,7 @@ impl Search {
                     if this.text_at(&next_bytes) != this.text_at(mark) || chain.contains(&next) {
                         return Err(FallbackReason::ContextParsedDifferently);
                     }
+
                     chain.push(next);
                     token = next;
                     if !on_context_row(side, &next_bytes) {
@@ -289,12 +294,14 @@ impl Search {
                     if chain.len() > 1 || crosses(&self.kept, old_index, new_index) {
                         return Err(FallbackReason::ContextParsedDifferently);
                     }
+
                     moves.push((index, mark.start..mark.start));
                     continue;
                 };
 
                 let first = chain[0].min(target);
                 let last = chain[0].max(target);
+
                 for between in first + 1..last {
                     let Some(bytes) = this.items[between as usize].token_bytes() else {
                         continue;
@@ -302,6 +309,7 @@ impl Search {
                     if marked(&bytes) || chain.contains(&between) {
                         continue;
                     }
+
                     let partner = kept(other_side, between).ok_or(FallbackReason::ContextParsedDifferently)?;
                     let partner_bytes = other.items[partner as usize]
                         .token_bytes()
@@ -309,6 +317,7 @@ impl Search {
                     if on_context_row(side, &bytes) || on_context_row(other_side, &partner_bytes) {
                         return Err(FallbackReason::ContextParsedDifferently);
                     }
+
                     let (this_added, other_added) = match side {
                         Side::Old => (&mut old_added, &mut new_added),
                         Side::New => (&mut new_added, &mut old_added),
@@ -316,15 +325,18 @@ impl Search {
                     this_added.push(bytes);
                     other_added.push(partner_bytes);
                 }
+
                 let target_bytes = this.items[target as usize]
                     .token_bytes()
                     .ok_or(FallbackReason::ContextParsedDifferently)?;
                 moves.push((index, target_bytes));
             }
+
             for (index, moved) in moves {
                 marks[index] = moved;
             }
         }
+
         changed.old.extend(old_added);
         changed.new.extend(new_added);
 
@@ -364,6 +376,7 @@ impl Search {
                 predecessor: NONE,
                 edge: Edge::Start,
             });
+
             while let Some(Reverse((distance, index))) = self.queue.pop() {
                 let vertex = self.vertices[index as usize];
                 if distance > vertex.distance {
@@ -373,6 +386,7 @@ impl Search {
                     found = Some(index);
                     break;
                 }
+
                 budget.spend(1)?;
 
                 self.visit(index, old, new, end, budget)?;
@@ -380,10 +394,12 @@ impl Search {
                     return Err(FallbackReason::TooComplex.into());
                 }
             }
+
             if found.is_some() {
                 break;
             }
         }
+
         // Without a path even then, the pins contradict each other, which happens when the trees parse the same text
         // differently.
         let end_vertex = found.ok_or(FallbackReason::ContextParsedDifferently)?;
@@ -393,6 +409,7 @@ impl Search {
             && predecessor != NONE
         {
             let from = self.vertices[predecessor as usize];
+
             match edge {
                 Edge::NovelOld => mark(old, from.old, line_changes, Side::Old, &mut changed.old),
                 Edge::NovelNew => mark(new, from.new, line_changes, Side::New, &mut changed.new),
@@ -411,6 +428,7 @@ impl Search {
                 Edge::EnterUnchanged => self.keep_delimiters(old, from.old, new, from.new),
                 Edge::Start => {}
             }
+
             index = predecessor;
         }
 
@@ -446,19 +464,23 @@ impl Search {
         if let (Some(a), Some(b)) = (old_item, new_item) {
             let depth_cost = a.depth.abs_diff(b.depth).min(Edge::MAX_DEPTH_COST);
             let keepable = a.same_content(b) && self.pins.may_keep(vertex.old, vertex.new);
+
             if keepable {
                 let punctuation = matches!(old.text_of(a), "," | ";" | ".");
                 let cost = Edge::UNCHANGED + depth_cost + if punctuation { Edge::PUNCTUATION } else { 0 };
                 take(self, a.next, b.next, vertex.stack, Edge::Unchanged, cost);
             }
+
             // Entering two lists with the same items leads to the same positions as keeping them unchanged as wholes,
             // at a higher cost, unless the pins of their items forbid keeping them as wholes.
             let pairable = self.pins.may_pair(vertex.old, vertex.new);
+
             if pairable && !keepable && old.same_delimiters(vertex.old, new, vertex.new) {
                 let stack = self.push(vertex.stack, Entered::Both);
                 let cost = Edge::ENTER_UNCHANGED + depth_cost;
                 take(self, vertex.old + 1, vertex.new + 1, stack, Edge::EnterUnchanged, cost);
             }
+
             // A comment or a string that is pinned to its partner may only be compared with it, so their words are
             // compared even when they don't resemble each other.
             if let (ItemKind::Atom(kind @ (AtomKind::Comment | AtomKind::String)), ItemKind::Atom(other_kind)) =
@@ -475,6 +497,7 @@ impl Search {
                 take(self, a.next, b.next, vertex.stack, Edge::Replaced, cost);
             }
         }
+
         if let Some(a) = old_item
             && self.pins.old_partner(vertex.old).is_none()
         {
@@ -484,6 +507,7 @@ impl Search {
             };
             take(self, next, vertex.new, stack, Edge::NovelOld, Edge::NOVEL);
         }
+
         if let Some(b) = new_item
             && self.pins.new_partner(vertex.new).is_none()
         {
@@ -506,6 +530,7 @@ impl Search {
                 .get(position as usize)
                 .is_some_and(|item| item.kind == ItemKind::End)
         };
+
         while let Some(&Frame { entered, below }) = self.frames.get(to.stack as usize) {
             match entered {
                 Entered::Both if at_end(old, to.old) && at_end(new, to.new) => {
@@ -530,6 +555,7 @@ impl Search {
         }
 
         let top = self.top(to.stack);
+
         match self.vertex_indices.entry((to.old, to.new, top)) {
             MapEntry::Occupied(entry) => {
                 let index = *entry.get();
@@ -556,6 +582,7 @@ impl Search {
         if self.exact {
             return Top::Stack(stack);
         }
+
         match self.frames.get(stack as usize).map(|frame| frame.entered) {
             None => Top::Empty,
             Some(Entered::Both) => Top::Both,
@@ -568,6 +595,7 @@ impl Search {
 
     fn push(&mut self, below: u32, entered: Entered) -> u32 {
         let index = self.frames.len() as u32;
+
         if self.exact {
             // Equal stacks share their frames, so that a stack's index tells it apart from other stacks.
             let interned = *self.interned.entry((below, entered)).or_insert(index);
@@ -575,7 +603,9 @@ impl Search {
                 return interned;
             }
         }
+
         self.frames.push(Frame { entered, below });
+
         index
     }
 
@@ -783,6 +813,7 @@ fn item_at<'a>(items: &'a Items, position: u32, end: u32) -> Option<&'a Item> {
 /// Collects the indices of the items of `items` within `range` that no other item in the range holds.
 fn level(items: &Items, range: Range<u32>, level: &mut Vec<u32>) {
     level.clear();
+
     let mut index = range.start;
     while index < range.end {
         level.push(index);
@@ -795,6 +826,7 @@ fn level(items: &Items, range: Range<u32>, level: &mut Vec<u32>) {
 /// lines is the same on both sides.
 fn mark(items: &Items, index: u32, line_changes: &Changes, side: Side, changed: &mut Vec<Range<usize>>) {
     let item = &items.items[index as usize];
+
     match item.kind {
         ItemKind::List => {
             let end = &items.items[item.next as usize - 1];
@@ -838,6 +870,7 @@ fn kept_with(kept: &[Kept], sides: impl Fn(&Kept) -> (u32, u32, u32), index: u32
 /// sorted by the old side: the runs before the old item must lie before the new item, and those after it after it.
 fn crosses(kept: &[Kept], old_index: u32, new_index: u32) -> bool {
     let after = kept.partition_point(|run| run.old <= old_index);
+
     kept[..after].last().is_some_and(|run| run.new + run.len > new_index)
         || kept.get(after).is_some_and(|run| run.new <= new_index)
 }

@@ -52,6 +52,7 @@ impl Keys {
         for change_id in &self.change_ids {
             let mut commit = tree.commit(change_id.clone());
             hunk_key += 1;
+
             let mut description = commit.description(change_id.clone(), hunk_key as u128);
             for index in 0..DESCRIPTION_LINES {
                 description.line(added_line_key(index));
@@ -62,6 +63,7 @@ impl Keys {
                 let mut file = files.file(path.clone());
                 for _ in 0..HUNKS_PER_FILE {
                     hunk_key += 1;
+
                     let mut hunk = file.hunk(hunk_key as u128);
                     for index in 0..LINES_PER_HUNK {
                         hunk.line(added_line_key(index)).tokens(tokens_per_line);
@@ -182,6 +184,7 @@ fn restore_in_a_wide_commit(bencher: Bencher<'_, '_>) {
 #[divan::bench]
 fn restore_a_shifted_file_in_a_wide_commit(bencher: Bencher<'_, '_>) {
     let (tree, mut keys) = wide_commit_keys();
+
     for path in [&mut keys.anchor, &mut keys.head] {
         path[1].index_in_parent = path[1].index_in_parent.map(|index| index - 1);
     }
@@ -201,6 +204,7 @@ fn restore_in_a_long_hunk(bencher: Bencher<'_, '_>) {
 #[divan::bench]
 fn restore_by_keys_alone_in_a_long_hunk(bencher: Bencher<'_, '_>) {
     let (tree, mut keys) = long_hunk_keys(LONG_HUNK_LINES as usize / 2);
+
     for step in keys.anchor.iter_mut().chain(&mut keys.head) {
         step.index_in_parent = None;
     }
@@ -214,10 +218,12 @@ fn restore_by_keys_alone_in_a_long_hunk(bencher: Bencher<'_, '_>) {
 #[divan::bench]
 fn restore_a_missing_line_by_keys_alone_in_a_long_hunk(bencher: Bencher<'_, '_>) {
     let (tree, mut keys) = long_hunk_keys(LONG_HUNK_LINES as usize / 2);
+
     for path in [&mut keys.anchor, &mut keys.head] {
         for step in path.iter_mut() {
             step.index_in_parent = None;
         }
+
         let line = path.last_mut().expect("the path ends at the line");
         line.key = OwnedKey::Line(added_line_key(2 * LONG_HUNK_LINES));
     }

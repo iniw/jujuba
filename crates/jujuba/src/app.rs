@@ -286,6 +286,7 @@ impl App {
         let (reviewing, restores_reviewing) = match review_range {
             ReviewRange::Range { base, head } => {
                 let restores = base.is_none() && head.is_none();
+
                 (Reviewing::new(base, head), restores)
             }
             ReviewRange::Branch(name) => (Reviewing::branch(&name), false),
@@ -378,15 +379,18 @@ impl App {
         let changed = match event {
             Event::Wake => {
                 redraws = self.woken();
+
                 true
             }
             Event::Terminal(TerminalEvent::Key(key)) => {
                 self.key(key);
+
                 true
             }
             Event::Terminal(TerminalEvent::Paste(text)) => {
                 self.begin_input();
                 self.paste(&text);
+
                 true
             }
             Event::Terminal(TerminalEvent::Mouse(event)) => self.mouse(event),
@@ -394,6 +398,7 @@ impl App {
             Event::Terminal(TerminalEvent::FocusGained | TerminalEvent::FocusLost) => false,
             Event::Terminate => {
                 self.quit();
+
                 true
             }
 
@@ -413,10 +418,12 @@ impl App {
                 self.workspace = WorkspaceState::Open {
                     workspace: workspace.name,
                 };
+
                 true
             }
             Event::WorkspaceOpened(Err(error)) => {
                 self.workspace = WorkspaceState::Unavailable(error);
+
                 true
             }
 
@@ -434,14 +441,17 @@ impl App {
                         still_under_review,
                     }) => self.load_failed(error, still_under_review.as_ref()),
                 }
+
                 true
             }
             Event::WatchFailed(error) => {
                 self.report(&error);
+
                 true
             }
             Event::Diffed(diffs) => {
                 self.set_diffs(diffs);
+
                 true
             }
             Event::HunksTraced { path, versions, hunks } => self.hunks_traced(&path, &versions, hunks),
@@ -453,19 +463,23 @@ impl App {
             Event::FilesListed { id, result } => {
                 let taken = self.files_listed(id, result);
                 redraws = taken == Taken::Seen;
+
                 taken != Taken::Dropped
             }
             Event::EvolutionListed { id, result } => {
                 let taken = self.evolution_listed(id, result);
                 redraws = taken == Taken::Seen;
+
                 taken != Taken::Dropped
             }
             Event::WorkspacesListed(result) => {
                 self.workspaces_listed(*result);
+
                 true
             }
             Event::BranchesListed(result) => {
                 self.branches_listed(*result);
+
                 true
             }
             Event::Switched(Ok(workspace)) => {
@@ -474,75 +488,92 @@ impl App {
                 self.workspace = WorkspaceState::Open {
                     workspace: workspace.name,
                 };
+
                 true
             }
             Event::Switched(Err(error)) => {
                 self.report(&error);
+
                 true
             }
 
             Event::ReviewLoaded(result) => {
                 self.review_loaded(*result);
+
                 true
             }
             Event::ViewStateRead(result) => {
                 let encoded = (*result).unwrap_or_else(|error| {
                     self.report(&error);
+
                     None
                 });
                 self.view_state_loaded(encoded.as_deref());
+
                 true
             }
             Event::ChangesLoaded(result) => {
                 self.changes_loaded(*result);
+
                 true
             }
             Event::StoreFailed(error) => {
                 self.report(&error);
+
                 true
             }
             Event::Located { version, located } => {
                 self.located(version, located);
+
                 true
             }
             Event::RewritesFound { generation, result } => {
                 self.rewrites_found(generation, result);
+
                 true
             }
             Event::MovedFilesFound { commits, result } => {
                 self.moved_files_found(commits, result);
+
                 true
             }
             Event::FoldsFound(found) => {
                 self.folds_found(found);
+
                 true
             }
             Event::TextEdited { id, result } => {
                 self.text_edited(id, result);
+
                 true
             }
             // The host cleared the terminal that the editor had, so the next frame draws all of it again.
             Event::FileEditorExited(Ok(())) => true,
             Event::FileEditorExited(Err(error)) => {
                 self.report(&error);
+
                 true
             }
             Event::Yanked(result) => {
                 self.yanked(result);
+
                 true
             }
             Event::OpenChecked(result) => {
                 self.open_checked(result);
+
                 true
             }
             Event::TaskPanicked(message) => {
                 self.task_failure = Some(message);
+
                 true
             }
         };
         if !changed {
             return Vec::new();
         }
+
         let released_keys = self.release_held_keys();
 
         // The tree must hold the commits of a new stack before anything is derived from the selection, since the new
@@ -551,12 +582,15 @@ impl App {
         if is_new_stack {
             self.refresh();
         }
+
         self.search_waits |= changes_sources;
         self.derive();
         self.needs_redraw |= redraws || released_keys;
+
         if !is_key {
             self.highlighting.is_stale = true;
         }
+
         // After the user's input, the highlights of the rows that the next frame shows are asked for now rather than
         // when the frame is prepared, so that they can arrive before the frame after it, and the rows show highlighted
         // while the user holds a key down.
@@ -567,28 +601,35 @@ impl App {
             let changed = |before: &Selection| {
                 before.commits() != self.selection.commits() || before.inside() != self.selection.inside()
             };
+
             if released_keys || selection_before.as_ref().is_some_and(changed) {
                 self.scrolls.free = false;
             }
+
             if let Some(before) = &selection_before {
                 // The panes may show shorter text after the selection changes what they display.
                 let changed_commit =
                     || before.commits() != self.selection.commits() || before.entry() != self.selection.entry();
+
                 if changed_commit() {
                     self.side_scrolls.push(SideScroll::Reset(Pane::Files));
                 }
+
                 if changed_commit() || before.entries() != self.selection.entries() {
                     self.side_scrolls.push(SideScroll::Reset(Pane::Diff));
                 }
             }
+
             if let Some((kind_before, evolution_before)) = list_before
                 && (kind_before != self.list_panel_kind() || evolution_before.as_ref() != self.evolution_list_change())
             {
                 self.side_scrolls.push(SideScroll::Reset(Pane::List));
             }
+
             self.place_panes();
             self.request_highlights();
         }
+
         self.animate_pulses(is_wake);
         self.highlight_range();
 
@@ -606,9 +647,11 @@ impl App {
         self.derive();
         self.place_panes();
         self.request_highlights();
+
         if !self.panes().body(Pane::List).is_empty() {
             self.measure_list_panel_columns();
         }
+
         // The view state is saved once for each frame rather than after each event of a burst.
         self.save_view_state(DraftSave::Debounced);
     }
@@ -838,6 +881,7 @@ impl App {
                     .modes
                     .action(keymap::Key::from(key), |action| self.availability(action).is_ok())
                     == Some(Action::Quit));
+
         if is_waiting && !leaves {
             self.held_keys.push_back(key);
         } else {
@@ -857,8 +901,10 @@ impl App {
         if self.held_keys.is_empty() || self.is_listing_selection() {
             return false;
         }
+
         // The tree takes the files that the worker listed.
         self.refresh();
+
         while !self.is_listing_selection()
             && let Some(key) = self.held_keys.pop_front()
         {
@@ -884,6 +930,7 @@ impl App {
                         _ => None,
                     })
                     .collect::<Option<Vec<_>>>();
+
                 match places {
                     Some(places) if places.len() > 1 => Some(Warning::OnlyIn(key, places)),
                     _ => reasons.next().map(|reason| Warning::Unavailable(key, reason)),
@@ -893,10 +940,13 @@ impl App {
             Pressed::Unmapped(key) if self.modes.overlay().is_some() => Some(Warning::UnmappedInPanel(key)),
             Pressed::Unmapped(key) => Some(Warning::Unmapped(key)),
         };
+
         self.modes.close_menus_after(&pressed);
+
         if let Pressed::Action(action) = pressed {
             self.perform(action);
         }
+
         if let Some(warning) = warning {
             self.notify(warning);
         }
@@ -915,6 +965,7 @@ impl App {
         let Some(input) = self.modes.input_mut() else {
             return;
         };
+
         // A terminal may send carriage returns for line breaks in a paste.
         let text = if input.accepts_newlines() {
             text.replace("\r\n", "\n").replace('\r', "\n")
@@ -1077,6 +1128,7 @@ impl App {
                 if self.list().is_some_and(|list| list.kind() == ListKind::Unreviewed) {
                     self.show_full_commit();
                 }
+
                 self.modes.close_lists();
             }
             Action::OpenList(ListKind::Unreviewed) => {
@@ -1202,10 +1254,13 @@ impl App {
         let split = self.diff_layout_mode();
         let layout_changed = self.stack_document.update_layout(Some(&self.comments), split);
         let commits = &self.stack_document.commits;
+
         if layout_changed || self.comments.order_is_stale() {
             self.comments.refresh_order(commits, &self.stack_document.layout);
         }
+
         let revision = self.stack_document.revision();
+
         if self.counted_stack_revision != revision || !self.marks_changed.is_empty() {
             let marks_changed = mem::take(&mut self.marks_changed);
             self.progress.update(commits, &self.marks, &marks_changed);
@@ -1218,12 +1273,14 @@ impl App {
             );
             self.counted_stack_revision = revision;
         }
+
         self.carry_lists();
         let documents_rebuilt = self.refresh_documents();
         // A file's hunks can be traced once its diff and those of its commit files are ready, which rebuilds the trees.
         if tree_rebuilt || documents_rebuilt {
             self.trace_hunks();
         }
+
         self.resolve_insides();
         self.open_folders_around_selection();
         self.keep_anchor(anchor);
@@ -1236,9 +1293,11 @@ impl App {
     /// `prepare_frame` after it rebuilt the tree.
     fn derive(&mut self) {
         self.advance_startup();
+
         if self.search_waits {
             self.search_again();
         }
+
         self.place_comments();
         self.find_next_deleted();
         self.update_full_diffs();
@@ -1255,6 +1314,7 @@ impl App {
         {
             return;
         }
+
         let revsets = format!(
             "{}..{}",
             self.reviewing.end(RangeEnd::Base),
@@ -1775,6 +1835,7 @@ pub struct ErrorChain<'a>(pub &'a dyn std::error::Error);
 impl fmt::Display for ErrorChain<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)?;
+
         let mut source = self.0.source();
         while let Some(error) = source {
             write!(f, ": {error}")?;

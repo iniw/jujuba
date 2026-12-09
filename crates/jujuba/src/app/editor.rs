@@ -90,6 +90,7 @@ impl App {
         let Some(body) = Body::new(&editor.textarea.lines().join("\n")) else {
             return;
         };
+
         let place = self.user_place();
 
         let new_comment_id = self.new_comment_id;
@@ -107,6 +108,7 @@ impl App {
                     body,
                     sent: false,
                 });
+
                 ("writing the comment", vec![added])
             }
             Written::Existing { id, .. } => {
@@ -140,6 +142,7 @@ impl App {
             Some(nodes) if nodes.is_in(tree) => nodes.ends(tree),
             _ => return Err(TargetError::Loading),
         };
+
         let commits = range.to_change_range(stack);
         let selected_folder = self
             .selection
@@ -261,6 +264,7 @@ impl Document {
         if last.ancestor(Level::Entry).map(Node::id) != Some(entry.id()) {
             return Err(TargetError::SeveralEntries);
         }
+
         let ends = Ends {
             level: match first.level() {
                 Level::Root | Level::Commit => unreachable!("the ends are below the commit"),
@@ -319,6 +323,7 @@ impl FileModel {
         if shape.mode_hunk().is_some_and(|(index, _)| last_hunk >= index) {
             return Ok(whole_file());
         }
+
         let mut keys: Vec<(LineKey, usize)> = Vec::new();
         for hunk_index in first_hunk..=last_hunk {
             let hunk = text.diff.hunk(hunk_index).expect("the tree has the diff's hunks");
@@ -327,21 +332,25 @@ impl FileModel {
             } else {
                 0
             };
+
             let rows_end = if hunk_index == last_hunk {
                 last_line.index_in_parent() + 1
             } else {
                 hunk.rows().len()
             };
+
             let lines = entry
                 .child(hunk_index)
                 .expect("the tree has the diff's hunks")
                 .children();
+
             for (line, row) in lines.zip(hunk.rows()).take(rows_end).skip(rows_start) {
                 if let Key::Line(key) = line.key() {
                     keys.push((key, row.byte_range().start));
                 }
             }
         }
+
         let side = if keys.iter().any(|(key, _)| key.side == Side::New) {
             Side::New
         } else {
@@ -354,6 +363,7 @@ impl FileModel {
         ) else {
             return Ok(whole_file());
         };
+
         let (content_id, side_text) = match side {
             Side::Old => (&shape.old_id, &text.old),
             Side::New => (&shape.new_id, &text.new),
@@ -433,6 +443,7 @@ fn place(commits: &ChangeRange, target: &CommentTarget) -> String {
         CommentTarget::File { path, .. } => path.to_string(),
         CommentTarget::Text { path, anchor, .. } => {
             let (first, last) = (anchor.range().start.line, anchor.last_line());
+
             if first == last {
                 format!("{path}:{first}")
             } else {

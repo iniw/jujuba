@@ -89,6 +89,7 @@ impl Stack {
 
         let ids = {
             let revset = base.range(&head).evaluate(repo.as_ref()).map_err(RevsetError::from)?;
+
             in_log_order(revset.as_ref(), working_copy_id, usize::MAX)
                 .await
                 .map_err(RevsetError::from)?
@@ -148,6 +149,7 @@ impl Stack {
 
         let base = futures::future::try_join_all(base_ids.iter().map(async |id| {
             let commit = repo.store().get_commit_async(id).await?;
+
             Ok::<_, LoadError>(CommitMetadata::new(&commit, &bookmarks, prefixes.as_ref(), &repo).await)
         }))
         .await?
@@ -376,6 +378,7 @@ impl Stack {
                 let recorded = &commit.recorded;
                 let copies =
                     commit_copies(self.repo.store(), recorded.parent_ids(), slice::from_ref(recorded.id())).await?;
+
                 changed_files(&parent_tree, &tree, &copies, options).await?.into()
             };
 
@@ -410,6 +413,7 @@ impl Stack {
         else {
             return Ok(None);
         };
+
         let commit = &self.commits[*index];
         if (commit.parent_tree.tree_ids(), commit.tree.tree_ids()) != (&tracked.trees.0, &tracked.trees.1) {
             return Ok(None);
@@ -457,10 +461,12 @@ impl Stack {
         let tree = async |id: &backend::CommitId| match self.indices.get(id) {
             Some(&index) => {
                 let commit = &commits[index];
+
                 Ok::<_, BackendError>((commit.tree.clone(), commit.recorded.conflict_label()))
             }
             None => {
                 let commit = store.get_commit_async(id).await?;
+
                 Ok((commit.tree(), commit.conflict_label()))
             }
         };
@@ -470,12 +476,14 @@ impl Stack {
         }
 
         let merge = find_recursive_merge_commits(store, self.repo.index(), ids).await?;
+
         MergedTree::merge(merge.try_map_async(tree).await?).await
     }
 
     /// Returns the commit with `id` if the stack holds it with the files that jj recorded for it.
     fn commit_with_recorded_files(&self, id: &backend::CommitId) -> Option<&Commit> {
         let commit = &self.commits[*self.indices.get(id)?];
+
         commit.shows_recorded_files().then_some(commit)
     }
 }
@@ -706,6 +714,7 @@ pub(crate) async fn in_log_order(
     limit: usize,
 ) -> Result<Vec<backend::CommitId>, RevsetEvaluationError> {
     let mut graph = TopoGroupedGraph::new(revset.stream_graph(), |id| id);
+
     if let Some(id) = working_copy
         && revset.containing_fn()(id).await?
     {
@@ -733,6 +742,7 @@ pub(crate) async fn changed_files(
                     CopyOperation::Copy => CopyKind::Copy,
                 },
             });
+
             Ok(ChangedFile::new(&path.target, before, from, after, to, source, options))
         })
         .filter_map(async |file| file.transpose())
@@ -775,6 +785,7 @@ async fn update_files(
         let file = ChangedFile::new(path, before, from, after, to, None, options);
         updates.push((convert::repo_path(path), file));
     }
+
     updates.sort_unstable_by(|(path, _), (other, _)| path.cmp(other));
 
     // Both lists are in path order, so one pass merges them.
@@ -784,9 +795,11 @@ async fn update_files(
         while let Some(file) = files.next_if(|file| file.path < path) {
             merged.push(file.clone());
         }
+
         files.next_if(|file| file.path == path);
         merged.extend(update);
     }
+
     merged.extend(files.cloned());
 
     Ok(merged.into())

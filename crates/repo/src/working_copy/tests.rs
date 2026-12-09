@@ -52,6 +52,7 @@ async fn apply(live: &mut LiveStack, notification: Notification) -> Stack {
 fn files_of_working_copy(stack: &Stack, index: usize) -> &WorkingCopyFiles {
     let working_copy = stack.working_copy().expect("the working-copy commit is in the stack");
     assert_eq!(working_copy.index, index);
+
     &working_copy.files
 }
 
@@ -79,6 +80,7 @@ impl JjState {
                 .map(|entry| entry.expect("the entry can be read").path())
                 .collect_vec();
             entries.sort_unstable();
+
             entries
         };
 
@@ -100,6 +102,7 @@ impl JjState {
                 .map(|path| {
                     let content = fs::read(path).expect("the file can be read");
                     let modified = path.metadata().and_then(|metadata| metadata.modified());
+
                     (
                         file_name(path),
                         content,
@@ -489,23 +492,28 @@ async fn an_incremental_snapshot_equals_a_full_one() {
         let notification = match *step {
             Write(path, content) => {
                 repo.write(path, content);
+
                 paths_changed(&[path])
             }
             Remove(path) => {
                 let full = repo.root().join(path);
+
                 if full.is_dir() {
                     fs::remove_dir_all(&full).expect("the directory can be removed");
                 } else {
                     fs::remove_file(&full).expect("the file can be removed");
                 }
+
                 paths_changed(&[path])
             }
             Rename(from, to) => {
                 fs::rename(repo.root().join(from), repo.root().join(to)).expect("the path can be renamed");
+
                 paths_changed(&[from, to])
             }
             Snapshot => {
                 repo.snapshot_working_copy();
+
                 repository_changed(&[])
             }
             RewriteTrunk => {
@@ -792,6 +800,7 @@ async fn a_conflicted_grandchild_below_a_new_conflict_shows_the_files_of_a_full_
     let stack = apply(&mut live, paths_changed(&["x"])).await;
 
     let full = started(repo.root(), range).await;
+
     for commit in [&working_copy, &child, &grandchild] {
         let ids = |stack: &Stack| -> Vec<_> {
             stack.commits()[index_of(stack, commit)]
@@ -799,6 +808,7 @@ async fn a_conflicted_grandchild_below_a_new_conflict_shows_the_files_of_a_full_
                 .iter()
                 .map(|file| {
                     let id = |version: Option<&FileVersion>| version.map(FileVersion::content_id);
+
                     (file.path.to_string(), id(file.change.before()), id(file.change.after()))
                 })
                 .collect()

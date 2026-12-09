@@ -70,6 +70,7 @@ fn marked_rows(diff: &FileDiff, hunks: impl IntoIterator<Item = usize>, highligh
                 RowKind::Added { .. } => '+',
             };
             let mut line = sign.to_string();
+
             match highlights.row(&row) {
                 RowHighlight::WholeLine => write!(line, "{{{}}}", row.text).unwrap(),
                 RowHighlight::Ranges(ranges) => {
@@ -78,9 +79,11 @@ fn marked_rows(diff: &FileDiff, hunks: impl IntoIterator<Item = usize>, highligh
                         write!(line, "{}«{}»", &row.text[end..range.start], &row.text[range.clone()]).unwrap();
                         end = range.end;
                     }
+
                     line += &row.text[end..];
                 }
             }
+
             Some(line)
         })
         .collect_vec()
@@ -632,6 +635,7 @@ fn comment_with_an_unchanged_line_keeps_its_place() {
                     .map(|(_, c)| c),
             );
         }
+
         text
     };
     assert_eq!(semantic.fallbacks, []);
@@ -1027,6 +1031,7 @@ impl PrintedJson {
         };
         printed.value(json, 0);
         printed.text.push('\n');
+
         printed
     }
 
@@ -1037,28 +1042,34 @@ impl PrintedJson {
             Json::Null => self.token("null"),
             Json::Array(items) => {
                 self.token("[");
+
                 for (index, item) in items.iter().enumerate() {
                     if index > 0 {
                         self.token(",");
                     }
+
                     self.space(depth + 1);
                     self.value(item, depth + 1);
                 }
+
                 self.space(depth);
                 self.token("]");
             }
             Json::Object(members) => {
                 self.token("{");
+
                 for (index, (key, value)) in members.iter().enumerate() {
                     if index > 0 {
                         self.token(",");
                     }
+
                     self.space(depth + 1);
                     self.string(key);
                     self.token(":");
                     self.space(depth + 1);
                     self.value(value, depth + 1);
                 }
+
                 self.space(depth);
                 self.token("}");
             }
@@ -1076,6 +1087,7 @@ impl PrintedJson {
         let start = self.text.len();
         self.token(&format!("\"{content}\""));
         let string = &self.text[start..];
+
         for word in words(string) {
             self.starts.insert(start + word.start);
             self.ends.insert(start + word.end);
@@ -1085,6 +1097,7 @@ impl PrintedJson {
     fn space(&mut self, depth: usize) {
         let choice = self.layout.get(self.next_layout).copied().unwrap_or_default();
         self.next_layout = (self.next_layout + 1) % self.layout.len().max(1);
+
         match choice {
             0 => {}
             1 => self.text.push(' '),
@@ -1106,6 +1119,7 @@ fn check_ranges(diff: &FileDiff, semantic: &SemanticHighlights, old: &PrintedJso
         .map(|fallback| fallback.hunk)
         .collect::<HashSet<_>>();
     let hunks = diff.hunks().filter(|hunk| !fallback_hunks.contains(&hunk.id()));
+
     for row in hunks.flat_map(|hunk| hunk.rows()) {
         let printed = match row.kind {
             RowKind::Context { .. } => {
@@ -1115,6 +1129,7 @@ fn check_ranges(diff: &FileDiff, semantic: &SemanticHighlights, old: &PrintedJso
             RowKind::Removed { .. } => old,
             RowKind::Added { .. } => new,
         };
+
         let RowHighlight::Ranges(ranges) = semantic.highlights.row(&row) else {
             panic!("the row {:?} is highlighted as a whole", row.text);
         };
@@ -1134,6 +1149,7 @@ fn check_ranges(diff: &FileDiff, semantic: &SemanticHighlights, old: &PrintedJso
                 row.text
             );
         }
+
         assert!(ranges.iter().tuple_windows().all(|(a, b)| a.end < b.start));
     }
 }
@@ -1151,7 +1167,9 @@ fn unhighlighted(diff: &FileDiff, highlights: &Highlights, text: &str, removed: 
         if !on_side {
             continue;
         }
+
         let bytes = row.byte_range();
+
         match highlights.row(&row) {
             RowHighlight::WholeLine => highlighted[bytes].fill(true),
             RowHighlight::Ranges(ranges) => {

@@ -102,7 +102,9 @@ impl Pulses {
             if now >= expiry {
                 return false;
             }
+
             next_expiry = Some(next_expiry.map_or(expiry, |next| next.min(expiry)));
+
             true
         };
         self.commits.retain(|_, since| fades(since));
@@ -111,6 +113,7 @@ impl Pulses {
         self.hunks.retain(|_, since| fades(since));
 
         self.next_expiry = next_expiry;
+
         next_expiry.is_some()
     }
 }
@@ -119,9 +122,11 @@ impl App {
     /// Drops the pulses that faded out, and asks to be woken for the next frame of those that are still fading.
     pub(super) fn animate_pulses(&mut self, woken: bool) {
         let pulses = &mut self.pulses;
+
         if woken {
             pulses.wakes = false;
         }
+
         if pulses.prune(self.now.instant) && !pulses.wakes {
             pulses.wakes = true;
             self.effects.push(Effect::WakeAfter(PULSE_FRAME));
@@ -150,11 +155,13 @@ impl App {
         if self.awaits_rewrites || self.awaits_folds() {
             return;
         }
+
         for (change, path, hunk) in mem::take(&mut self.pulses.new_hunks) {
             if !self.is_hunk_reviewed(&change, &path, hunk) {
                 self.pulses.unreviewed.hunks += 1;
             }
         }
+
         let count = self.pulses.unreviewed;
         if count.total() <= self.pulses.notified.total() {
             return;

@@ -204,6 +204,7 @@ pub fn in_stack_order<'c, 's, P: Ord>(
                 (Some(&newest), Some(&oldest)) => (newest, Reverse(oldest)),
                 _ => (usize::MAX, Reverse(usize::MAX)),
             };
+
             let section = match &comment.target {
                 CommentTarget::Commits => Section::Commits,
                 CommentTarget::Directory(path) => Section::File { path, position: None },

@@ -45,6 +45,7 @@ impl Stack {
                     if branches.len() == limit {
                         return Ok(branches);
                     }
+
                     let (base, head) = Range::branch(name)
                         .resolve(&env, repo)
                         .await

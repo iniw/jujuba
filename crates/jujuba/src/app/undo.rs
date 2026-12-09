@@ -74,9 +74,11 @@ impl UndoStack {
         let Some(Unfinished { summary, edits, before }) = self.unfinished.take() else {
             return;
         };
+
         if self.done.len() == MAX_ACTIONS {
             self.done.pop_front();
         }
+
         self.done.push_back(Recorded {
             summary,
             edits,
@@ -94,6 +96,7 @@ impl UndoStack {
         for edit in recorded.edits.iter().rev() {
             review.apply(&edit.inverse());
         }
+
         let undone = UndoRedoOutcome {
             summary: recorded.summary.clone(),
             place: recorded.before.clone(),
@@ -111,6 +114,7 @@ impl UndoStack {
         for edit in &recorded.edits {
             review.apply(edit);
         }
+
         let redone = UndoRedoOutcome {
             summary: recorded.summary.clone(),
             place: recorded.after.clone(),
@@ -242,14 +246,17 @@ impl<'a> Review<'a> {
                 .iter()
                 .map(|selected| {
                     let Unmarking { removed, kept } = marks.unmarking(selected);
+
                     (removed, kept)
                 })
                 .unzip();
             edits.push(ReviewEdit::Unmarked(removed.into_iter().flatten().collect()));
             let kept = kept.into_iter().filter(|kept| !kept.is_empty()).collect_vec();
+
             if !kept.is_empty() {
                 edits.push(ReviewEdit::Marked(kept));
             }
+
             self.apply_all(&edits);
 
             return Ok(Toggled {
@@ -262,12 +269,14 @@ impl<'a> Review<'a> {
         let missing = missing.into_iter().filter(|marks| !marks.is_empty()).collect_vec();
         let count = mark_count(&missing);
         edits.push(ReviewEdit::Marked(missing));
+
         for (change, version) in versions {
             let before = self
                 .marks
                 .of(&change)
                 .and_then(|reviewed| reviewed.reviewed_version())
                 .cloned();
+
             if before.as_ref() != Some(&version) {
                 edits.push(ReviewEdit::ReviewedVersion {
                     change,
@@ -276,6 +285,7 @@ impl<'a> Review<'a> {
                 });
             }
         }
+
         self.apply_all(&edits);
 
         Ok(Toggled {
@@ -350,6 +360,7 @@ impl<'a> Review<'a> {
         if is_empty {
             return None;
         }
+
         self.apply(&edit);
 
         Some(edit)
@@ -366,6 +377,7 @@ impl<'a> Review<'a> {
         let write = match edit {
             ReviewEdit::Marked(marks) => {
                 self.marks.insert(marks);
+
                 store::Write::Marks {
                     marks: marks.clone(),
                     set: true,
@@ -373,6 +385,7 @@ impl<'a> Review<'a> {
             }
             ReviewEdit::Unmarked(marks) => {
                 self.marks.remove(marks);
+
                 store::Write::Marks {
                     marks: marks.clone(),
                     set: false,
@@ -380,6 +393,7 @@ impl<'a> Review<'a> {
             }
             ReviewEdit::ReviewedVersion { change, after, .. } => {
                 self.marks.set_reviewed_version(change, after.clone());
+
                 store::Write::ReviewedVersion {
                     change: change.clone(),
                     version: after.clone(),
@@ -389,22 +403,27 @@ impl<'a> Review<'a> {
                 for comment in comments {
                     self.comments.insert(comment.clone());
                 }
+
                 store::Write::InsertComments(comments.clone())
             }
             ReviewEdit::Deleted(comments) => {
                 let ids = comments.iter().map(|comment| comment.id).collect_vec();
                 self.comments.remove(&ids);
+
                 store::Write::DeleteComments(ids)
             }
             ReviewEdit::Sent(ids) | ReviewEdit::Reopened(ids) => {
                 let sent = matches!(edit, ReviewEdit::Sent(_));
+
                 for &id in ids {
                     self.comments.set_sent(id, sent);
                 }
+
                 store::Write::SetCommentsSent { ids: ids.clone(), sent }
             }
             ReviewEdit::Edited { id, after, .. } => {
                 self.comments.set_body(*id, after.clone());
+
                 store::Write::EditComment {
                     id: *id,
                     body: after.clone(),
@@ -452,6 +471,7 @@ impl App {
                 store::Write::Marks { marks, set } => {
                     let changes = marks.iter().map(|change_marks| &change_marks.change);
                     self.marks_changed_in(changes.clone().cloned());
+
                     if *set {
                         // The marks count for the commits that jj rewrites the changes into later.
                         Arc::make_mut(&mut self.named_changes).extend(changes.cloned());
@@ -463,6 +483,7 @@ impl App {
                 }
                 _ => {}
             }
+
             self.effects.push(Effect::Write(write));
         }
     }
@@ -474,6 +495,7 @@ impl App {
         if !edits.is_empty() {
             self.drop_info_notice();
         }
+
         self.undo.record(summary, edits, place);
     }
 
@@ -524,6 +546,7 @@ impl App {
         } else {
             self.undo.redo(&mut review)
         };
+
         let writes = review.into_writes();
         self.write_review(writes);
 
@@ -553,11 +576,13 @@ impl App {
         self.modes.close_lists();
         let selection = self.restored(&place.selection);
         self.selection = selection;
+
         if let Some(OpenListPlace { kind, head, anchor }) = place.list {
             self.set_list_place(kind, head);
             self.act(Action::OpenList(kind));
             self.set_list_anchor(&anchor);
         }
+
         // The place's extend mode extends the range of the pane that has the focus there.
         if place.extending {
             self.modes.extend(self.pane_under_overlays());

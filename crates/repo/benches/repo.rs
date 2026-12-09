@@ -68,6 +68,7 @@ fn started(runtime: &Runtime, repo: &TestRepo, range: Range) -> LiveStack {
         })
         .await
         .expect("the snapshot succeeds");
+
         live
     })
 }
@@ -132,9 +133,11 @@ fn snapshot_after_a_save(bencher: divan::Bencher, dirty: usize) {
         .with_inputs(|| {
             count.set(count.get() + 1);
             let paths = ["dir1/file1", "dir2/file2", "new"];
+
             for path in paths {
                 repo.write(path, &format!("{}\n", count.get()));
             }
+
             written(paths.map(str::to_owned))
         })
         .bench_local_values(|notification| {
@@ -151,6 +154,7 @@ fn ignored_writes(bencher: divan::Bencher) {
     let repo = large_repo(0);
     let mut live = started(&runtime, &repo, Range::default());
     let paths = (0..1000).map(|index| format!("target/debug/file{index}")).collect_vec();
+
     for path in &paths {
         repo.write(path, "built\n");
     }
@@ -171,12 +175,14 @@ fn diff_of_commits(bencher: divan::Bencher, count: usize) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
+
     let mut head = trunk;
     for index in 0..300 {
         let path = format!("dir{}/file{index}", index % 10);
         let content = format!("{index}\n");
         head = repo.commit(&[&head], "commit", &[(&path, Some(&content))]);
     }
+
     let range = Range {
         head: Revset::from(head.change_id().to_string()),
         ..Range::default()
@@ -202,12 +208,14 @@ fn evolution(bencher: divan::Bencher, kept: bool) {
     let mut change = repo.commit(&[&trunk], "change", &[]);
     for index in 0..1000 {
         let content = format!("{index}\n");
+
         if index % 10 == 0 {
             change = repo.rewrite(&change, &[("file", Some(&content))]);
         } else {
             repo.rewrite(&other, &[("other", Some(&content))]);
         }
     }
+
     let range = Range {
         head: Revset::from(change.change_id().to_string()),
         ..Range::default()
@@ -221,6 +229,7 @@ fn evolution(bencher: divan::Bencher, kept: bool) {
                 runtime
                     .block_on(live.stack().evolution(0, 1000))
                     .expect("the evolution can be walked");
+
                 live.stack().clone()
             } else {
                 started(&runtime, &repo, live.stack().range().clone()).stack().clone()

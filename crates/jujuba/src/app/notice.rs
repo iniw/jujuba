@@ -85,12 +85,15 @@ impl fmt::Display for Info {
             Self::Emptied(emptied) => write!(f, "{emptied}"),
             Self::Unreviewed(count) => {
                 let them = if count.total() == 1 { "it" } else { "them" };
+
                 write!(f, "{count} changed since your review · press `su` to review {them}")
             }
             Self::Yanked { copied, sent } => {
                 write!(f, "Yanked {}", plural(*copied, "comment"))?;
+
                 if copied == sent {
                     let them = if *copied == 1 { "it" } else { "them" };
+
                     write!(f, " and marked {them} sent")
                 } else {
                     write!(f, " and marked {sent} sent")
@@ -103,6 +106,7 @@ impl fmt::Display for Info {
                 } else {
                     "Reviewed".to_owned()
                 };
+
                 write!(f, "{reviewed} · deleted {}", plural(*count, "sent comment"))
             }
             Self::Undid(summary) => write!(f, "Undid {summary}"),
@@ -209,6 +213,7 @@ impl App {
         if self.notice().is_some_and(|shown| shown.level() > notice.level()) {
             return;
         }
+
         self.notice = Some(ShownNotice {
             notice,
             until: self.now.instant + NOTICE_DURATION,

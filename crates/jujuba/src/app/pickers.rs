@@ -67,6 +67,7 @@ impl PickerState {
                         .into_iter()
                         .chain(commits.iter().map(|commit| PickerRow::Commit(&commit.commit)))
                         .collect();
+
                     (rows, *selected)
                 }
                 TypedRevset::Empty | TypedRevset::Resolving { .. } | TypedRevset::Invalid(_) => (
@@ -189,6 +190,7 @@ impl<T: Filtered> Picker<T> {
             (rows.collect(), current_entry.unwrap_or(0))
         } else {
             let (indices, best) = fuzzy_filter(&text, entries.iter().map(Filtered::text));
+
             (indices.into_iter().map(Row::Entry).collect(), best)
         };
     }
@@ -400,6 +402,7 @@ impl App {
         let Some(PickerState::Range(range)) = self.picker_mut() else {
             return false;
         };
+
         let commits = |commits: Vec<CommitMetadata>| commits.into_iter().map(PickerCommit::new).collect();
 
         match (purpose, result) {
@@ -415,6 +418,7 @@ impl App {
                 if request != id {
                     return false;
                 }
+
                 range.typed = match result {
                     Ok(resolved) => TypedRevset::Resolved {
                         commits: commits(resolved),
@@ -475,6 +479,7 @@ impl App {
             *picks = true;
             return;
         }
+
         // What the row names, copied out of the picker, so that picking can change the app.
         enum Picked {
             Current,
@@ -542,6 +547,7 @@ impl App {
     pub(super) fn picker_query_changed(&mut self) {
         let id = self.requests.next();
         let deadline = self.now.instant + REVSET_DEADLINE;
+
         match self.picker_mut() {
             Some(PickerState::Workspace(picker)) => picker.filter(),
             Some(PickerState::Branch(picker)) => picker.filter(),
@@ -557,6 +563,7 @@ impl App {
                         picks: false,
                     }
                 };
+
                 if !text.trim().is_empty() {
                     self.resolve_with_id(id, text, Resolving::Query);
                 }

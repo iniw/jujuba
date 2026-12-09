@@ -16,6 +16,7 @@ use crate::{Edit, FileDiff, Highlights, LineEnding, Row, RowHighlight, RowKind, 
 fn unified(diff: &FileDiff) -> Vec<String> {
     let header = |lines: Range<LineNumber>| {
         let (start, end) = (lines.start.get(), lines.end.get());
+
         match end - start {
             0 => format!("{},0", start - 1),
             1 => format!("{start}"),
@@ -30,6 +31,7 @@ fn unified(diff: &FileDiff) -> Vec<String> {
             header(hunk.old_lines()),
             header(hunk.new_lines())
         ));
+
         for row in hunk.rows() {
             lines.push(format!(
                 "{}{}{}",
@@ -37,6 +39,7 @@ fn unified(diff: &FileDiff) -> Vec<String> {
                 row.text,
                 ending(&row).trim_end_matches('\n')
             ));
+
             if row.ending == LineEnding::Missing {
                 lines.push("\\ No newline at end of file".to_owned());
             }
@@ -74,6 +77,7 @@ fn marked_rows(diff: &FileDiff, highlights: &Highlights) -> Vec<String> {
         .filter(|row| !matches!(row.kind, RowKind::Context { .. }))
         .map(|row| {
             let mut line = sign(&row).to_string();
+
             match highlights.row(&row) {
                 RowHighlight::WholeLine => write!(line, "[{}]", row.text).unwrap(),
                 RowHighlight::Ranges(ranges) => {
@@ -82,9 +86,11 @@ fn marked_rows(diff: &FileDiff, highlights: &Highlights) -> Vec<String> {
                         write!(line, "{}[{}]", &row.text[end..range.start], &row.text[range.clone()]).unwrap();
                         end = range.end;
                     }
+
                     line += &row.text[end..];
                 }
             }
+
             line
         })
         .collect_vec()
@@ -130,6 +136,7 @@ impl Rng {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
+
         self.0 % n
     }
 }
@@ -139,11 +146,13 @@ impl Rng {
 fn random_texts(rng: &mut Rng, max_lines: u64, distinct: u64, max_run: u64) -> (String, String) {
     let mut old = Vec::new();
     let line_count = rng.below(max_lines + 1) as usize;
+
     while old.len() < line_count {
         let line = format!("line {}\n", rng.below(distinct));
         let run = rng.below(max_run) + 1;
         old.extend((0..run).map(|_| line.clone()));
     }
+
     old.truncate(line_count);
 
     let mut new = old.clone();
@@ -151,6 +160,7 @@ fn random_texts(rng: &mut Rng, max_lines: u64, distinct: u64, max_run: u64) -> (
         let at = rng.below(new.len() as u64 + 1) as usize;
         let len = (rng.below(max_run) + 1) as usize;
         let line = format!("line {}\n", rng.below(distinct + 1));
+
         match rng.below(3) {
             0 => drop(new.splice(at..at, (0..len).map(|_| line.clone()))),
             1 => drop(new.drain(at..(at + len).min(new.len()))),
@@ -202,6 +212,7 @@ fn check_hunks(old: &str, new: &str) {
         );
         let first_change = start + leading;
         assert_eq!(leading, first_change.min(3), "leading context of {signs:?}");
+
         if let Some(previous_change_end) = previous_change_end {
             assert!(
                 first_change - previous_change_end > 6,
@@ -217,6 +228,7 @@ fn check_hunks(old: &str, new: &str) {
                 new
             };
             assert_eq!(&source[row.byte_range()], row.text);
+
             if let RowKind::Context { old, .. } | RowKind::Removed { old } = row.kind {
                 assert_eq!(
                     (old.index() as usize, line.as_str()),
@@ -224,6 +236,7 @@ fn check_hunks(old: &str, new: &str) {
                 );
                 next_old_line += 1;
             }
+
             if let RowKind::Context { new, .. } | RowKind::Added { new } = row.kind {
                 assert_eq!(new.index() as usize, next_new_line);
                 rebuilt += &line;
@@ -239,6 +252,7 @@ fn check_hunks(old: &str, new: &str) {
         );
         previous_change_end = Some(last_change_end);
     }
+
     rebuilt.extend(old_lines[next_old_line..].iter().copied());
     assert_eq!(rebuilt, new);
     // The text changes turn the old text into the new one, with every line ending as a line feed, which also ends the
@@ -252,6 +266,7 @@ fn check_hunks(old: &str, new: &str) {
             .into_iter()
             .chain(text.match_indices('\n').map(|(newline, _)| newline + 1))
             .collect_vec();
+
         (text, line_starts)
     };
     let ((old_text, old_starts), (new_text, new_starts)) = (normalized(old), normalized(new));
@@ -267,6 +282,7 @@ fn check_hunks(old: &str, new: &str) {
         rebuilt += &new_text[offset(&new_starts, change.new.start)..offset(&new_starts, change.new.end)];
         old_end = offset(&old_starts, change.old.end);
     }
+
     rebuilt += &old_text[old_end..];
     assert_eq!(rebuilt, new_text);
 
@@ -281,6 +297,7 @@ fn check_hunks(old: &str, new: &str) {
         edited += &new[new_range];
         old_end = old_range.end;
     }
+
     edited += &old[old_end..];
     assert_eq!(edited, new);
 }
@@ -446,6 +463,7 @@ fn text_changes_give_the_changed_words_of_changed_lines(
             line: LineNumber::from_index(line - 1),
             byte,
         };
+
         place(start_line, start_byte)..place(end_line, end_byte)
     };
     let expected = expected
@@ -620,6 +638,7 @@ fn new_hunk_does_not_take_the_id_of_an_identical_hunk_below_it(#[values(false, t
 
     assert_eq!((reviewed.len(), rewritten.len()), (2, 3));
     assert!(!reviewed.contains(&rewritten[0]));
+
     if same_context {
         assert!(rewritten.iter().all(|id| !reviewed.contains(id)));
     }
@@ -645,6 +664,7 @@ fn hunk_id_hashes_the_documented_bytes() {
     let id = |rows: &[Vec<u8>], count: u64, index: u64| {
         let rows_hash = xxh3_128(&rows.concat());
         let counts = [count, index].map(u64::to_le_bytes).concat();
+
         xxh3_128(&[rows_hash.to_le_bytes().as_slice(), &counts].concat())
     };
 

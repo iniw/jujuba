@@ -77,6 +77,7 @@ async fn a_key_that_doesnt_apply_says_why() {
             Some(Notice::Warning(Warning::UnmappedInPanel(pressed))) if *pressed == Key::char('?')
         );
     }
+
     app.keys(["<esc>/l1<enter>/"]).await;
     assert_matches!(
         app.notice(),

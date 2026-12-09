@@ -52,9 +52,11 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16
     .draw(frame, area, pane_frame.is_focused);
     let mut bound = text::ScrollBound::new(column);
     let buffer = frame.buffer_mut();
+
     for (y, line) in pane.visible() {
         let row = Rect { y, height: 1, ..body };
         draw_item(buffer, row, line.item, &mut bound);
+
         if let Some(pulse) = line.pulse {
             pulse::draw(buffer, row, pulse.progress(), app.truecolor());
         }
@@ -67,6 +69,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16
 /// age, origin and line counts, and whether the hunks show inline because the pane is too narrow for side by side.
 fn header(app: &App, header: DiffHeader<'_>) -> Vec<Field> {
     let mut fields = vec![Field::name("Diff")];
+
     match header.shown {
         Shown::Nothing | Shown::Files(0) => {}
         Shown::Description => fields.push(Field::text(Kind::Subject, "description")),
@@ -84,6 +87,7 @@ fn header(app: &App, header: DiffHeader<'_>) -> Vec<Field> {
                         reviewed,
                     } => {
                         let mark = if reviewed { " ✓" } else { "" };
+
                         format!("Version {number} of {recorded}{mark}")
                     }
                     EvolutionPlace::SinceReview => "Since your review".to_owned(),
@@ -95,6 +99,7 @@ fn header(app: &App, header: DiffHeader<'_>) -> Vec<Field> {
             fields.extend(origin.map(|origin| Field::text(Kind::Subject, origin)));
         }
     }
+
     fields.extend(header.lines.map(Field::lines));
     fields.extend(header.progress.map(|(shown, total)| Field::progress_of(shown, total)));
     fields.extend(
@@ -103,6 +108,7 @@ fn header(app: &App, header: DiffHeader<'_>) -> Vec<Field> {
             .into_iter()
             .map(|note| Field::new(Kind::Note, vec![(note.into_owned(), theme::DIM)])),
     );
+
     if header.is_inline_for_width {
         fields.push(Field::text(Kind::Note, "inline: too narrow"));
     }
@@ -127,10 +133,12 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
             is_selected,
         } => {
             fill(buffer, is_selected);
+
             let mut label = fields::change_id(change.id.as_ref(), change.prefix_len, theme::CHANGE_PREFIX);
             for (_, style) in &mut label {
                 *style = theme::HEADER.patch(*style);
             }
+
             label.push((" description".to_owned(), theme::HEADER));
             let mut row = vec![Field::name("▸"), Field::new(Kind::Subject, label)];
             row.extend(progress.map(|(description, total)| Field::progress_of(description, total)));
@@ -157,6 +165,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
             );
             text::write_scrolled(buffer, viewport.area, text, viewport.column, Some(bound), |byte| {
                 let style = commented_style(search_match(Style::new(), matches, byte), &commented, byte);
+
                 selected_style(&selected_tokens, style, &bytes, byte)
             });
         }
@@ -173,6 +182,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
             } else {
                 "  "
             };
+
             let (title, title_style) = display_title(title, theme::DESCRIPTION_PLACEHOLDER);
             text::write_spans(
                 buffer,
@@ -203,6 +213,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                     _ => spans.push((character.to_string(), style)),
                 }
             }
+
             let mut row = vec![Field::name("▸"), Field::new(Kind::Subject, spans)];
             row.extend(progress.map(|(file, total)| Field::progress_of(file, total)));
             row.extend(
@@ -234,6 +245,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                 true => {
                     let halves = Halves::of(area);
                     halves.draw_separator(buffer, false);
+
                     halves.left
                 }
                 false => area,
@@ -259,6 +271,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
             if side.is_selected {
                 buffer.set_style(area, theme::SELECTED);
             }
+
             draw_side(buffer, area, &side, number_width, is_whole_file, None, bound);
         }
 
@@ -278,22 +291,27 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                     (2 * width + 1).min(halves.left.width.saturating_sub(1)),
                     bound.column(),
                 );
+
                 (fixed, viewport.area, width)
             });
+
             for (side, half, of) in [(&old, halves.left, Side::Old), (&new, halves.right, Side::New)] {
                 let number = gutter.map_or(Rect::default(), |(fixed, _, width)| {
                     let start = if of == Side::Old { 0 } else { width + 1 };
                     let area = text::from_column(fixed, fixed.x + start);
+
                     Rect {
                         width: width.min(area.width),
                         ..area
                     }
                 });
                 let area = gutter.map_or(half, |(_, content, _)| half.intersection(content));
+
                 if side.is_selected {
                     buffer.set_style(area, theme::SELECTED);
                     buffer.set_style(number, theme::SELECTED);
                 }
+
                 draw_side(
                     buffer,
                     area,
@@ -304,7 +322,9 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                     bound,
                 );
             }
+
             let are_both_selected = old.is_selected && new.is_selected;
+
             if are_both_selected && let Some((fixed, _, _)) = gutter {
                 let gutter = Rect {
                     width: (fixed.width + 1).min(area.width),
@@ -312,11 +332,13 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                 };
                 buffer.set_style(gutter, theme::SELECTED);
             }
+
             halves.draw_separator(buffer, are_both_selected);
         }
 
         DiffItem::Whole { note, is_selected } => {
             fill(buffer, is_selected);
+
             if let Some(note) = note {
                 text::write(buffer, area, &format!("  {note}"), |_| theme::DIM);
             }
@@ -327,6 +349,7 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
                 Some(side) => {
                     let halves = Halves::of(area);
                     halves.draw_separator(buffer, false);
+
                     match side {
                         Side::Old => halves.left,
                         Side::New => halves.right,
@@ -430,11 +453,13 @@ fn draw_diff_text(
                 Side::Old => old,
                 Side::New => new,
             });
+
             (fixed, text::Viewport { area, column }, gutter)
         }
         None => {
             let gutter = format!("{} {}", number(old), number(new));
             let (fixed, viewport) = text::Viewport::with_gutter(buffer, area, gutter.len() as u16, column);
+
             (fixed, viewport, gutter)
         }
     };
@@ -460,16 +485,20 @@ fn draw_diff_text(
                 .get(ranges.partition_point(|range| range.end <= byte))
                 .is_some_and(|range| range.contains(&byte)),
         };
+
         let syntax = spans.as_mut().and_then(|spans| {
             let byte = start + byte;
+
             while spans.first().is_some_and(|span| (span.range.end as usize) <= byte) {
                 *spans = &spans[1..];
             }
+
             spans.first().filter(|span| span.range.start as usize <= byte)
         });
         let syntax = syntax.map_or(base, |span| theme::syntax(span.kind));
         let style = syntax.patch(if is_changed { changed } else { Style::new() });
         let style = commented_style(search_match(style, line.matches, byte), &line.commented, byte);
+
         selected_style(&line.selected_tokens, style, &bytes, byte)
     })
 }
@@ -508,6 +537,7 @@ impl Halves {
         if selected {
             buffer.set_style(self.separator, theme::SELECTED);
         }
+
         text::write(buffer, self.separator, "│", |_| theme::DIM);
     }
 }
@@ -532,6 +562,7 @@ fn selected_bytes(selected: &SelectedTokens, text: &str, columns: usize) -> Vec<
     let SelectedTokens::Some(selected) = selected else {
         return Vec::new();
     };
+
     let drawable = &text[..text.floor_char_boundary(columns * text::BYTES_PER_CELL)];
 
     diff::words(drawable)

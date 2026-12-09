@@ -53,11 +53,14 @@ impl Panel<'_> {
                 // The list centres on the selected row where it doesn't fit.
                 let height = usize::from(list.height);
                 let offset = selected.saturating_sub(height / 2).min(count.saturating_sub(height));
+
                 for (index, y) in (offset..count).zip(list.top()..list.bottom()) {
                     let area = Rect { y, height: 1, ..list };
+
                     if index == selected {
                         buffer.set_style(area, theme::SELECTED);
                     }
+
                     text::write_spans(
                         buffer,
                         area,
@@ -91,9 +94,11 @@ impl Placement {
     /// The area of a panel on a screen of `screen`, whose last row is the statusline.
     pub(super) fn area(&self, screen: Rect) -> Rect {
         let statusline = screen.bottom().saturating_sub(1);
+
         match *self {
             Self::Statusline => {
                 let top = statusline.saturating_sub(2);
+
                 Rect {
                     y: top,
                     height: screen.bottom() - top,
@@ -102,6 +107,7 @@ impl Placement {
             }
             Self::Corner { width, height } => {
                 let (width, height) = ((width + 2).min(screen.width), (height + 2).min(statusline - screen.y));
+
                 Rect {
                     x: screen.right() - width,
                     y: statusline - height,
@@ -111,6 +117,7 @@ impl Placement {
             }
             Self::Middle { width, height } => {
                 let (width, height) = (width.min(screen.width), height.min(screen.height));
+
                 Rect {
                     x: screen.x + (screen.width - width) / 2,
                     y: screen.y + (screen.height - height) / 2,
@@ -134,6 +141,7 @@ impl Placement {
                     }
                 } else {
                     let height = height.min(statusline - screen.y);
+
                     (statusline - height, height)
                 };
                 Rect { y, height, ..pane }
@@ -184,24 +192,30 @@ fn draw_input(
     if line.width() >= usize::from(area.width) {
         return;
     }
+
     let buffer = frame.buffer_mut();
+
     if let Some(ghost) = ghost {
         // The cursor covers the ghost's first character.
         let column = area.x + u16::try_from(line.width()).unwrap_or(u16::MAX);
         let mut graphemes = ghost.graphemes(true);
+
         if let Some(first) = graphemes.next() {
             buffer[(column, area.y)].set_symbol(first);
         }
+
         text::write(buffer, text::from_column(area, column + 1), graphemes.as_str(), |_| {
             theme::DIM
         });
     }
+
     let mut x = area.x;
     for (text, style) in colors {
         for grapheme in text.graphemes(true) {
             if let Some(color) = style.fg {
                 buffer[(x, area.y)].set_fg(color);
             }
+
             x += u16::try_from(grapheme.width()).unwrap_or(u16::MAX);
         }
     }

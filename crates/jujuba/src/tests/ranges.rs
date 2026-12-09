@@ -163,6 +163,7 @@ async fn a_selection_of_commits_follows_the_agent_s_rewrites(
                 )
             })
         });
+
         count_matches && title_matches
     })
     .await;

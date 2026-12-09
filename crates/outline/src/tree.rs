@@ -71,6 +71,7 @@ impl<H> Tree<H> {
             clear_for_reuse(&mut links.parents);
             clear_for_reuse(&mut links.first_children);
         }
+
         clear_for_reuse(&mut nodes.changes);
         clear_for_reuse(&mut nodes.entries);
         clear_for_reuse(&mut nodes.hunk_keys);
@@ -151,6 +152,7 @@ impl<H> TreeBuilder<H> {
         static NEXT_GENERATION: AtomicU64 = AtomicU64::new(0);
 
         self.nodes.end_folders(|_| false);
+
         for level in Level::iter() {
             if let Some(child) = level.child() {
                 let len = self.nodes.len(child);
@@ -213,6 +215,7 @@ impl<H: Clone> TreeBuilder<H> {
         // The indices of the source and of the copy at each level differ by the number of nodes before the commit
         // in each tree, so each link moves by the difference of its level's starts.
         let (mut source_parents, mut parents) = (index, nodes.len(Level::Commit) - 1);
+
         for level in [Level::Entry, Level::Hunk, Level::Line] {
             let child = level
                 .child()
@@ -305,8 +308,10 @@ impl<H> FilesBuilder<'_, H> {
         let mut parent = nodes.end_folders(|directory| path.is_under(directory));
         let open_depth = parent.map_or(0, |folder| {
             let directory: &str = nodes.folders[folder as usize].key.as_ref();
+
             directory.matches('/').count() + 1
         });
+
         for (end, _) in path_str.match_indices('/').skip(open_depth) {
             let directory = RepoPath::new(&path_str[..end]);
             parent = Some(nodes.start_folder(directory, parent));
@@ -424,6 +429,7 @@ impl<'t, H> Node<'t, H> {
         match self.tree.nodes.parent(self.level, self.index) {
             Some((level, parent)) => {
                 let first_sibling = self.tree.nodes.links(level).first_children[parent as usize];
+
                 (self.index - first_sibling) as usize
             }
             None => 0,
@@ -478,6 +484,7 @@ impl<'t, H> Node<'t, H> {
         let indices = match self.level {
             Level::Commit => {
                 let entries = self.bounds_at(Level::Entry);
+
                 tree.nodes.folders_starting_at(entries.start).start..tree.nodes.folders_starting_at(entries.end).start
             }
             _ => 0..0,
@@ -522,6 +529,7 @@ impl<'t, H> Node<'t, H> {
     /// Returns the index of the node's ancestor at `level`, or `None` when `level` is below the node's level.
     fn ancestor_index(self, level: Level) -> Option<u32> {
         let (mut node_level, mut index) = (self.level, self.index);
+
         while node_level > level {
             (node_level, index) = self.tree.nodes.parent(node_level, index)?;
         }
@@ -718,6 +726,7 @@ impl<H> Nodes<H> {
             Level::Token => {
                 let first_children = &self.links(Level::Line).first_children;
                 let first_line_after_token = first_children.partition_point(|&first_child| first_child <= index);
+
                 u32::try_from(first_line_after_token - 1).expect("a level has fewer than 2^32 nodes")
             }
             level => self.links(level).parents[index as usize],
@@ -764,6 +773,7 @@ impl<H> Nodes<H> {
             if data.entries.end == UNFINISHED {
                 return Some(index32(folder));
             }
+
             folder = data.parent? as usize;
         }
     }
@@ -778,6 +788,7 @@ impl<H> Nodes<H> {
             if keeps(&data.key) {
                 break;
             }
+
             data.entries.end = end;
             folder = data.parent;
         }
@@ -814,6 +825,7 @@ impl<H> Nodes<H> {
             if data.entries.contains(&entry) {
                 return Some(folder);
             }
+
             folder = data.parent?;
         }
     }
@@ -868,6 +880,7 @@ struct Links {
 fn clear_for_reuse<T>(nodes: &mut Vec<T>) {
     let len = nodes.len();
     nodes.clear();
+
     if nodes.capacity() / 4 > len {
         nodes.shrink_to(len);
     }

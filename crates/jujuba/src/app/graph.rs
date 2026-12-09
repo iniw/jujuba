@@ -31,6 +31,7 @@ impl Graph {
         let mut continuations = Vec::with_capacity(commit_count + base_len);
 
         let parents = parents.iter().copied().chain(iter::repeat_n(&[][..], base_len));
+
         for (line, parents) in parents.enumerate() {
             // The commit takes the leftmost column that waits for it, or the leftmost free column if none does, as a
             // head of the history.
@@ -43,12 +44,14 @@ impl Graph {
             let elided = (0..columns.len())
                 .filter(|&column| columns[column] == Some(Target::Elided))
                 .collect_vec();
+
             for &column in &elided {
                 columns[column] = None;
             }
 
             // The columns of the commit's other children close into its column.
             let closing = waiting.get(1..).unwrap_or_default();
+
             for &column in closing {
                 columns[column] = None;
             }
@@ -61,20 +64,24 @@ impl Graph {
                 Parent::Elided => Some(Target::Elided),
             });
             columns[own] = targets.next();
+
             let mut opening = Vec::new();
             for target in targets {
                 if target != Target::Elided && columns.contains(&Some(target)) {
                     continue;
                 }
+
                 let column = free_column(&mut columns);
                 columns[column] = Some(target);
                 opening.push(column);
             }
 
             lines.push(draw_line(&columns, own, closing, &opening, &elided));
+
             while columns.last() == Some(&None) {
                 columns.pop();
             }
+
             let mut continuation: String = columns
                 .iter()
                 .map(|column| if column.is_some() { "│ " } else { "  " })
@@ -117,6 +124,7 @@ enum Target {
 fn free_column(columns: &mut Vec<Option<Target>>) -> usize {
     columns.iter().position(Option::is_none).unwrap_or_else(|| {
         columns.push(None);
+
         columns.len() - 1
     })
 }

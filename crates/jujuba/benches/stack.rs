@@ -91,6 +91,7 @@ fn build() -> TestRepo {
         let contents = (0..FILES_PER_COMMIT)
             .map(|index| {
                 let file = (commit * 7 + index) % FILES;
+
                 (file, text(file, commit))
             })
             .collect_vec();
@@ -105,6 +106,7 @@ fn build() -> TestRepo {
         "};
         parent = repo.commit(&[&parent], &description, &changes);
     }
+
     let working_copy = repo.commit(&[&parent], "the agent's work", &[]);
     repo.edit(&working_copy);
 
@@ -123,6 +125,7 @@ fn build() -> TestRepo {
             let stack = live.apply(snapshot).await.expect("the snapshot succeeds");
             stacks.push(stack.expect("the snapshot finds the new file"));
         }
+
         stacks
     });
     let stacks = <[Stack; 2]>::try_from(stacks).expect("the loop takes two snapshots");

@@ -42,9 +42,11 @@ impl FoldStep {
     /// The steps of `steps`, and the steps of each of them, recursively.
     pub(super) fn all(steps: &[Self]) -> impl Iterator<Item = &Self> {
         let mut next = steps.iter().collect_vec();
+
         std::iter::from_fn(move || {
             let step = next.pop()?;
             next.extend(&step.steps);
+
             Some(step)
         })
     }

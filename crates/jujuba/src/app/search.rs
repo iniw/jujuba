@@ -183,6 +183,7 @@ impl SearchScope {
             Self::Stack => SavedScope::Stack,
             Self::Files { range, version } => {
                 let (anchor, head) = range.ends();
+
                 SavedScope::Files {
                     anchor: anchor.clone(),
                     head: head.clone(),
@@ -195,6 +196,7 @@ impl SearchScope {
                 entries,
             } => {
                 let (anchor, head) = range.ends();
+
                 SavedScope::Diff {
                     anchor: anchor.clone(),
                     head: head.clone(),
@@ -357,6 +359,7 @@ impl Search {
         if let Some(pending) = self.pending.take() {
             self.sources = pending;
         }
+
         self.is_done = done;
         self.results = results;
         self.revision = Revision::next();
@@ -366,6 +369,7 @@ impl Search {
     fn count_text(&self, now: Instant) -> String {
         let is_slow = !self.is_done && now - self.started >= SEARCHING_DELAY;
         let more = if self.results.is_truncated || is_slow { "+" } else { "" };
+
         match self.results.matches.len() {
             0 if is_slow || self.fingerprint.is_none() => "searching…".to_owned(),
             0 if self.is_done => "no matches".to_owned(),
@@ -468,16 +472,20 @@ impl SearchResults {
             .iter()
             .filter_map(|found| {
                 let highlighted = sources.get(found.source as usize)?.highlighted(found)?;
+
                 Some((highlighted, found.clone()))
             })
             .collect();
         let mut matches = found.to_vec();
+
         if one_item_per_source {
             matches.dedup_by(|next, first| {
                 let is_same_source = first.source == next.source;
+
                 if is_same_source {
                     first.score = first.score.max(next.score);
                 }
+
                 is_same_source
             });
         }
@@ -552,6 +560,7 @@ impl SearchPrompt {
                 // The error's message spans several lines, which end with the reason, as in `error: unclosed group`.
                 let message = error.to_string();
                 let reason = message.lines().last().unwrap_or_default();
+
                 Some(Err(reason.strip_prefix("error: ").unwrap_or(reason).to_owned()))
             }
             Preview::Search(search) => Some(Ok(search.count_text(now))),
@@ -588,6 +597,7 @@ impl App {
             Some(list) => SearchScope::List(list.kind()),
             None => self.pane_scope(),
         };
+
         self.search_history.shown = None;
         self.modes.open_input(OverlayState::Search(Box::new(SearchPrompt {
             query: TextArea::default(),
@@ -605,6 +615,7 @@ impl App {
             KeyCode::Down => return self.step_through_history(false),
             _ => {}
         }
+
         let completion = self
             .search_completion()
             .filter(|_| key.code == KeyCode::Right)
@@ -687,6 +698,7 @@ impl App {
                 return;
             }
         };
+
         // The search list replaces the prompt.
         self.modes.close();
 
@@ -705,6 +717,7 @@ impl App {
                 start: 0,
             }),
         };
+
         let mut search = match shown {
             Some(preview) if preview.query == query => preview,
             _ => self.start_search(query, pattern, scope, None),
@@ -715,6 +728,7 @@ impl App {
         self.search = Some(search);
         self.set_list_place(ListKind::Search, ListPlace::default());
         self.open_list(ListKind::Search, under);
+
         if is_done {
             self.go_to_destination();
         }
@@ -729,6 +743,7 @@ impl App {
             .search
             .as_ref()
             .is_some_and(|search| search.sources.document.is_some() && self.search_document().is_none());
+
         if is_gone && let Some(search) = &mut self.search {
             search.fingerprint = None;
             self.search_waits = true;
@@ -765,6 +780,7 @@ impl App {
                 Some(OverlayState::Editor(_) | OverlayState::Picker(_)) | None => None,
             },
         ];
+
         for scope in scopes.into_iter().flatten() {
             let (SearchScope::Files { range, version } | SearchScope::Diff { range, version, .. }) = scope else {
                 continue;
@@ -775,6 +791,7 @@ impl App {
                     if !carried.has_ends_of(range) {
                         *version = None;
                     }
+
                     *range = carried;
                 }
                 None => *scope = SearchScope::Stack,
@@ -799,6 +816,7 @@ impl App {
             SearchScope::List(kind) => [kind, ListKind::Search].contains(&app.list_panel_kind()),
             _ => true,
         };
+
         if let Some(mut search) = self.search.take() {
             let now = current(self, &search).filter(|_| shows(self, &search));
             self.search_waits |= now.is_none();
@@ -810,17 +828,20 @@ impl App {
                 };
                 let mut again = self.start_search(query, pattern, scope, Some(search));
                 again.destination = destination;
+
                 again
             } else {
                 search
             });
         }
+
         // The prompt is borrowed from the mode stack rather than through `search_prompt`, so that the flag can change.
         if let Some(OverlayState::Search(prompt)) = self.modes.input()
             && let Preview::Search(preview) = &prompt.preview
         {
             let now = current(self, preview);
             self.search_waits |= now.is_none();
+
             if now.is_some() && now != preview.fingerprint {
                 self.preview_search();
             }
@@ -841,6 +862,7 @@ impl App {
             return false;
         };
         search.take_results(results, done);
+
         if done {
             self.go_to_destination();
         }
@@ -855,8 +877,10 @@ impl App {
             Preview::Search(search) => Some(&**search),
             Preview::Idle(_) | Preview::Invalid { .. } => None,
         });
+
         preview.into_iter().chain(&self.search).any(|search| {
             let slow_at = search.started + SEARCHING_DELAY;
+
             !search.is_done && since < slow_at && slow_at <= self.now.instant
         })
     }
@@ -943,11 +967,13 @@ impl App {
     pub(crate) fn search_place(&self, head: Option<usize>) -> Option<String> {
         let search = self.search.as_ref()?;
         let count = search.results.matches.len();
+
         Some(match () {
             _ if !search.is_done && self.now.instant - search.started >= SEARCHING_DELAY => "searching…".to_owned(),
             _ if !search.is_done && count == 0 => return None,
             _ => {
                 let more = if search.results.is_truncated { "+" } else { "" };
+
                 format!("{}/{count}{more}", head.map_or(0, |head| head + 1))
             }
         })
@@ -979,6 +1005,7 @@ impl App {
         if let Source::Item { item, .. } = source {
             return self.item_part(item);
         }
+
         let tree = &self.search_document()?.tree;
         let node = |node: NodeRef| {
             let commit = tree.root().child(node.commit as usize)?;
@@ -986,6 +1013,7 @@ impl App {
                 return Some(commit);
             };
             let entry = commit.child(entry as usize)?;
+
             match (node.hunk, node.line) {
                 (Some(hunk), Some(line)) => entry.child(hunk as usize)?.child(line as usize),
                 (Some(hunk), None) => entry.child(hunk as usize),
@@ -1098,6 +1126,7 @@ impl App {
                     Nodes::Awaiting(Keys::Document(keys)) => Some(keys.clone()),
                     Nodes::Awaiting(Keys::FirstEntry) => None,
                 });
+
                 SearchScope::Diff {
                     range: commits.clone(),
                     version: version.cloned(),
@@ -1113,6 +1142,7 @@ impl App {
         let Some(OverlayState::Search(prompt)) = self.modes.input_mut() else {
             return;
         };
+
         let history = &mut self.search_history;
         let count = history.queries.len();
         history.shown = match (history.shown, older) {
@@ -1125,9 +1155,11 @@ impl App {
         let mut query = TextArea::new(vec![shown.map_or_else(String::new, |shown| shown.text.clone())]);
         query.move_cursor(ratatui_textarea::CursorMove::End);
         prompt.query = query;
+
         if let Some(shown) = shown {
             prompt.kind = shown.kind;
         }
+
         self.preview_search();
     }
 
@@ -1143,10 +1175,13 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         let request = self.requests.next();
         let pending = self.search_sources(&scope);
+
         if let (SearchScope::List(kind), Some(pending)) = (&scope, &pending) {
             self.list_sources = Some((self.rows_fingerprint(*kind), pending.texts.clone()));
         }
+
         self.search_waits |= pending.is_none();
+
         if let Some(pending) = &pending {
             self.effects.push(Effect::Search(Box::new(SearchRequest {
                 id: request,
@@ -1159,6 +1194,7 @@ impl App {
             })));
             self.effects.push(Effect::WakeAfter(SEARCHING_DELAY));
         }
+
         let fingerprint = pending.as_ref().map(|pending| match scope {
             SearchScope::List(kind) => self.rows_fingerprint(kind),
             _ => pending.fingerprint(),
@@ -1219,6 +1255,7 @@ impl App {
                         texts: texts.clone(),
                     });
                 }
+
                 let sources = match self.list_items(*kind) {
                     // The rows of the unreviewed list are made from the stack's tree, so the search waits until the
                     // tree has the commits.
@@ -1231,6 +1268,7 @@ impl App {
                                 commit,
                                 target: target.clone(),
                             };
+
                             Source::Item {
                                 text: ListRow::unreviewed(self, commit, target).text().into(),
                                 item,
@@ -1241,6 +1279,7 @@ impl App {
                     items => (0..items.len())
                         .filter_map(|index| {
                             let (item, row) = ListRow::at(self, items, index)?;
+
                             Some(Source::Item {
                                 text: row.text().into(),
                                 item,
@@ -1258,17 +1297,20 @@ impl App {
                 let selection = scope.range_selection()?;
                 let (document, bound) = self.range_document(&selection)?;
                 let key = self.scope(&selection).map(|scope| scope.key().clone());
+
                 (document, bound, key)
             }
         };
         let commit = bound.index_in_parent() as u32;
         let model = document.commits.get(commit as usize)?;
         let mut sources = Vec::new();
+
         match scope {
             SearchScope::Files { .. } => {
                 // Every row, also those inside closed folders, which open when a match leads into them.
                 let mut folds = Folds::default();
                 folds.set_layout(self.view_options.folds.layout());
+
                 for row in folds.rows(bound) {
                     match row {
                         Part::Folder(folder) => {
@@ -1279,6 +1321,7 @@ impl App {
                         }
                         Part::Node(entry) => {
                             let index = entry.index_in_parent();
+
                             if let Some(Entry::File(file)) = model.entry(index) {
                                 sources.push(Source::Path {
                                     entry: NodeRef::entry(commit, index as u32),
@@ -1304,6 +1347,7 @@ impl App {
                 };
                 for entry in entries {
                     let node = NodeRef::entry(commit, entry as u32);
+
                     match model.entry(entry) {
                         Some(Entry::Description(description)) => {
                             // An interdiff shows the change of a description as the rows of a diff, which the search
@@ -1357,6 +1401,7 @@ impl App {
         let Some(destination) = self.search.as_mut().and_then(|search| search.destination.take()) else {
             return;
         };
+
         let matches = self.search_matches();
         let index = match destination {
             Destination::Best => matches
@@ -1417,6 +1462,7 @@ impl App {
         if document != search.sources.document.as_ref() {
             return None;
         }
+
         let found = search.results.highlights.get(highlighted)?;
 
         Some((search, search.sources.texts.get(found.source as usize)?, &found.ranges))

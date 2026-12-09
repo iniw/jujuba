@@ -20,6 +20,7 @@ fn pattern(text: &str, kind: SearchKind) -> Option<SearchPattern> {
 
 fn fuzzy(query: &str, text: &str) -> Option<TextMatch> {
     let pattern = pattern(query, SearchKind::Fuzzy).expect("the query has something to match");
+
     Query::new(pattern, false).matcher().find(text)
 }
 
@@ -94,6 +95,7 @@ fn a_regex_finds_in_all_rows_what_it_finds_in_each_row(#[case] regex: &str) {
         text.text.push_str(line);
         text.text.push('\n');
     }
+
     let pattern = pattern(regex, SearchKind::Regex).expect("the regex has something to match");
     let query = Query::new(pattern, false);
 

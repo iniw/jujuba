@@ -108,6 +108,7 @@ async fn the_content_id_of_a_conflict_holds_the_options_that_it_reads_with() {
         let mut conflict = conflict.clone();
         conflict.options.marker_style = marker_style;
         conflict.options.hunk_level = hunk_level;
+
         FileVersion(Version::Conflict(conflict))
     };
     let diff = with_options(MarkerStyle::Diff, HunkLevel::Line);
@@ -202,9 +203,11 @@ async fn a_read_of_any_content_id_never_panics() {
             .expect("the commit can be read");
         pool.push(id.to_bytes());
         pool.extend(recorded.tree().tree_ids().iter().map(|id| id.to_bytes()));
+
         for file in commit.files.iter() {
             for version in [file.change.before(), file.change.after()].into_iter().flatten() {
                 real_ids.push(version.content_id());
+
                 if let Version::File { id, .. } = &version.0 {
                     pool.push(id.to_bytes());
                 }
@@ -220,18 +223,21 @@ async fn a_read_of_any_content_id_never_panics() {
         MarkerStyle::Snapshot,
         MarkerStyle::Git,
     ];
+
     for _ in 0..READS {
         let bytes: Vec<u8> = match rng.random_range(0..10) {
             0 => (0..rng.random_range(0..40)).map(|_| rng.random()).collect(),
 
             1 => {
                 let mut bytes = real_ids[rng.random_range(0..real_ids.len())].as_ref().to_vec();
+
                 if rng.random() {
                     let at = rng.random_range(0..bytes.len());
                     bytes[at] = rng.random();
                 } else {
                     bytes.truncate(rng.random_range(0..bytes.len()));
                 }
+
                 bytes
             }
 
@@ -253,6 +259,7 @@ async fn a_read_of_any_content_id_never_panics() {
                 let terms = (0..count)
                     .map(|_| {
                         let id = pool[rng.random_range(0..pool.len())].clone();
+
                         match rng.random_range(0..6) {
                             0 => None,
                             1 | 2 => Some(StoredTerm::File {
@@ -282,11 +289,13 @@ async fn a_read_of_any_content_id_never_panics() {
                         same_change: [SameChangeRule::Keep, SameChangeRule::Accept][rng.random_range(0..2)],
                     },
                 };
+
                 postcard::to_allocvec(&stored).expect("a stored version serializes")
             }
         };
 
         let limit = [0, 5, READ_LIMIT, READ_LIMIT][rng.random_range(0..4)];
+
         if let Ok(id) = ContentId::from_bytes(bytes) {
             let _ = workspace.read_content(&path_a(), &id, limit).await;
         }

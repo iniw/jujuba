@@ -24,6 +24,7 @@ impl Workspace {
         let stack = on_blocking_thread(move || async move {
             let operation = workspace.current_operation().await?;
             let repo = workspace.load_at(&operation).await?;
+
             Stack::load(workspace, repo, range, None).await
         })
         .await?;
@@ -117,9 +118,11 @@ impl LiveStack {
                 let stack = state.stack.with_tracked_copies(&copies).await?;
                 state.copies = Some(copies);
                 let changed = stack.is_some();
+
                 if let Some(stack) = stack {
                     state.stack = stack;
                 }
+
                 Ok(changed)
             })
             .await?;
@@ -164,6 +167,7 @@ impl LiveStack {
 
         let (state, output) = on_blocking_thread(move || async move {
             let output = work(&mut state, repository_changed).await?;
+
             Ok::<_, LoadError>((state, output))
         })
         .await?;
@@ -342,6 +346,7 @@ impl State {
 
         self.stack = stack;
         self.tracking = None;
+
         if takes_snapshot {
             self.snapshot().await?;
         }
@@ -383,18 +388,21 @@ impl State {
                     .stack
                     .with_recorded_working_copy(WorkingCopyFiles::Failed { error });
                 self.tracking = None;
+
                 if let Seen::Stale(_) = self.seen {
                     self.seen = Seen::Nothing;
                 }
                 return Ok(true);
             }
         };
+
         self.changed = ChangedPaths::default();
 
         if snapshot.base.tree_ids() != self.stack.commits()[index].recorded().tree_ids() {
             // jj's state of the working copy belongs to another commit. The next snapshot examines all files, because
             // it starts from another state.
             self.seen = Seen::Stale(snapshot.stamp);
+
             if !shows_stale {
                 self.stack = self.stack.with_recorded_working_copy(WorkingCopyFiles::Stale);
                 self.tracking = None;
@@ -403,6 +411,7 @@ impl State {
         }
 
         let shows_same = shows_snapshot && snapshot.tree.tree_ids() == self.stack.commits()[index].tree().tree_ids();
+
         if !shows_same {
             let changed_since = changed_since.as_deref().filter(|_| shows_snapshot);
             (self.stack, self.tracking) = self
@@ -415,6 +424,7 @@ impl State {
                 )
                 .await?;
         }
+
         self.seen = Seen::Snapshot(Arc::new(snapshot));
 
         Ok(!shows_same)

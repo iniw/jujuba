@@ -151,6 +151,7 @@ pub fn fill(mut tree: TreeBuilder<&'static str>, stack: &[Commit<'_>]) -> Tree<&
 /// Adds `commit` to `tree`.
 pub fn add(tree: &mut TreeBuilder<&'static str>, commit: &Commit<'_>) {
     let mut commit_builder = tree.commit(change_id(commit.id));
+
     if commit.description_lines > 0 {
         let mut description = commit_builder.description(change_id(commit.id), "text");
         for index in 0..commit.description_lines {
@@ -174,6 +175,7 @@ pub fn add(tree: &mut TreeBuilder<&'static str>, commit: &Commit<'_>) {
                     "+" => Side::New,
                     _ => panic!("the line {line} starts with its side"),
                 };
+
                 let number = LineNumber::from_index(number.parse::<u32>().expect("a line has a number") - 1);
                 hunk_builder
                     .line(LineKey { side, number })
@@ -363,6 +365,7 @@ pub fn describe_part(part: Part<'_, &'static str>) -> String {
         Part::Node(node) => describe(node),
         Part::Folder(folder) => {
             let commit = describe(folder.first().parent().expect("an entry is in a commit"));
+
             format!("{commit} › {}/", folder.key())
         }
     }

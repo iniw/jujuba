@@ -77,6 +77,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
                     .flat_map(|binding| binding.actions)
                     .copied()
                     .collect_vec();
+
                 if actions.is_empty() {
                     Pressed::Unmapped(key)
                 } else {
@@ -150,6 +151,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         match &mut self.overlays {
             Overlays::Menus(menus) => {
                 menus.pop();
+
                 None
             }
             Overlays::View | Overlays::Input(_) => self.close_overlays(),
@@ -186,6 +188,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
     /// Closes the innermost list mode, and extend mode with it, and returns the list that it closed, if any.
     pub fn leave_list(&mut self) -> Option<(ListKind, L)> {
         let left = self.lists.pop();
+
         if left.is_some() {
             self.extending = None;
         }
@@ -209,6 +212,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         if let Overlays::Input(_) = self.overlays {
             return;
         }
+
         self.overlays = Overlays::default();
         self.lists.clear();
         self.extending = None;
@@ -300,6 +304,7 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
             Some(Overlay::Input(input)) => input.tables().map(Some),
             None => [None, None],
         };
+
         // Quitting from the comment editor would lose the draft.
         let global = !under_overlay && overlay != Some(Overlay::Input(Input::CommentEditor));
 

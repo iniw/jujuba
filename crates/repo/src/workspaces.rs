@@ -46,6 +46,7 @@ impl Stack {
             // The working copies are in the order of their names, which a stable sort keeps among those of one commit.
             let mut working_copies = working_copies.iter().collect_vec();
             working_copies.sort_by_key(|(_, id)| places.get(*id));
+
             let mut workspaces = Vec::new();
             for (name, id) in working_copies {
                 let commit = repo.store().get_commit_async(id).await?;

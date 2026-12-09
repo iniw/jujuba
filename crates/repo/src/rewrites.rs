@@ -47,6 +47,7 @@ impl Stack {
         if missing.is_empty() {
             return Ok(Vec::new());
         }
+
         let stack = self
             .commits()
             .iter()
@@ -66,6 +67,7 @@ impl Stack {
                     targets.extend(resolved.targets.into_iter().map(|(commit, _)| (commit, change.clone())));
                 }
             }
+
             if targets.is_empty() {
                 return Ok(Vec::new());
             }
@@ -77,6 +79,7 @@ impl Stack {
             for (index, (id, _)) in stack.iter().enumerate() {
                 search.reach(&graph, id.clone(), index);
             }
+
             search.walk(&repo, &mut graph, Search::found_all).await?;
             let found = search
                 .found
@@ -201,14 +204,17 @@ impl<'a> Search<'a> {
             if !operation.stores_commit_predecessors() {
                 break;
             }
+
             let recorded = self
                 .unknown
                 .keys()
                 .filter_map(|id| Some((id.clone(), operation.predecessors_for_commit(id)?)))
                 .collect_vec();
+
             for (id, predecessors) in recorded {
                 let indices = self.unknown.remove(&id).unwrap_or_default();
                 graph.0.insert(id, predecessors.to_vec());
+
                 for predecessor in predecessors {
                     for &index in &indices {
                         self.reach(graph, predecessor.clone(), index);
@@ -216,6 +222,7 @@ impl<'a> Search<'a> {
                 }
             }
         }
+
         // The walk ended without finding what it looks for, so no operation records the predecessors of the commits
         // that are left.
         if !is_done(self) {
@@ -233,9 +240,11 @@ impl<'a> Search<'a> {
             if !self.seen.insert((id.clone(), index)) {
                 continue;
             }
+
             if let Some(change) = self.targets.get(&id) {
                 self.found.insert((change.clone(), index));
             }
+
             match graph.0.get(&id) {
                 Some(predecessors) => next.extend(predecessors.iter().cloned()),
                 None => self.unknown.entry(id).or_default().push(index),

@@ -53,6 +53,7 @@ pub trait PaneModel {
         if !body.contains(position) {
             return None;
         }
+
         let index = first as usize + usize::from(position.y - body.y);
 
         (index < self.len()).then_some(index)

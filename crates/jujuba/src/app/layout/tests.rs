@@ -76,6 +76,7 @@ fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
         let rows = layout.rows_of(line);
         assert_eq!(rows.len(), 1);
         let index = u32::try_from(line.index_in_parent()).expect("a hunk has few lines");
+
         match layout.row(rows.start).expect("the row is an item's") {
             Row {
                 commit,
@@ -83,11 +84,13 @@ fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
                 offset,
             } => {
                 let lines = layout.lines_of_row(commit, file, hunk, start + offset);
+
                 if split {
                     assert!(lines.contains(&Some(index)), "{lines:?}");
                 } else {
                     assert_eq!(lines, [Some(index); 2]);
                 }
+
                 assert_eq!(
                     hunk,
                     line.parent().map(Node::index_in_parent).unwrap_or_default()
@@ -117,6 +120,7 @@ fn nodes_take_the_rows_of_their_children() {
     for level in [Level::Commit, Level::Entry, Level::Hunk] {
         for node in tree.nodes(level) {
             let rows = layout.rows_of(node);
+
             for child in node.children() {
                 let child_rows = layout.rows_of(child);
                 assert!(
@@ -126,6 +130,7 @@ fn nodes_take_the_rows_of_their_children() {
             }
         }
     }
+
     // A file's hunk starts with its header, and a description's hunk, which has none, with its first line.
     for hunk in tree.nodes(Level::Hunk) {
         assert_matches!(

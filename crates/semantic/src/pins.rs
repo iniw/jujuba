@@ -76,6 +76,7 @@ impl Pins {
             partners.clear();
             partners.resize(len, NONE);
         }
+
         self.pinned.clear();
 
         let to_usize = |range: Range<u32>| range.start as usize..range.end as usize;
@@ -86,6 +87,7 @@ impl Pins {
         let mut new_cursor = 0;
         for (old_index, item) in (0..).zip(&old.items) {
             budget.tick()?;
+
             match item.kind {
                 ItemKind::End => continue,
                 ItemKind::Atom(_) => {
@@ -98,6 +100,7 @@ impl Pins {
                 }
                 ItemKind::List => {}
             }
+
             let span = to_usize(item.span(&old.items));
             let Some(new_span) = line_changes.new_range(&span) else {
                 continue;
@@ -107,16 +110,20 @@ impl Pins {
             }) {
                 new_cursor += 1;
             }
+
             let same_span = (new_cursor..new.items.len())
                 .take_while(|&index| {
                     let new_item = &new.items[index];
+
                     new_item.kind == ItemKind::End || to_usize(new_item.span(&new.items)) == new_span
                 })
                 .find(|&index| old.same_delimiters(old_index, new, index as u32));
+
             if let Some(new_index) = same_span {
                 self.pin(old_index, new_index as u32);
             }
         }
+
         // The pass over the old atoms pinned each new atom with text on an unchanged line to the old atom that holds
         // that text, so a free one has no such old atom.
         for (new_index, item) in (0..).zip(&new.items) {
@@ -226,6 +233,7 @@ impl Anchors {
 
         let is_candidate = |items: &Items, partners: &[u32], holds_pinned: &[bool], index: u32| {
             let item = &items.items[index as usize];
+
             item.kind == ItemKind::List
                 && item.next - index >= Self::MIN_ITEMS
                 && partners[index as usize] == NONE
@@ -233,6 +241,7 @@ impl Anchors {
         };
 
         self.occurrences.clear();
+
         for index in
             (0..old.items.len() as u32).filter(|&index| is_candidate(old, old_partners, old_holds_pinned, index))
         {
@@ -241,6 +250,7 @@ impl Anchors {
                 .or_default()
                 .old_count += 1;
         }
+
         for index in
             (0..new.items.len() as u32).filter(|&index| is_candidate(new, new_partners, new_holds_pinned, index))
         {
@@ -258,6 +268,7 @@ impl Anchors {
         let mut index = 0;
         while index < old.items.len() as u32 {
             let item = &old.items[index as usize];
+
             match self.occurrences.get(&item.hash) {
                 Some(&Occurrences {
                     old_count: 1,
@@ -274,6 +285,7 @@ impl Anchors {
         }
 
         let anchors = longest_increasing(&self.candidates);
+
         for &(old_index, new_index) in &anchors {
             old_partners[old_index as usize] = new_index;
             new_partners[new_index as usize] = old_index;
@@ -354,8 +366,10 @@ fn atom_partner(
         if partner.is_some_and(|partner| partner != atom) {
             return Err(FallbackReason::ContextParsedDifferently);
         }
+
         partner = Some(atom);
     }
+
     let partner = partner.ok_or(FallbackReason::ContextParsedDifferently)?;
     let partner_item = &other.items[partner as usize];
     let holds_partner = line_changes.outside(other_side, partner_item.byte_range()).all(|part| {
@@ -390,6 +404,7 @@ fn may_stay_free(side: Side, items: &Items, index: u32, other: &Items, line_chan
 /// `;` of `});`.
 fn after_closing(items: &Items, index: u32) -> bool {
     let item = &items.items[index as usize];
+
     matches!(item.kind, ItemKind::Atom(_))
         && items.text_of(item).chars().all(|c| c.is_ascii_punctuation())
         && items.items[..index as usize]
@@ -414,13 +429,16 @@ fn holds_pinned(items: &Items, partners: &[u32], holds_pinned: &mut Vec<bool>) {
         if item.kind != ItemKind::List {
             continue;
         }
+
         let mut child = index + 1;
         let end = item.next as usize - 1;
+
         while child < end {
             if partners[child] != NONE || holds_pinned[child] {
                 holds_pinned[index] = true;
                 break;
             }
+
             child = items.items[child].next as usize;
         }
     }
@@ -436,7 +454,9 @@ fn pinned_parents(items: &Items, partners: &[u32], parents: &mut Vec<u32>) {
         while open.last().is_some_and(|&(_, end)| end <= index) {
             open.pop();
         }
+
         parents.push(open.last().map_or(NONE, |&(list, _)| list));
+
         if item.kind == ItemKind::List && partners[index as usize] != NONE {
             open.push((index, item.next));
         }
@@ -452,6 +472,7 @@ fn longest_increasing(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
     for (index, &(_, new_index)) in pairs.iter().enumerate() {
         let length = tails.partition_point(|&tail| pairs[tail].1 < new_index);
         previous[index] = length.checked_sub(1).map(|before| tails[before]);
+
         if length == tails.len() {
             tails.push(index);
         } else {
@@ -465,6 +486,7 @@ fn longest_increasing(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
         subsequence.push(pairs[index]);
         next = previous[index];
     }
+
     subsequence.reverse();
 
     subsequence

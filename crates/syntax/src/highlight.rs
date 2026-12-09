@@ -152,12 +152,14 @@ pub(crate) fn highlights<'tree>(
                 highlighter.advance();
                 continue;
             }
+
             let end = next_event.min(range.end);
             let kind = highlighter.active_highlights().next_back().map(Kind::from_highlight);
             let piece = (position..end, kind);
             position = end;
             return Some(piece);
         }
+
         None
     });
 

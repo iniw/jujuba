@@ -16,6 +16,7 @@ impl App {
     /// doesn't.
     pub(super) fn mouse(&mut self, event: MouseEvent) -> bool {
         let position = Position::new(event.column, event.row);
+
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click(position),
             MouseEventKind::Drag(MouseButton::Left) => return self.drag(position),
@@ -50,6 +51,7 @@ impl App {
         let Some(clicked) = clicked else {
             return;
         };
+
         self.modes.focus_tree();
         self.select_part(clicked);
     }
@@ -61,6 +63,7 @@ impl App {
         if self.modes.input().is_some() || self.list().is_some() {
             return false;
         }
+
         let diff = self.panes().body(Pane::Diff);
         if !diff.contains(position) {
             return false;
@@ -104,9 +107,11 @@ impl App {
                 if !body.contains(position) {
                     return None;
                 }
+
                 let line = self.scrolls.first(pane) + u32::from(position.y - body.y);
                 let document = self.document();
                 let row = self.diff_window().rows(line..line + 1).next()?;
+
                 match document.layout.row(row)? {
                     // A comment selects the node that it shows under.
                     Row {
@@ -122,11 +127,13 @@ impl App {
             // A comment selects the row that it shows under.
             Pane::Files => {
                 let files = FilesPane::new(self);
+
                 files.part(files.line_at(position)?)
             }
             Pane::Stack => {
                 let stack = StackPane::new(self);
                 let commit = stack.commit(stack.line_at(position)?)?;
+
                 self.stack_document.tree.root().child(commit).map(Part::Node)
             }
             Pane::List => return None,
@@ -141,6 +148,7 @@ impl App {
         if !body.contains(position) {
             return None;
         }
+
         let index = self.scrolls.first(Pane::List) as usize + usize::from(position.y - body.y);
 
         (index < self.panel_list().items.len()).then_some(index)

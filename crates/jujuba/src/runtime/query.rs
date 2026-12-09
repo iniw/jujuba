@@ -42,6 +42,7 @@ impl Query {
                 } else {
                     Config::DEFAULT
                 };
+
                 let pattern = fuzzy_pattern(&text);
                 // A match must score at least half of what the query scores in its own text, where all its characters
                 // follow each other from the start of a word.
@@ -66,8 +67,10 @@ impl Query {
                     .parse(regex.as_str())
                     .map_or(true, |hir| {
                         let looks = hir.properties().look_set();
+
                         looks.contains_anchor_haystack() || looks.contains_anchor_crlf()
                     });
+
                 Self::Regex { regex, match_each_row }
             }
         }
@@ -130,8 +133,10 @@ impl TextMatcher<'_> {
                 if score < *minimum {
                     return None;
                 }
+
                 indices.sort_unstable();
                 indices.dedup();
+
                 Some(TextMatch {
                     ranges: char_runs(text, indices),
                     score,
@@ -146,6 +151,7 @@ impl TextMatcher<'_> {
                 for range in matches {
                     push_regex_range(&mut ranges, range);
                 }
+
                 (!ranges.is_empty()).then_some(TextMatch { ranges, score: 0 })
             }
         }
@@ -180,14 +186,17 @@ impl TextMatcher<'_> {
             .filter(|matched| !matched.is_empty())
         {
             let (from, to) = (first + matched.start(), first + matched.end());
+
             if from >= next_row {
                 row = if from < end(row + 2) { row + 1 } else { row_of(from) };
                 next_row = end(row + 1);
             }
+
             if to >= next_row {
                 crossing.extend(row..=row_of(to - 1));
                 continue;
             }
+
             let start = end(row);
             let (Ok(from), Ok(to)) = (u32::try_from(from - start), u32::try_from(to - start)) else {
                 continue;
@@ -203,9 +212,11 @@ impl TextMatcher<'_> {
                 )),
             }
         }
+
         if crossing.is_empty() {
             return found;
         }
+
         crossing.dedup();
         found.retain(|(row, _)| crossing.binary_search(row).is_err());
         found.extend(
@@ -235,6 +246,7 @@ fn utf32<'a>(text: &'a str, chars: &'a mut Vec<char>) -> Utf32Str<'a> {
     if text.is_ascii() {
         return Utf32Str::Ascii(text.as_bytes());
     }
+
     chars.clear();
     chars.extend(text.chars());
 
@@ -249,6 +261,7 @@ fn char_runs(text: &str, indices: &[u32]) -> Vec<Range<u32>> {
         if wanted.peek() != Some(&index) {
             continue;
         }
+
         wanted.next();
         let (Ok(start), Ok(length)) = (u32::try_from(start), u32::try_from(character.len_utf8())) else {
             break;
@@ -257,6 +270,7 @@ fn char_runs(text: &str, indices: &[u32]) -> Vec<Range<u32>> {
             Some(run) if run.end == start => run.end = start + length,
             _ => runs.push(start..start + length),
         }
+
         if wanted.peek().is_none() {
             break;
         }

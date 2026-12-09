@@ -85,10 +85,12 @@ impl State {
             ids: Vec::new(),
         };
         state.marks.load((0..CHANGES.len()).map(change), Vec::new(), []);
+
         for comment in comments {
             state.ids.push(comment.id);
             state.comments.insert(comment);
         }
+
         state
     }
 
@@ -136,6 +138,7 @@ impl Shown {
                         })
                     })
                     .collect();
+
                 (
                     index,
                     reviewed.reviewed_version().cloned(),
@@ -257,6 +260,7 @@ enum Step {
 
 fn step() -> impl Strategy<Value = Step> {
     let comments = || proptest::collection::vec(0..4_usize, 0..3);
+
     prop_oneof![
         (
             0..CHANGES.len(),
@@ -287,14 +291,17 @@ fn stored(initial: Vec<Comment>, writes: Vec<Write>, ids: &[CommentId]) -> Shown
         .enable_all()
         .build()
         .unwrap();
+
     runtime.block_on(async {
         let directory = TempDir::new().unwrap();
         let path = directory.path().join("review.db");
         let store = Store::open(&path, 5000).await.unwrap();
         drop(store.write(Write::InsertComments(initial)));
+
         for write in writes {
             drop(store.write(write));
         }
+
         store.close().await;
 
         let store = Store::open(&path, 5000).await.unwrap();

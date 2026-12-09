@@ -67,6 +67,7 @@ impl Selection {
             (anchor, head)
         } else {
             let (anchor, head) = (anchor.node(), head.node());
+
             Level::iter()
                 .rev()
                 .filter(|&level| level <= anchor.level().min(head.level()))
@@ -137,6 +138,7 @@ impl Selection {
         }
 
         let (first, last) = (anchor.at(tree, Level::Hunk), head.at(tree, Level::Hunk));
+
         Self {
             generation: tree.generation(),
             anchor,
@@ -192,6 +194,7 @@ impl Selection {
     /// If the selection wasn't made in `tree`.
     pub fn ends<'t, H>(&self, tree: &'t Tree<H>) -> (Node<'t, H>, Node<'t, H>) {
         let (anchor, head) = (self.anchor(tree), self.head(tree));
+
         match anchor.cmp_in_document(head).is_le() {
             true => (anchor, head),
             false => (head, anchor),
@@ -205,6 +208,7 @@ impl Selection {
     /// If the selection wasn't made in `tree`.
     pub fn head_part<'t, H>(&self, tree: &'t Tree<H>) -> Part<'t, H> {
         self.check(tree);
+
         self.head.at(tree, self.level)
     }
 
@@ -215,6 +219,7 @@ impl Selection {
     /// If the selection wasn't made in `tree`.
     pub fn anchor_part<'t, H>(&self, tree: &'t Tree<H>) -> Part<'t, H> {
         self.check(tree);
+
         self.anchor.at(tree, self.level)
     }
 
@@ -233,6 +238,7 @@ impl Selection {
                 let after = self
                     .ranges
                     .partition_point(|span| (span.level, span.end) <= (level, bounds.start));
+
                 self.ranges
                     .get(after)
                     .is_some_and(|span| span.level == level && span.start < bounds.end)
@@ -263,6 +269,7 @@ impl Selection {
         let after = self
             .ranges
             .partition_point(|span| (span.level, span.end) <= (Level::Entry, entries.start));
+
         self.ranges.get(after).is_some_and(|span| {
             span.level == Level::Entry
                 && span.start <= entries.start
@@ -278,6 +285,7 @@ impl Selection {
     /// If the selection wasn't made in `tree`.
     pub fn nodes<'t, H>(&self, tree: &'t Tree<H>) -> impl Iterator<Item = Node<'t, H>> {
         self.check(tree);
+
         self.ranges
             .iter()
             .flat_map(move |span| tree.nodes_in(span.level, span.start..span.end))
@@ -299,6 +307,7 @@ impl Selection {
         if self.ranges.len() > 1 {
             nodes.sort_unstable_by_key(|node| node.index());
         }
+
         nodes.dedup_by_key(|node| node.index());
 
         nodes
@@ -319,6 +328,7 @@ impl Selection {
             .map(|span| {
                 let first = tree.node_at(span.level, span.start).bounds_at(level);
                 let last = tree.node_at(span.level, span.end - 1).bounds_at(level);
+
                 first.start..last.end
             })
             .filter(|run| !run.is_empty())
@@ -343,9 +353,11 @@ impl Selection {
         let tree = within.tree();
         let before = self.clone();
         let changes_level = matches!(movement, Movement::Parent | Movement::Child | Movement::Position);
+
         if !changes_level && !extending {
             *self = self.collapsed(within);
         }
+
         let head = self.head(tree);
         let top = within.top();
         let first_or_last = |last: bool| match self.level <= top {
@@ -365,6 +377,7 @@ impl Selection {
             Movement::Parent => (self.level > top).then(|| {
                 let level = head.parent().map_or(top, |parent| parent.level().max(top));
                 let lifted = |end: Position| end.lifted(tree, self.level, level);
+
                 Self::positioned_in(within, lifted(self.anchor), lifted(self.head), level)
             }),
             Movement::Child => {
@@ -376,11 +389,13 @@ impl Selection {
                 child.map(|child| {
                     let level = child.level();
                     let entered = |end: Position| end.entered(tree, self.level, level);
+
                     Self::positioned_in(within, entered(self.anchor), entered(self.head), level)
                 })
             }
             Movement::Position => {
                 let deepest = self.head.part(tree).level();
+
                 (deepest > self.level).then(|| self.at_level(within, deepest))
             }
         };
@@ -401,6 +416,7 @@ impl Selection {
         if !self.is_in(tree) {
             return false;
         }
+
         let anchor = self.anchor_part(tree);
         let level = anchor.level();
         if let Part::Folder(_) = target
@@ -409,6 +425,7 @@ impl Selection {
             let moved = self.with_head(within, target, extending);
             return mem::replace(self, moved) != *self;
         }
+
         let target = target.node();
         let at_level = match within {
             // A file without hunks counts as one there.
@@ -430,6 +447,7 @@ impl Selection {
         });
 
         let moved = self.with_head(within, Part::Node(head), extending);
+
         mem::replace(self, moved) != *self
     }
 
@@ -631,6 +649,7 @@ impl Selection {
                 let old_end = |end: fn(&Span) -> u32| {
                     let (old, spans) = old_spans?;
                     let span = spans.get(index)?;
+
                     Some(
                         Spot {
                             level: span.level,
@@ -651,9 +670,11 @@ impl Selection {
         ranges.sort_unstable_by_key(|span| (span.level, span.start));
         ranges.dedup_by(|span, previous| {
             let joins = span.level == previous.level && span.start <= previous.end;
+
             if joins {
                 previous.end = previous.end.max(span.end);
             }
+
             joins
         });
 
@@ -664,6 +685,7 @@ impl Selection {
             level: keys.level,
             ranges,
         };
+
         (selection, restored)
     }
 }
@@ -693,12 +715,14 @@ impl<'t, H> Within<'_, 't, H> {
     /// Returns the nodes at `level` within that come before `node` and aren't under it, in document order.
     pub fn nodes_before(self, node: Node<'t, H>, level: Level) -> impl DoubleEndedIterator<Item = Node<'t, H>> {
         let end = node.bounds_at(level).start;
+
         self.nodes_in(level, move |run| run.start..run.end.min(end))
     }
 
     /// Returns the nodes at `level` within that come after `node` and aren't under it, in document order.
     pub fn nodes_after(self, node: Node<'t, H>, level: Level) -> impl DoubleEndedIterator<Item = Node<'t, H>> {
         let start = node.bounds_at(level).end;
+
         self.nodes_in(level, move |run| run.start.max(start)..run.end)
     }
 
@@ -717,6 +741,7 @@ impl<'t, H> Within<'_, 't, H> {
                     .map(|[first, last]| first.index()..last.index() + 1),
             ),
         };
+
         // The runs are few, and collecting them makes the nodes double-ended.
         let runs = runs.map(clip).filter(|run| !run.is_empty()).collect_vec();
 
@@ -745,6 +770,7 @@ impl<'t, H> Within<'_, 't, H> {
         let Self::Entries { tree, entries } = self else {
             return None;
         };
+
         let mut runs = entries.runs_at(tree, Level::Entry);
         let entry = match last {
             false => runs.next().map(|[first, _]| first),
@@ -760,6 +786,7 @@ impl<'t, H> Within<'_, 't, H> {
         let Self::Entries { tree, entries } = self else {
             return None;
         };
+
         if hunk.level() == Level::Hunk {
             let sibling = match forward {
                 true => hunk.index_in_parent().checked_add(1),
@@ -792,6 +819,7 @@ impl<'t, H> Within<'_, 't, H> {
         let Self::Entries { tree, entries } = self else {
             return Vec::new();
         };
+
         let entry_of = |node: Node<'_, H>| node.ancestor(Level::Entry).map_or(0, Node::index);
         let order = |node: Node<'_, H>| (entry_of(node), node.level(), node.index());
         let (first, last) = if order(a) <= order(b) { (a, b) } else { (b, a) };
@@ -801,8 +829,10 @@ impl<'t, H> Within<'_, 't, H> {
         let between = entries.runs_at(tree, Level::Entry).flat_map(|[run_first, run_last]| {
             let start = run_first.index().max(entry_of(first));
             let end = run_last.index().min(entry_of(last)) + 1;
+
             tree.nodes_in(Level::Entry, start..end.max(start))
         });
+
         for entry in between {
             let (spans, level, range) = match (entry.children().next(), entry.children().next_back()) {
                 (Some(first_hunk), Some(last_hunk)) if first_hunk.level() == Level::Hunk => {
@@ -811,6 +841,7 @@ impl<'t, H> Within<'_, 't, H> {
                         true => first.index(),
                         false => first_hunk.index(),
                     };
+
                     let end = match last.level() == Level::Hunk && entry_of(last) == entry.index() {
                         true => last.index(),
                         false => last_hunk.index(),
@@ -829,6 +860,7 @@ impl<'t, H> Within<'_, 't, H> {
                 }),
             }
         }
+
         wholes.extend(hunks);
 
         wholes
@@ -948,6 +980,7 @@ impl<H: Clone> Step<H> {
                     key: OwnedKey::Folder(folder.key().clone()),
                     index_in_parent: Some(first.index_in_parent()),
                 });
+
                 path
             }
         }
@@ -1110,6 +1143,7 @@ impl<H: Clone + Eq + Hash> Tree<H> {
                         );
                     }
                 }
+
                 same_hunk = false;
                 continue;
             }
@@ -1132,6 +1166,7 @@ impl<H: Clone + Eq + Hash> Tree<H> {
             let neighbor = old
                 .and_then(|old| old.ancestor(step_level))
                 .and_then(|missing| node.nearest_surviving_sibling(missing));
+
             match step.key {
                 OwnedKey::Commit(_) | OwnedKey::Entry(_) => {
                     let bounds = node.bounds_at(level);
@@ -1164,6 +1199,7 @@ impl<H: Clone + Eq + Hash> Tree<H> {
                         .filter(|next| next.key.level() == Level::Line)
                         .and_then(|next| {
                             let matches = |line: &Node<'_, H>| next.key.matches(line.key());
+
                             hunk.children()
                                 .find(matches)
                                 .or_else(|| node.descendants(Level::Line).find(matches))
@@ -1171,6 +1207,7 @@ impl<H: Clone + Eq + Hash> Tree<H> {
                     node = match line {
                         Some(line) => {
                             steps.next();
+
                             line
                         }
                         None => hunk,
@@ -1251,6 +1288,7 @@ impl Position {
     /// level are only those that the movements reached.
     fn lifted<H>(self, tree: &Tree<H>, level: Level, parent: Level) -> Self {
         let lifted = Self::of(self.at(tree, parent));
+
         match self.part(tree).level() == level && Self::of(lifted.at(tree, level)) == self {
             true => lifted,
             false => self,
@@ -1388,6 +1426,7 @@ impl<'t, H> Node<'t, H> {
 
         (1..old_siblings).find_map(|distance| {
             let before = index.checked_sub(distance).and_then(survivor).map(Neighbor::Before);
+
             before.or_else(|| survivor(index + distance).map(Neighbor::After))
         })
     }
@@ -1397,11 +1436,13 @@ impl<'t, H> Node<'t, H> {
     /// node if there are none.
     fn nearest(self, index: u32, level: Level) -> Self {
         let tree = self.tree();
+
         self.path()
             .rev()
             .find_map(|holder| {
                 let bounds = holder.bounds_at(level);
                 let index = index.clamp(bounds.start, bounds.end);
+
                 tree.nodes_in(level, index..bounds.end)
                     .next()
                     .or_else(|| tree.nodes_in(level, bounds.start..index).next_back())

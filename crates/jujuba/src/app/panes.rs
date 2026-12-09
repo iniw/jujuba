@@ -51,6 +51,7 @@ impl Panes {
         let (stack, files) = if stack + files > room {
             let shrunk = u32::from(stack) * u32::from(room) / u32::from(stack + files);
             let stack = u16::try_from(shrunk).expect("a share of a width fits in a width");
+
             (stack, room - stack)
         } else {
             (stack, files)
@@ -210,6 +211,7 @@ impl PaneSelection {
             let margin = margin.min(room / 2);
             let top = lines.start.saturating_sub(margin);
             let bottom = (lines.end + margin).min(self.count);
+
             Some(first.min(top).max(bottom.saturating_sub(height)))
         };
         let first = showing(&self.selected)
@@ -255,6 +257,7 @@ impl StackPaneLines {
         for commit in 0..count {
             commit_lines.push(lines.len());
             lines.push(StackLineRef::Commit(commit));
+
             while let Some((_, id)) = comments.next_if(|&(under, _)| under == commit) {
                 comment_lines.entry(id).or_insert(lines.len());
                 lines.push(StackLineRef::Comment { commit, id });
@@ -333,6 +336,7 @@ impl<'a> FilesPaneLines<'a> {
             true => Cow::Borrowed(&cache.rows),
             false => Cow::Owned(app.files_pane_lines(commit, model)),
         };
+
         let (row, entries) = (app.files_pane_row(), app.selected_entries());
         let (position, selected) = match &cache.ends {
             Some(ends) if shows && ends.row == row.id() && ends.entries.as_ref() == entries => {
@@ -368,9 +372,11 @@ impl<'a> FilesPaneLines<'a> {
     /// The row that `line` shows, or that the comment at `line` shows under, or `None` for the separator.
     pub(crate) fn row(&self, line: usize) -> Option<Part<'a, HunkId>> {
         let mut line = *self.rows.lines.get(line)?;
+
         if let FilesLineRef::Comment { owner, .. } = line {
             line = self.rows.lines[owner];
         }
+
         let FilesLineRef::Row(row) = line else { return None };
 
         self.tree.part(row)
@@ -448,12 +454,14 @@ impl FileRows {
     ) -> (Option<usize>, Range<usize>) {
         let entry_order = |node: Node<'_, HunkId>| {
             let parent = node.parent().expect("an entry belongs to a commit");
+
             (parent.index_in_parent(), node.index_in_parent() as u32)
         };
         let position = match row {
             Part::Folder(_) => self.folder_lines.get(&row.id()).copied(),
             Part::Node(node) if node.level() == Level::Entry => {
                 let (parent, entry) = entry_order(node);
+
                 (parent == commit_index)
                     .then(|| self.leaves.binary_search_by_key(&entry, |(range, _)| range.start).ok())
                     .flatten()
@@ -465,6 +473,7 @@ impl FileRows {
             let last = self.leaves.last().map_or(0, |(_, line)| *line);
             return (position, 0..last + 1);
         };
+
         let mut first = None;
         let mut last = None;
         for [start, end] in entries.runs_at(tree, Level::Entry) {
@@ -478,6 +487,7 @@ impl FileRows {
             let Some([(_, start_line), more @ ..]) = self.leaves.get(from..to) else {
                 continue;
             };
+
             let leaf_part = |line| match self.lines[line] {
                 FilesLineRef::Row(row) => tree.part(row).expect("a leaf row belongs to the files pane's tree"),
                 _ => unreachable!("each leaf is a row"),
@@ -502,6 +512,7 @@ impl FileRows {
             });
             last = Some(more.last().map_or(start_line, |(_, line)| *line));
         }
+
         let fallback = position.unwrap_or(0);
 
         (position, first.unwrap_or(fallback)..last.unwrap_or(fallback) + 1)
@@ -527,6 +538,7 @@ impl App {
     /// Builds the lines of the stack pane again if what they show changed since it last built them.
     pub(super) fn update_stack_pane(&mut self) {
         let shows = self.stack_pane_shows();
+
         if self.stack_pane.shows != Some(shows) {
             self.stack_pane = StackPaneCache {
                 shows: Some(shows),
@@ -553,6 +565,7 @@ impl App {
         };
         let commit_index = commit.index_in_parent();
         let (folds, comments) = (&self.view_options.folds, self.comments.all_revision());
+
         if !self.files_pane.shows(commit.id(), folds, comments) {
             self.files_pane = FilesPaneCache {
                 commit: Some(commit.id()),
@@ -571,6 +584,7 @@ impl App {
         {
             return;
         }
+
         let (position, selected) = self
             .files_pane
             .rows
@@ -591,6 +605,7 @@ impl App {
             Some(entry) if position.level() > Level::Entry => Part::Node(entry),
             _ => position,
         };
+
         let folds = &self.view_options().folds;
 
         folds.closed_around(row).last().map_or(row, Part::Folder)
@@ -624,6 +639,7 @@ impl App {
             Part::Node(node) => layout.rows_of(node),
             Part::Folder(folder) => {
                 let last = folder.entries().next_back().unwrap_or(folder.first());
+
                 layout.rows_of(folder.first()).start..layout.rows_of(last).end
             }
         };
@@ -632,6 +648,7 @@ impl App {
         let (selected, head) = match selection.deepest().filter(|nodes| nodes.is_in(tree)) {
             Some(nodes) => {
                 let (anchor, head) = (rows_of(nodes.anchor_part(tree)), rows_of(nodes.head_part(tree)));
+
                 (
                     in_window(anchor.start.min(head.start)..anchor.end.max(head.end)),
                     in_window(head),
@@ -639,6 +656,7 @@ impl App {
             }
             _ => (0..count, 0..count),
         };
+
         let comment = self
             .listed_comment()
             .and_then(|id| layout.comment_rows(id))
@@ -654,6 +672,7 @@ impl App {
         self.update_stack_pane();
         self.update_files_pane();
         let panes = self.panes();
+
         for pane in [Pane::Stack, Pane::List, Pane::Files, Pane::Diff] {
             let height = u32::from(panes.body(pane).height);
             if height == 0 {
@@ -662,6 +681,7 @@ impl App {
             let Some(selection) = self.pane_selection(pane) else {
                 continue;
             };
+
             let free = self.scrolls.free;
             let first = self.scrolls.first_mut(pane);
             *first = match free {
@@ -679,6 +699,7 @@ impl App {
         let Some(PaneSelection { count, head, .. }) = self.pane_selection(pane) else {
             return;
         };
+
         let first = match alignment {
             Alignment::Top => head.start,
             Alignment::Middle => (head.start + head.end).div_ceil(2).saturating_sub(height.div_ceil(2)),
@@ -696,6 +717,7 @@ impl App {
         let Some(PaneSelection { count, .. }) = self.pane_selection(pane) else {
             return;
         };
+
         let first = self.scrolls.first_mut(pane);
         *first = first.saturating_add_signed(lines).min(count.saturating_sub(height));
         self.scrolls.free = true;
@@ -738,6 +760,7 @@ impl App {
         }
         .map(|row| Position::new(x, body.y + row));
         let extending = self.modes.extending().is_some();
+
         match pane {
             Pane::List => {
                 if let Some(index) = rows.find_map(|position| self.list_panel_item_at(position)) {
@@ -785,6 +808,7 @@ impl App {
         // The separator comes before the first row of the files, after the description's row, if there are both.
         let mut is_separated = first_file == 0;
         let folds = &self.view_options().folds;
+
         for row in folds.rows(commit) {
             let is_file = match row {
                 Part::Node(entry) => entry.index_in_parent() >= first_file,
@@ -794,8 +818,10 @@ impl App {
                 rows.lines.push(FilesLineRef::Separator);
                 is_separated = true;
             }
+
             let index = rows.lines.len();
             rows.lines.push(FilesLineRef::Row(row.id()));
+
             match row {
                 Part::Node(entry) => {
                     let start = entry.index_in_parent() as u32;
@@ -803,12 +829,14 @@ impl App {
                 }
                 Part::Folder(folder) => {
                     rows.folder_lines.insert(row.id(), index);
+
                     if folds.is_closed(folder.key()) {
                         let start = folder.first().index_in_parent() as u32;
                         rows.leaves.push((start..start + folder.entries().len() as u32, index));
                     }
                 }
             }
+
             let commented = match row {
                 Part::Node(entry) => entry.index_in_parent().checked_sub(first_file).map(CommentedRow::File),
                 Part::Folder(folder) => Some(CommentedRow::Folder(folder.key())),
@@ -827,6 +855,7 @@ impl App {
     /// What `pane` shows of the selection, or `None` when it shows none of it.
     fn pane_selection(&self, pane: Pane) -> Option<PaneSelection> {
         let line = |index: usize| (index as u32)..index as u32 + 1;
+
         match pane {
             Pane::Stack => {
                 let indices = self.indices_of(&self.selection)?;
@@ -839,12 +868,14 @@ impl App {
                 let comment = self
                     .listed_comment()
                     .and_then(|id| lines.comment_lines.get(&id).copied());
+
                 Some(selection.with_comment(comment.map(line)))
             }
             Pane::List => {
                 let list = self.panel_list();
                 let head = list.head?;
                 let selected = list.selected.unwrap_or(head..head + 1);
+
                 Some(PaneSelection {
                     count: list.items.len() as u32,
                     selected: (selected.start as u32)..selected.end as u32,
@@ -861,10 +892,12 @@ impl App {
                 let comment = self
                     .listed_comment()
                     .and_then(|id| lines.rows.comment_lines.get(&id).copied());
+
                 Some(selection.with_comment(comment.map(line)))
             }
             Pane::Diff => {
                 let scope = self.scope(&self.selection)?;
+
                 Some(self.diff_selection(&self.selection, scope, &self.window(&self.selection, scope)))
             }
         }

@@ -104,6 +104,7 @@ impl Input {
             Self::RunsOfLinesChanged => (lines(&|_| false), lines(&|n| n % 250 < 20)),
             Self::BlankLinesBetweenChanges => {
                 let text = |line: &dyn Fn(u32) -> String| (0..25_000).map(|n| line(n) + "\n").collect::<String>();
+
                 (text(&line), text(&changed_line))
             }
             Self::RepeatedBlocks => {
@@ -116,6 +117,7 @@ impl Input {
                         block.as_str()
                     }
                 };
+
                 (block.repeat(5000), (0..5000).map(blocks).collect::<String>())
             }
             Self::HalvesSwapped => {
@@ -125,10 +127,12 @@ impl Input {
                     .nth(24_999)
                     .map_or(0, |(newline, _)| newline + 1);
                 let new = [&old[middle..], &old[..middle]].concat();
+
                 (old, new)
             }
             Self::CrlfReplacedByLf => {
                 let new = lines(&|_| false);
+
                 (new.replace('\n', "\r\n"), new)
             }
             Self::WhitespaceLinesChanged => (" \n".repeat(20_000), "  \n".repeat(20_000)),
@@ -140,6 +144,7 @@ impl Input {
                         .map(|n| if changed(n) { changed_line(n) } else { line(n) })
                         .collect::<String>()
                 };
+
                 (lines(&|_| false), lines(&|n| n.is_multiple_of(2)))
             }
             Self::OneWordOfALongLineChanged => (numbers(&|_| false), numbers(&|n| n == 100_000)),

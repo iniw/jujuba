@@ -33,6 +33,7 @@ impl App {
             .extract_if(|change, _| !folded.contains(change))
             .map(|(change, _)| change)
             .collect_vec();
+
         for change in gone {
             self.marks.set_carried(change.clone(), Vec::new());
             self.marks_changed.insert(change);
@@ -51,6 +52,7 @@ impl App {
             if self.folds.get(change).is_some_and(|fold| fold.key == key) {
                 continue;
             }
+
             self.folds.insert(
                 change.clone(),
                 Fold {
@@ -64,6 +66,7 @@ impl App {
                 key,
             });
         }
+
         if !requests.is_empty() {
             self.effects.push(Effect::FindFolds(Box::new(FoldsRequest {
                 stack: stack.stack.clone(),
@@ -85,12 +88,14 @@ impl App {
                 // The commit's files count as reviewed only through their own marks, as without a fold.
                 Err(error) => {
                     self.report(&error);
+
                     Vec::new()
                 }
             };
             self.marks.set_carried(change.clone(), files);
             self.marks_changed.insert(change);
         }
+
         self.refresh();
         self.notify_unreviewed();
     }

@@ -146,8 +146,10 @@ impl TestRepo {
             if !seen.insert(id.clone()) {
                 continue;
             }
+
             let commit = store.get_commit(&id).expect("a visible commit exists");
             pending.extend(commit.parent_ids().iter().cloned());
+
             if commit.description() == description {
                 found.push(commit);
             }
@@ -272,6 +274,7 @@ impl TestRepo {
                 terms.push((parent_tree, "source's parents".to_owned()));
                 terms.push((source.0.tree(), "source".to_owned()));
             }
+
             let tree = MergedTree::merge(Merge::from_vec(terms))
                 .await
                 .expect("the changes of the sources apply to the destination");
@@ -279,6 +282,7 @@ impl TestRepo {
             for source in sources {
                 tx.repo_mut().record_abandoned_commit(&source.0);
             }
+
             let predecessors = iter::once(destination)
                 .chain(sources.iter().copied())
                 .map(|commit| commit.0.id().clone())
@@ -314,6 +318,7 @@ impl TestRepo {
                     .set_or_remove_merge(path, value)
                     .expect("the value fits the tree");
             }
+
             let first_tree = builder.write_tree().await.expect("the tree can be written");
 
             let first = tx
@@ -588,6 +593,7 @@ impl TestRepo {
                 .rebase_descendants()
                 .await
                 .expect("the descendants can be rebased");
+
             result
         });
         self.repo = pollster::block_on(tx.commit(description)).expect("the transaction can be committed");
@@ -620,6 +626,7 @@ impl TestRepo {
     /// workspace shows.
     fn check_out_if_changed(&mut self, old_working_copy: &Commit) {
         let new_working_copy = self.working_copy();
+
         if new_working_copy.0.id() != old_working_copy.0.id() {
             pollster::block_on(self.workspace.check_out(
                 self.repo.op_id().clone(),
@@ -687,10 +694,12 @@ impl Snapshot {
         let mut directories = vec![PathBuf::new()];
         while let Some(directory) = directories.pop() {
             let read = fs::read_dir(repo.dir.path().join(&directory)).expect("the directory can be read");
+
             for entry in read {
                 let entry = entry.expect("the directory can be read");
                 let path = directory.join(entry.file_name());
                 let metadata = entry.metadata().expect("the metadata can be read");
+
                 if metadata.is_dir() {
                     entries.push((path.clone(), Entry::Directory));
                     directories.push(path);
@@ -709,8 +718,10 @@ impl Snapshot {
     /// Writes the directories and files into a new temporary directory, and opens the repository there.
     fn restore(&self) -> TestRepo {
         let dir = TempDir::new().expect("the temporary directory can be created");
+
         for (path, entry) in &self.entries {
             let path = dir.path().join(path);
+
             match entry {
                 Entry::Directory => fs::create_dir(&path).expect("the directory can be created"),
                 Entry::File { content, modified } => {
@@ -738,6 +749,7 @@ impl Snapshot {
         let repo = pollster::block_on(workspace.repo_loader().load_at_head(Some(workspace.workspace_name())))
             .expect("the repository loads");
         let rng = repo.settings().get_rng();
+
         for _ in 0..self.change_ids {
             rng.new_change_id(repo.store().change_id_length());
         }

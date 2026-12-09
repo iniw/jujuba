@@ -37,6 +37,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
     let anchor = |line: u32| {
         let start = TextPosition::line_start(LineNumber::from_index(line - 1));
         let end = TextPosition::line_start(LineNumber::from_index(line));
+
         Anchor::new(TextVersion::new(*b"v"), start..end, [text[line as usize - 1]]).unwrap()
     };
     let lines = |path: &str, side, line| CommentTarget::Text {
@@ -56,6 +57,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
             sent: false,
         };
         positions.insert(comment.id, position);
+
         comment
     };
     // Each comment's body is its place in the order.

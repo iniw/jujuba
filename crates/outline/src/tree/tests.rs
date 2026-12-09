@@ -104,6 +104,7 @@ fn a_copied_commit_is_the_commit_built_again() {
     for index in [2, 0, 1, 0] {
         add(&mut tree, &STACK[index]);
     }
+
     let built = tree.build();
 
     assert_eq!(nodes(&copied), nodes(&built));

@@ -30,9 +30,11 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
     }
 
     let mut fields = vec![Field::new(Kind::Subject, path(app))];
+
     if app.waits_for_evolution() {
         fields.push(Field::new(Kind::Note, vec![("loading…".to_owned(), theme::DIM)]));
     }
+
     match app.notice() {
         Some(notice) => fields.push(Field::new(
             Kind::Notice,
@@ -43,6 +45,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
                 .map(|error| Field::new(Kind::Notice, vec![(error, theme::ERROR)])),
         ),
     }
+
     let modes = app
         .modes()
         .iter()
@@ -66,6 +69,7 @@ fn path(app: &App) -> Vec<(String, Style)> {
         if index > 0 {
             path.push((PATH_SEPARATOR.to_owned(), theme::DIM));
         }
+
         let style = if index + 1 == steps.len() {
             theme::INVERTED
         } else {
@@ -91,7 +95,9 @@ fn path(app: &App) -> Vec<(String, Style)> {
                 } else {
                     ""
                 };
+
                 let sign = if *side == Side::Old { "-" } else { "" };
+
                 format!("{noun}{sign}{number}")
             }
             PathStep::Token(index) => format!("token {}", index + 1),

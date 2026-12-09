@@ -27,6 +27,7 @@ impl App {
                 Part::Folder(folder) if !folds.is_closed(folder.key()) => Some(folder),
                 part => folds.parent_row(part),
             }?;
+
             Some((Part::Folder(folder).id(), folder.key().clone()))
         });
         let Some((id, key)) = folder else {

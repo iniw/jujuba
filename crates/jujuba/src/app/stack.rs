@@ -78,6 +78,7 @@ impl StackModel {
         let Some(new_copies) = new.copies.get(change) else {
             return new.index_of(change);
         };
+
         let id = self.commit_id(index);
         let old_copies = self.copies.get(change).map_or(&[][..], Vec::as_slice);
 
@@ -85,6 +86,7 @@ impl StackModel {
             .find(|&copy| new.commit_id(copy) == id)
             .or_else(|| {
                 let nth_copy = old_copies.iter().position(|&copy| copy == index)?;
+
                 (old_copies.len() == new_copies.len()).then(|| new_copies[nth_copy])
             })
             .or_else(|| new.index_of(change))
@@ -173,6 +175,7 @@ impl App {
                 {
                     full_diff_commits.push(index);
                 }
+
                 let old_recorded = old_index.filter(|_| old.is_some()).map(|index| &*old_recorded[index]);
                 // A commit that shows what it showed before keeps its version, which takes an encoding to make.
                 let version = old
@@ -193,6 +196,7 @@ impl App {
                         old_recorded.is_some_and(|old| old.metadata.commit_id != commit.metadata.commit_id);
                     let description = DescriptionHash::of(&commit.metadata.description);
                     let old_description = old.description().map(|description| description.hash);
+
                     if old_description != Some(description) {
                         self.pulses.start_description(change.clone(), self.now.instant);
                         // A description that the user reviewed comes back unreviewed, since its mark is on its text,
@@ -207,28 +211,34 @@ impl App {
                             self.pulses.unreviewed.descriptions += 1;
                         }
                     }
+
                     for (index, file) in commit.files.iter().enumerate() {
                         let key = DiffKey::of(&file.change);
                         // Both lists are in path order, and most files keep their places.
                         let old_file = old.files().get(index).filter(|old| old.path == file.path).or_else(|| {
                             let index = old.files().binary_search_by(|old| old.path.cmp(&file.path)).ok()?;
+
                             old.files().get(index)
                         });
+
                         if old_file.is_none_or(|old| old.key != key) {
                             self.pulses
                                 .start_file(change.clone(), file.path.clone(), self.now.instant);
                             changed = true;
                         }
                     }
+
                     if changed {
                         self.pulses.start_commit(change.clone(), self.now.instant);
                     }
                 }
+
                 let mut requests = DiffRequests {
                     commit: index,
                     requested: &mut requested,
                     new: &mut requests,
                 };
+
                 commit_model(old, commit, details, &mut requests, self.limits)
             })
             .collect_vec();
@@ -244,15 +254,18 @@ impl App {
                     .push(index);
             }
         }
+
         self.stack_document.set_commits(commits);
         // The diffs that no file of the new stack waits for are dropped from the workers' queue. The full diffs of the
         // commits around the selected commit are asked for again for the commits of the new stack.
         let unneeded: HashSet<DiffKey> = requested
             .extract_if(|key| !self.stack_document.waits_for(key))
             .collect();
+
         if !unneeded.is_empty() {
             self.effects.push(Effect::ForgetDiffs(unneeded));
         }
+
         if !requests.is_empty() {
             self.effects.push(Effect::Diffs(requests));
         }
@@ -292,19 +305,24 @@ impl App {
         if self.stack.is_none() {
             return;
         }
+
         let diffs = diffs
             .into_iter()
             .map(|(key, result)| (key, result.map_err(Arc::new)))
             .collect_vec();
+
         for (key, result) in &diffs {
             self.documents_diffed(key, result);
         }
+
         let Some(stack) = &mut self.stack else {
             return;
         };
+
         let mut commits_changed = false;
         for (key, result) in &diffs {
             stack.requested.remove(key);
+
             for (commit_index, file_index) in self.stack_document.take_waiting(key) {
                 let commit = &mut self.stack_document.commits[commit_index];
                 let change = commit.change.clone();
@@ -321,14 +339,17 @@ impl App {
                     let lost_reviewed = old_hunks
                         .iter()
                         .any(|&hunk| is_reviewed(hunk) && !new_hunks.contains(&hunk));
+
                     for &hunk in new_hunks.difference(&old_hunks) {
                         self.pulses
                             .start_hunk(change.clone(), file.path.clone(), hunk, self.now.instant);
+
                         if lost_reviewed {
                             self.pulses.new_hunks.push((change.clone(), file.path.clone(), hunk));
                         }
                     }
                 }
+
                 file.diff = match result {
                     Ok(diff) => DiffState::Ready(diff.shape.clone()),
                     Err(error) => DiffState::Failed(error.clone()),
@@ -338,6 +359,7 @@ impl App {
                 commits_changed = true;
             }
         }
+
         if commits_changed {
             self.stack_document.invalidate();
         }
@@ -349,11 +371,13 @@ impl App {
             .iter()
             .filter_map(|(key, result)| Some((key, result.as_ref().ok()?)))
             .collect();
+
         if !full.is_empty() {
             for &commit in &stack.full_diff_commits {
                 self.stack_document.commits[commit].keep_full_diffs(&full);
             }
         }
+
         self.notify_unreviewed();
     }
 
@@ -384,10 +408,12 @@ impl App {
         wanted.dedup();
         let first = selected.or_else(|| wanted.first().copied()).unwrap_or(0);
         let new_stack = stack.selected_commit.is_none();
+
         if stack.selected_commit != Some(first) {
             stack.selected_commit = Some(first);
             self.effects.push(Effect::DiffFirst(first));
         }
+
         if !new_stack && stack.full_diff_commits == wanted {
             return;
         }
@@ -397,11 +423,13 @@ impl App {
                 self.stack_document.commits[index].drop_full_diffs();
             }
         }
+
         let mut requests = Vec::new();
         for &index in &wanted {
             if !new_stack && stack.full_diff_commits.binary_search(&index).is_ok() {
                 continue;
             }
+
             for file in self.stack_document.commits[index].files() {
                 if file.full.is_none()
                     && matches!(file.diff, DiffState::Ready(_))
@@ -415,9 +443,11 @@ impl App {
                 }
             }
         }
+
         if !requests.is_empty() {
             self.effects.push(Effect::Diffs(requests));
         }
+
         stack.full_diff_commits = wanted;
     }
 
@@ -430,11 +460,13 @@ impl App {
             Selection::Empty => Selection::Empty,
             selection @ Selection::Commits(_) => {
                 let commits = selection.commits().expect("a selection of commits has commits");
+
                 match old.and_then(|old| commits.carry(old, new)) {
                     // The version and the parts inside stay while the range keeps its ends, and the trees find them
                     // again.
                     Some(carried) => {
                         let stays = carried.has_ends_of(commits);
+
                         Selection::new(
                             carried,
                             selection.entry().cloned().filter(|_| stays),
@@ -446,6 +478,7 @@ impl App {
                 }
             }
         };
+
         if let Some(old) = old {
             self.carry_search_scope(old);
         }
@@ -467,9 +500,11 @@ pub(super) fn file_models(
             continue;
         };
         let entry = (shape.clone(), file.full.clone(), file.shown_key());
+
         if matches!(file.diff, DiffState::Ready(_)) {
             ready.insert(&file.key, entry.clone());
         }
+
         shown.insert(&file.path, entry);
     }
 
@@ -487,6 +522,7 @@ pub(super) fn file_models(
                             commit: requests.commit,
                         });
                     }
+
                     match shown.get(&file.path) {
                         Some((shape, full, shown_key)) => (
                             DiffState::Outdated {

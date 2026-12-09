@@ -67,8 +67,10 @@ impl<'tree> Items<'tree> {
             entry: entry.clone(),
             depth: 0,
         }));
+
         while let Some(step) = self.steps.pop() {
             budget.spend(1)?;
+
             match step {
                 Step::Convert {
                     entry: Entry::Token(range),
@@ -93,6 +95,7 @@ impl<'tree> Items<'tree> {
                     self.children.clear();
                     push_entries(&node, text, &mut self.children, budget)?;
                     let delimiters = delimiters(&self.children, text);
+
                     match &self.children[..] {
                         [] => continue,
                         [only] if delimiters.is_none() => {
@@ -110,6 +113,7 @@ impl<'tree> Items<'tree> {
                         Some((open, close)) => (open, close, &self.children[1..self.children.len() - 1]),
                         None => (range.start..range.start, range.end..range.end, &self.children[..]),
                     };
+
                     let list = self.items.len();
                     self.items.push(Item {
                         kind: ItemKind::List,
@@ -144,14 +148,17 @@ impl<'tree> Items<'tree> {
             if item.kind != ItemKind::List {
                 continue;
             }
+
             let end = item.next as usize - 1;
             let mut hash = Xxh3Default::new();
             hash.update(&AtomKind::Plain.token_hash(slice(text, &item.bytes)).to_le_bytes());
+
             let mut child = index + 1;
             while child < end {
                 hash.update(&self.items[child].hash.to_le_bytes());
                 child = self.items[child].next as usize;
             }
+
             hash.update(&self.items[end].hash.to_le_bytes());
             self.items[index].hash = hash.digest();
         }
@@ -191,6 +198,7 @@ impl<'tree> Items<'tree> {
     /// The index of the item whose token, an atom or a delimiter, starts at `byte`, if there is one.
     pub(crate) fn token_at(&self, byte: usize) -> Option<u32> {
         let first = self.items.partition_point(|item| (item.bytes.start as usize) < byte);
+
         (first..self.items.len())
             .take_while(|&index| self.items[index].bytes.start as usize == byte)
             .find(|&index| !self.items[index].bytes.is_empty())
@@ -208,6 +216,7 @@ impl<'tree> Items<'tree> {
         if item.kind != ItemKind::List || other_item.kind != ItemKind::List {
             return false;
         }
+
         let (end, other_end) = (
             &self.items[item.next as usize - 1],
             &other.items[other_item.next as usize - 1],
@@ -338,6 +347,7 @@ impl AtomKind {
         if !node.is_named() {
             return None;
         }
+
         let kind = node.kind();
         // The kinds of strings in the grammars that the `syntax` crate has, which the test
         // `changed_spaces_in_a_string_highlight_the_string` covers by language.
@@ -375,10 +385,12 @@ impl AtomKind {
             AtomKind::Comment => {
                 let mut hash = Xxh3Default::new();
                 hash.update(&[self as u8]);
+
                 for line in text.lines() {
                     hash.update(line.trim_matches(is_space).as_bytes());
                     hash.update(b"\n");
                 }
+
                 hash.digest()
             }
             AtomKind::Plain | AtomKind::String => xxh3_64_with_seed(text.as_bytes(), self as u64),
@@ -435,6 +447,7 @@ impl<'tree, I: Iterator<Item = Node<'tree>>> EntryReader<'_, 'tree, I> {
         if self.finished {
             return false;
         }
+
         for child in self.children.by_ref() {
             let range = child.byte_range();
             if range.is_empty() && holds_missing(&child) {
@@ -446,11 +459,13 @@ impl<'tree, I: Iterator<Item = Node<'tree>>> EntryReader<'_, 'tree, I> {
             if is_blank(&self.text[range.clone()]) && !(child.is_error() && !child.is_injected()) {
                 continue;
             }
+
             push_words(self.text, self.covered..range.start, entries);
             self.covered = self.covered.max(range.end);
             entries.push(Entry::Node(child));
             return true;
         }
+
         self.finished = true;
         let count = entries.len();
         push_words(self.text, self.covered..self.end, entries);
@@ -479,6 +494,7 @@ pub(crate) fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
         if !word_text.starts_with(char::is_whitespace) {
             return Either::Left(iter::once(word));
         }
+
         // `diff::words` joins all whitespace into one word, so the whitespace that isn't a space is split out of it.
         Either::Right(
             word_text
@@ -486,6 +502,7 @@ pub(crate) fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
                 .filter(|piece| !piece.is_empty())
                 .map(move |piece| {
                     let start = word.start + (piece.as_ptr() as usize - word_text.as_ptr() as usize);
+
                     start..start + piece.len()
                 }),
         )
@@ -537,6 +554,7 @@ fn push_entries<'tree>(
     let leaf = &text[range.clone()];
     entries.extend(leaf.split(is_space).filter(|part| !part.is_empty()).map(|part| {
         let start = range.start + (part.as_ptr() as usize - leaf.as_ptr() as usize);
+
         Entry::Token(start..start + part.len())
     }));
 
@@ -552,6 +570,7 @@ fn holds_missing(node: &Node) -> bool {
         if node.is_missing() && !node.is_injected() {
             return true;
         }
+
         nodes.extend(node.children());
     }
 
@@ -564,11 +583,13 @@ fn push_words(text: &str, range: Range<usize>, entries: &mut Vec<Entry>) {
     if range.start >= range.end {
         return;
     }
+
     let words_text = &text[range.clone()];
     // The text between two children is nearly always empty or spaces.
     if is_blank(words_text) {
         return;
     }
+
     entries.extend(words(words_text).map(|word| Entry::Token(range.start + word.start..range.start + word.end)));
 }
 
@@ -581,6 +602,7 @@ fn delimiters(children: &[Entry], text: &str) -> Option<(Range<usize>, Range<usi
     if first.is_named() || last.is_named() {
         return None;
     }
+
     let (open, close) = (first.byte_range(), last.byte_range());
     let pair = (&text[open.clone()], &text[close.clone()]);
 

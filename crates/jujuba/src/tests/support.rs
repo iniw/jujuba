@@ -286,11 +286,14 @@ fn rust_commits(files: usize, lines: usize, descriptions: &[&str]) -> TestRepo {
             .map(|(path, content)| (path.as_str(), Some(content.as_str())))
             .collect_vec();
         let commit = repo.commit(parent.as_ref().as_slice(), description, &changes);
+
         if version == 0 {
             repo.set_trunk(&commit);
         }
+
         parent = Some(commit);
     }
+
     repo.edit(&parent.expect("the fixture has at least the trunk commit"));
 
     repo
@@ -314,14 +317,17 @@ pub(super) fn rewritten_rust_files() -> TestRepo {
         ],
     );
     repo.set_trunk(&trunk);
+
     let mut older = repo.commit(&[&trunk], "older", &[("src/a.rs", Some(&content("a", 1)))]);
     for version in 2..4 {
         older = repo.rewrite(&older, &[("src/a.rs", Some(&content("a", version)))]);
     }
+
     let mut newer = repo.commit(&[&older], "newer", &[("src/b.rs", Some(&content("b", 1)))]);
     for version in 2..4 {
         newer = repo.rewrite(&newer, &[("src/b.rs", Some(&content("b", version)))]);
     }
+
     repo.edit(&newer);
 
     repo
@@ -334,12 +340,14 @@ pub(super) fn rust_stack() -> TestRepo {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
+
         let mut parent = trunk;
         for index in 0..12 {
             let path = format!("src/c{index:02}.rs");
             let content: String = (0..6).map(|line| format!("fn c{index:02}_{line}() {{}}\n")).collect();
             parent = repo.commit(&[&parent], &format!("commit {index:02}"), &[(&path, Some(&content))]);
         }
+
         repo.edit(&parent);
 
         repo
@@ -441,6 +449,7 @@ pub(super) fn lines(changes: &[(usize, &str)]) -> String {
                 .iter()
                 .find(|(changed, _)| *changed == line)
                 .map_or_else(|| format!("l{line}"), |(_, text)| (*text).to_owned());
+
             format!("{text}\n")
         })
         .collect()

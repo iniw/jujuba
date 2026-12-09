@@ -69,10 +69,12 @@ fn entries(tree: &Tree<HunkId>) -> Vec<(String, Vec<Vec<String>>)> {
                 Key::Entry(EntryKey::File(path)) => path.to_string(),
                 key => panic!("{key:?} isn't an entry"),
             };
+
             let hunks = entry
                 .children()
                 .map(|hunk| hunk.children().map(line).collect_vec())
                 .collect_vec();
+
             (name, hunks)
         })
         .collect()

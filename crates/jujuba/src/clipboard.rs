@@ -50,6 +50,7 @@ impl Clipboard {
                     let _ = result.send(set);
                 }
             });
+
             sender
         });
         let (result, received) = oneshot::channel();

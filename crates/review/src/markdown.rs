@@ -78,8 +78,10 @@ impl fmt::Display for Markdown<'_> {
             }
 
             let newest = self.stack.get(commits.newest());
+
             if commits.is_one() {
                 let id = short(commits.newest());
+
                 match newest {
                     Some(_) => writeln!(f, "# Review of {id}")?,
                     None => writeln!(f, "# Review of {id} (not in the stack)")?,
@@ -91,6 +93,7 @@ impl fmt::Display for Markdown<'_> {
                     short(commits.oldest()),
                     short(commits.newest())
                 )?;
+
                 match newest.zip(self.stack.get(commits.oldest())) {
                     Some((newest, oldest)) => writeln!(f, " ({} commits)", oldest.abs_diff(*newest) + 1)?,
                     None => writeln!(f, " (not in the stack)")?,
@@ -112,6 +115,7 @@ impl fmt::Display for Markdown<'_> {
                             write!(f, " (lines changed, was {})", PlaceInWords(anchor))?;
                         }
                         writeln!(f, "\n")?;
+
                         for line in anchor.snippet() {
                             if line.is_empty() {
                                 writeln!(f, ">")?;
@@ -119,6 +123,7 @@ impl fmt::Display for Markdown<'_> {
                                 writeln!(f, "> {line}")?;
                             }
                         }
+
                         writeln!(f)?;
                     }
                     CommentTarget::Directory(path) => {
@@ -128,6 +133,7 @@ impl fmt::Display for Markdown<'_> {
                     CommentTarget::Text { path, side, anchor, .. } => {
                         let heading = Escaped(path.as_ref());
                         let removed = if *side == Side::Old { "removed text, " } else { "" };
+
                         if outdated {
                             writeln!(
                                 f,
@@ -159,6 +165,7 @@ struct Place<'a>(&'a Anchor);
 impl fmt::Display for Place<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (first, last) = (self.0.range().start.line, self.0.last_line());
+
         match (self.0.is_whole_lines(), first == last) {
             (true, true) => write!(f, "{first}"),
             (true, false) => write!(f, "{first}-{last}"),
@@ -173,6 +180,7 @@ struct PlaceInWords<'a>(&'a Anchor);
 impl fmt::Display for PlaceInWords<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (first, last) = (self.0.range().start.line, self.0.last_line());
+
         match (self.0.is_whole_lines(), first == last) {
             (true, true) => write!(f, "line {first}"),
             (true, false) => write!(f, "lines {first}-{last}"),

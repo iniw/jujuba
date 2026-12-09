@@ -27,8 +27,10 @@ impl App {
         {
             return false;
         }
+
         // The selection's document, which a worker may still be listing.
         let scope = self.scope(&self.selection);
+
         match scope.and_then(|scope| scope.listed).map(|listed| &listed.loading) {
             _ if scope.is_none() && self.selection.commits().is_some() => return false,
             Some(Loading::Listing { .. }) if !self.document().has_entries() => return false,
@@ -38,6 +40,7 @@ impl App {
         let panes = self.panes();
         let visible = |pane: Pane| {
             let first = self.scrolls.first(pane) as usize;
+
             first..first + usize::from(panes.body(pane).height)
         };
 
@@ -61,20 +64,24 @@ impl App {
             let progress = self.document_progress(lines.commit.index_in_parent());
             let first_file = lines.model.first_file_entry();
             let visible = visible(Pane::Files);
+
             (visible.start..visible.end.min(lines.count())).all(|line| {
                 let (FilesLineRef::Row(_), Some(progress), Some(row)) = (lines.line(line), progress, lines.row(line))
                 else {
                     return true;
                 };
+
                 // The entries of the row: an entry, or those that a folder holds.
                 let entries = match row {
                     Part::Node(entry) => entry.index_in_parent()..entry.index_in_parent() + 1,
                     Part::Folder(folder) => {
                         let first = folder.first().index_in_parent();
+
                         first..first + folder.entries().len()
                     }
                 };
                 let files = entries.start.saturating_sub(first_file)..entries.end.saturating_sub(first_file);
+
                 progress.entries(entries).is_known() || !self.waits_for_progress(lines.model, files)
             })
         });
@@ -83,6 +90,7 @@ impl App {
             let window = self.diff_window();
             let scroll = self.scrolls.first(Pane::Diff);
             let height = u32::from(panes.body(Pane::Diff).height);
+
             self.draws_complete(self.document(), window.rows(scroll..scroll + height))
         };
 

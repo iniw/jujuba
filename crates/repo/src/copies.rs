@@ -131,6 +131,7 @@ pub(crate) fn tree_copies(
     let git_repo = git::get_git_repo(store).map_err(|error| other(error.into()))?;
     let tree = |tree: &MergedTree| -> Result<gix::Tree<'_>, BackendError> {
         let id = gix::ObjectId::try_from(tree.tree_ids().first().as_bytes()).map_err(|error| other(error.into()))?;
+
         git_repo.find_tree(id).map_err(|error| other(error.into()))
     };
     let (from_tree, to_tree) = (tree(from)?, tree(to)?);
@@ -168,6 +169,7 @@ pub(crate) fn tree_copies(
                         .ok()
                         .and_then(|location| RepoPathBuf::from_internal_string(location).ok())
                 };
+
                 match (path(source_location), path(location)) {
                     (Some(source), Some(target)) => records.push(CopyRecord {
                         target,
@@ -179,9 +181,11 @@ pub(crate) fn tree_copies(
                     _ => error = Some(other(InvalidCopyPath.into())),
                 }
             }
+
             Ok(gix::object::tree::diff::Action::Continue(()))
         })
         .map_err(|error| other(error.into()))?;
+
     match error {
         Some(error) => Err(error),
         None => Ok(records),
