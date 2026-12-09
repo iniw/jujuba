@@ -32,6 +32,12 @@ pub(crate) struct Document {
 
     pub(crate) layout: Layout,
 
+    /// Changes when the commit models or the order of the commits changes.
+    revision: Revision,
+
+    /// The document, comments and split mode that the layout used last.
+    layout_inputs: Option<(Revision, Option<Revision>, SplitMode)>,
+
     /// Whether the tree must be rebuilt, because a commit changed.
     pub(super) tree_is_stale: bool,
 
@@ -70,7 +76,26 @@ impl Document {
                 }
             }
         }
+        let changed = self.tree_is_stale
+            || self.tree_revisions.len() != commits.len()
+            || self
+                .tree_revisions
+                .iter()
+                .zip(&commits)
+                .any(|(old, commit)| *old != commit.revision());
         self.commits = commits;
+        if changed {
+            self.invalidate();
+        }
+    }
+
+    pub(super) fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    /// Marks the tree and layout stale after a commit's diff changed.
+    pub(super) fn invalidate(&mut self) {
+        self.revision = Revision::next();
         self.tree_is_stale = true;
     }
 
@@ -123,6 +148,11 @@ impl Document {
     /// Lays out the changed commits with `comments` under their nodes and the hunks arranged according to `split`.
     /// Returns whether the layout changed.
     pub(super) fn update_layout(&mut self, comments: Option<&Comments>, split: SplitMode) -> bool {
+        let inputs = (self.revision, comments.map(Comments::all_revision), split);
+        if self.layout_inputs == Some(inputs) {
+            return false;
+        }
+        self.layout_inputs = Some(inputs);
         self.layout.update(&self.commits, comments, split)
     }
 
@@ -146,7 +176,7 @@ impl Document {
                 }
             }
         }
-        self.tree_is_stale = true;
+        self.invalidate();
     }
 
     /// The commit and the file of `node`, a node at or below a file's entry.
@@ -174,6 +204,7 @@ impl Document {
             | Item::DiffPlaceholder { file }
             | Item::Hunk { file, .. }
             | Item::Rows { file, .. }
+            | Item::ModeChange { file, .. }
             | Item::Whole { file } => layout.file_entry(file),
         };
         let entry = commit_node.child(entry)?;
@@ -194,6 +225,7 @@ impl Document {
                 entry.child(hunk)?.child(line? as usize)
             }
             Item::DescriptionPlaceholder | Item::Whole { .. } => entry.child(0)?.child(0),
+            Item::ModeChange { hunk, .. } => entry.child(hunk)?.child(0),
             _ => Some(entry),
         }
     }
@@ -254,6 +286,8 @@ impl Default for Document {
             commits: Vec::new(),
             tree: Tree::builder().build(),
             layout: Layout::default(),
+            revision: Revision::default(),
+            layout_inputs: None,
             tree_is_stale: false,
             tree_revisions: Vec::new(),
             previous_tree: None,

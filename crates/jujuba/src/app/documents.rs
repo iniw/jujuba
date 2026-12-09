@@ -101,8 +101,16 @@ pub(crate) enum DocumentKey {
         entry: EntryId,
     },
 
-    /// The combined diff of the commits of these changes, newest first.
-    Combined(Arc<[ChangeId]>),
+    /// The combined diff of a range of commits in one stack.
+    Combined(CombinedRange),
+}
+
+/// The indices of a range's commits and the generation of the stack they belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CombinedRange {
+    generation: u64,
+    first: usize,
+    last: usize,
 }
 
 /// Whether a worker listed the files of a document.
@@ -205,8 +213,8 @@ impl App {
             (DocumentKey::Entry { change, entry }, Some(version)) => {
                 is_one && stack.change(*indices.start()) == change && entry == version
             }
-            (DocumentKey::Combined(changes), None) => {
-                !is_one && changes.iter().eq(indices.map(|index| stack.change(index)))
+            (DocumentKey::Combined(range), None) => {
+                range.generation == stack.generation && (range.first..=range.last) == indices
             }
             _ => false,
         }
@@ -226,9 +234,11 @@ impl App {
             return Some(DocumentKey::Stack);
         }
 
-        Some(DocumentKey::Combined(
-            indices.map(|index| stack.change(index).clone()).collect(),
-        ))
+        Some(DocumentKey::Combined(CombinedRange {
+            generation: stack.generation,
+            first: *indices.start(),
+            last: *indices.end(),
+        }))
     }
 
     /// Asks for the documents that the selection names, and for those that the next keys may need, unless the app
@@ -365,31 +375,30 @@ impl App {
                         new: &mut requests,
                     },
                 );
-                let description =
-                    DescriptionModel::new(change.clone(), &interdiff.description, interdiff.description_lines);
+                let description = DescriptionModel::new(&interdiff.description, interdiff.description_lines);
                 listed.document.set_commits(vec![CommitModel::with_description(
+                    change.clone(),
                     description,
                     CommitDetails::default(),
                     files,
                 )]);
             }
-            (DocumentKey::Combined(changes), ListedFiles::Combined(files)) => {
+            (DocumentKey::Combined(range), ListedFiles::Combined(files)) => {
                 let Some(mut model) = listed.document.commits.pop() else {
                     return Taken::Dropped;
                 };
                 // The workers order diffs by their commit's distance from the focus, so the range's files count as its
                 // newest commit's.
-                let head = stack.index_of(&changes[0]).unwrap_or_default();
                 let models = file_models(
                     model.files(),
                     &files,
                     &mut DiffRequests {
-                        commit: head,
+                        commit: range.first,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },
                 );
-                let changed = ChangedPaths::new(&self.stack_document.commits, &stack.indices, changes);
+                let changed = ChangedPaths::new(&self.stack_document.commits[range.first..=range.last]);
                 let combined_files = files
                     .iter()
                     .map(|file| CombinedFile {
@@ -399,6 +408,8 @@ impl App {
                     .collect();
                 model.set_combined_files(models, combined_files);
                 listed.document.set_commits(vec![model]);
+                // A stack reload in the same batch can carry these files before the next refresh counts them.
+                listed.progress = None;
             }
             _ => return Taken::Dropped,
         }
@@ -424,11 +435,6 @@ impl App {
         let split = self.diff_layout_mode();
         let stack_progress = self.progress.revision();
         let commits = &self.stack_document.commits;
-        let indices = self.stack.as_ref().map(|stack| &stack.indices);
-        let commit = |change: &ChangeId| {
-            let index = *indices?.get(change)?;
-            Some((index, commits.get(index)?))
-        };
         let mut rebuilt = false;
         for listed in &mut self.documents.listed {
             rebuilt |= listed.document.rebuild_tree();
@@ -436,7 +442,15 @@ impl App {
             listed
                 .document
                 .update_layout(is_combined.then_some(&self.comments), split);
-            let Some(model) = listed.document.commits.first().filter(|_| is_combined) else {
+            let DocumentKey::Combined(range) = listed.key else {
+                continue;
+            };
+            let Some(model) = listed
+                .document
+                .commits
+                .first()
+                .filter(|_| matches!(listed.loading, Loading::Listed))
+            else {
                 continue;
             };
             let is_current = listed
@@ -444,7 +458,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|(revision, counted, _)| *revision == model.revision() && *counted == stack_progress);
             if !is_current {
-                let progress = CommitProgress::combined(model, &self.progress, commit);
+                let progress = CommitProgress::combined(model, &self.progress, range.first, commits);
                 listed.progress = Some((model.revision(), stack_progress, progress));
             }
         }
@@ -456,12 +470,9 @@ impl App {
     /// changed each of its hunks, once the file's diff and the diffs of its commit files are ready. A file that one
     /// commit changes needs no tracing, because that commit changed all of its hunks.
     pub(super) fn trace_hunks(&mut self) {
-        let Some(stack) = &self.stack else {
-            return;
-        };
         let commits = &self.stack_document.commits;
-        let commit_file_diff = |commit_file: &CommitFile| {
-            let commit = commits.get(*stack.indices.get(&commit_file.change)?)?;
+        let commit_file_diff = |first: usize, commit_file: &CommitFile| {
+            let commit = commits.get(first + commit_file.commit)?;
             let file = &commit.files()[commit
                 .files()
                 .binary_search_by(|file| file.path.cmp(&commit_file.path))
@@ -472,7 +483,10 @@ impl App {
             }
         };
         for listed in &mut self.documents.listed {
-            let Some(model) = listed.document.commits.first_mut().filter(|model| model.is_combined()) else {
+            let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
+                continue;
+            };
+            let Some(model) = listed.document.commits.first_mut() else {
                 continue;
             };
             let requests = model
@@ -494,7 +508,7 @@ impl App {
                         commit_diffs: combined_file
                             .commit_files
                             .iter()
-                            .map(commit_file_diff)
+                            .map(|file| commit_file_diff(range.first, file))
                             .collect::<Option<_>>()?,
                     };
                     Some((index, request))
@@ -551,14 +565,23 @@ impl App {
         let tree = &scope.document.tree;
         let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
         let model = scope.document.commits.first()?;
+        let listed = scope.listed?;
+        let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
+            return None;
+        };
         let combined_files = model.combined_files()?;
         let file_node = |commit_file: &CommitFile| {
-            let commit = self.commit_model(&commit_file.change)?;
+            let index = range.first + commit_file.commit;
+            let commit = self.commits().get(index)?;
             let file = commit
                 .files()
                 .binary_search_by(|file| file.path.cmp(&commit_file.path))
                 .ok()?;
-            self.commit_node(&commit_file.change)?.child(commit.file_entry(file))
+            self.stack_document
+                .tree
+                .root()
+                .child(index)?
+                .child(commit.file_entry(file))
         };
         let entries = nodes
             .nodes(tree)
@@ -613,12 +636,15 @@ impl App {
         else {
             return Vec::new();
         };
-        let Some(entries) = self.evolution_entries(change) else {
+        let Some(evolution) = self.evolutions.get(change) else {
+            return Vec::new();
+        };
+        let Some(entries) = &evolution.entries else {
             return Vec::new();
         };
         let indices = match self.selection.entry() {
             Some(version) => {
-                let Some(index) = entries.iter().position(|entry| entry.id() == version) else {
+                let Some((index, _)) = evolution.entry(version) else {
                     return Vec::new();
                 };
                 let count = entries.len();
@@ -652,19 +678,16 @@ impl App {
     fn new_document(&mut self, key: DocumentKey, previous: Option<ListedDocument>) -> Option<ListedDocument> {
         let stack = self.stack.as_ref()?;
         let operation = stack.stack.clone();
-        let (files, mut document, progress) = match &key {
+        let (files, document, progress) = match &key {
             DocumentKey::Stack => return None,
             DocumentKey::Entry { change, entry } => {
                 stack.index_of(change)?;
                 let (_, entry) = self.evolutions.get(change)?.entry(entry)?;
                 (FilesSource::Entry(Box::new(entry.clone())), Document::default(), None)
             }
-            DocumentKey::Combined(changes) => {
-                let indices = changes
-                    .iter()
-                    .map(|change| stack.index_of(change))
-                    .collect::<Option<Vec<_>>>()?;
-                let (first, last) = indices.iter().copied().minmax().into_option()?;
+            DocumentKey::Combined(range) => {
+                let indices = range.first..=range.last;
+                let changes = indices.clone().map(|index| stack.change(index).clone()).collect();
                 let (mut document, progress) = previous
                     .map(|previous| (previous.document, previous.progress))
                     .unwrap_or_default();
@@ -673,12 +696,11 @@ impl App {
                     .pop()
                     .map(CommitModel::into_combined_files)
                     .unwrap_or_default();
-                document.set_commits(vec![CommitModel::combined(changes.to_vec(), files, combined_files)]);
-                (FilesSource::Combined(first..=last), document, progress)
+                document.set_commits(vec![CommitModel::combined(range.first, changes, files, combined_files)]);
+                (FilesSource::Combined(indices), document, progress)
             }
         };
         let loading = self.request_files(operation, files);
-        document.tree_is_stale = true;
 
         Some(ListedDocument {
             key,
@@ -710,19 +732,16 @@ impl App {
 /// selection stands for without searching every commit for every file.
 struct ChangedPaths<'a> {
     /// The commits that change each path, by their index among the selected commits, newest first, with the file.
-    by_path: HashMap<&'a RepoPath, Vec<(usize, &'a ChangeId, &'a FileModel)>>,
+    by_path: HashMap<&'a RepoPath, Vec<(usize, &'a FileModel)>>,
 }
 
 impl<'a> ChangedPaths<'a> {
-    /// The files that the commits of `changes`, newest first, change, as `commits` holds them, by `indices`.
-    fn new(commits: &'a [CommitModel], indices: &HashMap<ChangeId, usize>, changes: &'a [ChangeId]) -> Self {
+    /// The files of `commits`, newest first, by path and index within the range.
+    fn new(commits: &'a [CommitModel]) -> Self {
         let mut by_path: HashMap<&RepoPath, Vec<_>> = HashMap::new();
-        for (order, change) in changes.iter().enumerate() {
-            let Some(commit) = indices.get(change).and_then(|&index| commits.get(index)) else {
-                continue;
-            };
+        for (index, commit) in commits.iter().enumerate() {
             for file in commit.files() {
-                by_path.entry(&file.path).or_default().push((order, change, file));
+                by_path.entry(&file.path).or_default().push((index, file));
             }
         }
 
@@ -736,16 +755,16 @@ impl<'a> ChangedPaths<'a> {
         let mut commit_files = Vec::new();
         let (mut path, mut after) = (&file.path, 0);
         'paths: loop {
-            for &(order, change, model) in self.by_path.get(path).map_or(&[][..], Vec::as_slice) {
-                if order < after {
+            for &(commit, model) in self.by_path.get(path).map_or(&[][..], Vec::as_slice) {
+                if commit < after {
                     continue;
                 }
                 commit_files.push(CommitFile {
-                    change: change.clone(),
+                    commit,
                     path: path.clone(),
                     key: model.key.clone(),
                 });
-                after = order + 1;
+                after = commit + 1;
                 // The commits before a rename change the file under its earlier name.
                 if let Some(source) = model.copy_source.as_ref().filter(|source| source.path != *path) {
                     path = &source.path;

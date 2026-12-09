@@ -492,3 +492,51 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
         app.keys(["<esc>"]).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn selected_divergent_copies_show_both_files() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("base.txt", Some("base\n"))]);
+    repo.set_trunk(&trunk);
+    let older = repo.commit(&[&trunk], "X: add x", &[("x.txt", Some("x\n"))]);
+    let newer = repo.diverge(&older, &[("w.txt", Some("w\n"))]);
+    let newer = repo.describe(&newer, "X: add w");
+    let newer = repo.rebase(&newer, &older);
+    let working_copy = repo.commit(&[&newer], "Y: add y", &[("y.txt", Some("y\n"))]);
+    repo.edit(&working_copy);
+    let mut app = TestApp::launch(repo.root()).await;
+    app.resize(160, 30);
+
+    app.keys(["jvj"]).await;
+    let pane = app.files_pane();
+    assert_eq!(pane.header().shown.map(|shown| shown.count), Some(2));
+    let paths = pane
+        .lines()
+        .filter_map(|line| match line {
+            FilesLine::File { path, .. } => Some(path.as_ref()),
+            _ => None,
+        })
+        .collect_vec();
+    assert_eq!(paths, ["w.txt", "x.txt"]);
+
+    app.keys(["<esc>lr"]).await;
+    assert_eq!(app.commit_progress("X: add w"), Some(Progress::known(1, 2)));
+    assert_eq!(app.commit_progress("X: add x"), Some(Progress::known(0, 2)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reviewing_divergent_copies_together_marks_both_descriptions() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let older = repo.commit(&[&trunk], "first description", &[]);
+    let newer = repo.diverge(&older, &[("new", Some("line\n"))]);
+    let newer = repo.describe(&newer, "second description");
+    let newer = repo.rebase(&newer, &older);
+    repo.edit(&newer);
+
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["vjr"]).await;
+
+    assert_eq!(app.review_progress(), Progress::known(3, 3));
+}

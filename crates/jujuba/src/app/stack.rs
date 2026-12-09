@@ -153,6 +153,7 @@ impl App {
 
         let working_copy = stack.working_copy().map(|working_copy| working_copy.index);
         let mut requests = Vec::new();
+        let mut full_diff_commits = Vec::new();
         let commits = stack
             .commits()
             .iter()
@@ -163,6 +164,15 @@ impl App {
                     .or_else(|| old_by_change.get(change))
                     .copied();
                 let old = old_index.and_then(|index| old_models[index].take());
+                // A reused model can still hold old full diffs. Carry its index so we can evict it if the
+                // selection moved away while the stack reloaded.
+                if let Some(previous) = old_index.filter(|_| old.is_some())
+                    && old_stack
+                        .as_ref()
+                        .is_some_and(|stack| stack.full_diff_commits.binary_search(&previous).is_ok())
+                {
+                    full_diff_commits.push(index);
+                }
                 let old_recorded = old_index.filter(|_| old.is_some()).map(|index| &*old_recorded[index]);
                 // A commit that shows what it showed before keeps its version, which takes an encoding to make.
                 let version = old
@@ -263,7 +273,7 @@ impl App {
             copies,
             stack,
             requested,
-            full_diff_commits: Vec::new(),
+            full_diff_commits,
             selected_commit: None,
             graph,
             shows_base,
@@ -292,6 +302,7 @@ impl App {
         let Some(stack) = &mut self.stack else {
             return;
         };
+        let mut commits_changed = false;
         for (key, result) in &diffs {
             stack.requested.remove(key);
             for (commit_index, file_index) in self.stack_document.take_waiting(key) {
@@ -323,8 +334,12 @@ impl App {
                     Err(error) => DiffState::Failed(error.clone()),
                 };
                 file.full = None;
-                self.stack_document.tree_is_stale = true;
+                self.comments.commit_diffed(commit_index);
+                commits_changed = true;
             }
+        }
+        if commits_changed {
+            self.stack_document.invalidate();
         }
 
         // The files of the commits around the selected commit keep the full diffs for drawing. A commit of many files
@@ -368,31 +383,36 @@ impl App {
         wanted.sort_unstable();
         wanted.dedup();
         let first = selected.or_else(|| wanted.first().copied()).unwrap_or(0);
+        let new_stack = stack.selected_commit.is_none();
         if stack.selected_commit != Some(first) {
             stack.selected_commit = Some(first);
             self.effects.push(Effect::DiffFirst(first));
         }
-        if stack.full_diff_commits == wanted {
+        if !new_stack && stack.full_diff_commits == wanted {
             return;
         }
 
+        for &index in &stack.full_diff_commits {
+            if wanted.binary_search(&index).is_err() {
+                self.stack_document.commits[index].drop_full_diffs();
+            }
+        }
         let mut requests = Vec::new();
-        for (index, commit) in self.stack_document.commits.iter_mut().enumerate() {
-            if wanted.binary_search(&index).is_ok() {
-                for file in commit.files() {
-                    if file.full.is_none()
-                        && matches!(file.diff, DiffState::Ready(_))
-                        && stack.requested.insert(file.key.clone())
-                    {
-                        requests.push(DiffRequest {
-                            key: file.key.clone(),
-                            path: file.path.clone(),
-                            commit: index,
-                        });
-                    }
+        for &index in &wanted {
+            if !new_stack && stack.full_diff_commits.binary_search(&index).is_ok() {
+                continue;
+            }
+            for file in self.stack_document.commits[index].files() {
+                if file.full.is_none()
+                    && matches!(file.diff, DiffState::Ready(_))
+                    && stack.requested.insert(file.key.clone())
+                {
+                    requests.push(DiffRequest {
+                        key: file.key.clone(),
+                        path: file.path.clone(),
+                        commit: index,
+                    });
                 }
-            } else {
-                commit.drop_full_diffs();
             }
         }
         if !requests.is_empty() {

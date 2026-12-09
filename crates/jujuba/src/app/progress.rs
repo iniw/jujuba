@@ -110,18 +110,9 @@ pub(crate) struct CommitProgress {
 }
 
 impl CommitProgress {
-    /// The progress of `model`, a range of several commits, as `stack` counts the progress of its commits, which
-    /// `commit` finds by change: for each file the sum of the progress of the commits' files that it stands for. The
-    /// range shows no descriptions, so its total is that of its files.
-    pub(crate) fn combined<'a>(
-        model: &CommitModel,
-        stack: &ReviewProgress,
-        commit: impl Fn(&ChangeId) -> Option<(usize, &'a CommitModel)>,
-    ) -> Self {
-        let progress = |change: &ChangeId| {
-            let (index, model) = commit(change)?;
-            Some((stack.commit(index)?, model))
-        };
+    /// The progress of each combined file, summed over the individual files it stands for. `first` is the index
+    /// in `commits` and `stack` of the newest commit of the range.
+    pub(crate) fn combined(model: &CommitModel, stack: &ReviewProgress, first: usize, commits: &[CommitModel]) -> Self {
         let files = model
             .combined_files()
             .unwrap_or_default()
@@ -130,12 +121,13 @@ impl CommitProgress {
                 combined_file
                     .commit_files
                     .iter()
-                    .map(|file| {
-                        progress(&file.change)
-                            .and_then(|(progress, model)| {
-                                let file = model.files().binary_search_by(|file| file.path.cmp(&file.path)).ok()?;
-                                progress.files.get(file).copied()
-                            })
+                    .map(|source| {
+                        let index = first + source.commit;
+                        let file = commits[index]
+                            .files()
+                            .binary_search_by(|file| file.path.cmp(&source.path));
+                        file.ok()
+                            .and_then(|file| stack.commit(index)?.files.get(file).copied())
                             .unwrap_or_else(Progress::unknown)
                     })
                     .sum()
@@ -175,7 +167,7 @@ impl CommitProgress {
             if description.is_empty() {
                 return Progress::default();
             }
-            match marks.of(&description.change) {
+            match reviewed {
                 Some(reviewed) => reviewed.description_progress(description.hash),
                 None => Progress::unknown(),
             }

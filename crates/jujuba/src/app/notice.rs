@@ -55,8 +55,11 @@ pub enum Info {
     /// A reload turned descriptions and hunks that were reviewed into unreviewed.
     Unreviewed(MarkCount),
 
-    /// This many comments went to the clipboard, and are sent.
-    Yanked(usize),
+    /// The clipboard took `copied` comments. Of those, `sent` still had the body that was copied.
+    Yanked {
+        copied: usize,
+        sent: usize,
+    },
 
     Deleted(usize),
 
@@ -84,9 +87,14 @@ impl fmt::Display for Info {
                 let them = if count.total() == 1 { "it" } else { "them" };
                 write!(f, "{count} changed since your review · press `su` to review {them}")
             }
-            Self::Yanked(count) => {
-                let them = if *count == 1 { "it" } else { "them" };
-                write!(f, "Yanked {} and marked {them} sent", plural(*count, "comment"))
+            Self::Yanked { copied, sent } => {
+                write!(f, "Yanked {}", plural(*copied, "comment"))?;
+                if copied == sent {
+                    let them = if *copied == 1 { "it" } else { "them" };
+                    write!(f, " and marked {them} sent")
+                } else {
+                    write!(f, " and marked {sent} sent")
+                }
             }
             Self::Deleted(count) => write!(f, "Deleted {}", plural(*count, "comment")),
             Self::DeletedSent { count, emptied } => {

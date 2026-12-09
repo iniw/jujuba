@@ -109,8 +109,8 @@ impl App {
                 });
                 ("writing the comment", vec![added])
             }
-            Written::Existing { id, reopens } => {
-                let reopened = reopens.then(|| review.reopen(id)).flatten();
+            Written::Existing { id, .. } => {
+                let reopened = review.reopen(id);
                 let summary = if reopened.is_some() {
                     "reopening the comment"
                 } else {
@@ -292,7 +292,7 @@ impl Document {
 
         match model.entry(entry.index_in_parent()) {
             Some(Entry::File(file)) => file.comment_target(commits, entry, &ends),
-            Some(Entry::Description(description)) => description.comment_target(commits, &ends),
+            Some(Entry::Description(description)) => description.comment_target(&model.change, commits, &ends),
             None => Err(TargetError::Nothing),
         }
     }
@@ -326,6 +326,9 @@ impl FileModel {
         // is on both sides, and on the old side if all of them are removed lines. Each comes with the byte where its
         // text starts.
         let (first_hunk, last_hunk) = (hunk_index(first_line), hunk_index(last_line));
+        if shape.mode_hunk().is_some_and(|(index, _)| last_hunk >= index) {
+            return Ok(whole_file());
+        }
         let mut keys: Vec<(LineKey, usize)> = Vec::new();
         for hunk_index in first_hunk..=last_hunk {
             let hunk = text.diff.hunk(hunk_index).expect("the tree has the diff's hunks");
@@ -403,9 +406,9 @@ impl FileModel {
 impl DescriptionModel {
     /// A comment on the description, of one of `commits`: on the whole description, or on its selected lines or text.
     /// An empty description has nothing to anchor to, so the comment is on its commit as a whole.
-    fn comment_target(&self, commits: ChangeRange, ends: &Ends<'_>) -> Result<Target, TargetError> {
+    fn comment_target(&self, change: &ChangeId, commits: ChangeRange, ends: &Ends<'_>) -> Result<Target, TargetError> {
         if self.lines.is_empty() {
-            return Ok(commits_target(ChangeRange::one(self.change.clone())));
+            return Ok(commits_target(ChangeRange::one(change.clone())));
         }
 
         let index = |line: Option<Node<'_, HunkId>>| line.map_or(0, Node::index_in_parent);
@@ -419,7 +422,7 @@ impl DescriptionModel {
         );
         let anchor = Anchor::new(TextVersion::new(self.text.as_bytes()), range, lines)?;
         let target = CommentTarget::Description {
-            change: self.change.clone(),
+            change: change.clone(),
             anchor,
             level: ends.level,
         };

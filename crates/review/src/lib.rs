@@ -14,6 +14,6 @@ pub use anchor::{Anchor, AnchorError, Location, TextVersion};
 pub use comment::{Body, ChangeRange, Comment, CommentId, CommentTarget, InvalidCommentId, TextLevel, in_stack_order};
 pub use mark::{
     CarriedFile, ChangeMarks, DescriptionHash, FileMarks, FoldStep, Marks, Progress, ReviewedInChange, ReviewedVersion,
-    Unmarking, whole_file_hunk,
+    Unmarking, file_mode_hunk, whole_file_hunk,
 };
 pub use markdown::Markdown;

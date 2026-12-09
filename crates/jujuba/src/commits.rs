@@ -4,7 +4,8 @@
 use std::{
     collections::HashMap,
     iter,
-    ops::Range,
+    ops::{Range, RangeInclusive},
+    slice,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -28,10 +29,6 @@ pub(crate) mod tests;
 pub(crate) struct CommitModel {
     /// The change of the commit, or of the newest commit of a selection.
     pub(crate) change: ChangeId,
-
-    /// The changes of the commits that the model stands for, newest first: the commit's own, or each commit of a
-    /// selection.
-    changes: Vec<ChangeId>,
 
     /// What the model holds besides its files, for one commit or for a range of several.
     kind: ModelKind,
@@ -63,20 +60,20 @@ impl CommitModel {
         files: Vec<FileModel>,
         limits: SizeLimits,
     ) -> Self {
-        let description = DescriptionModel::new(change, description, DescriptionLines::text(description, limits));
+        let description = DescriptionModel::new(description, DescriptionLines::text(description, limits));
 
-        Self::with_description(description, details, files)
+        Self::with_description(change, description, details, files)
     }
 
     /// The commit of `description`, with its files.
     pub(crate) fn with_description(
+        change: ChangeId,
         description: DescriptionModel,
         details: CommitDetails,
         files: Vec<FileModel>,
     ) -> Self {
         Self {
-            change: description.change.clone(),
-            changes: vec![description.change.clone()],
+            change,
             kind: ModelKind::Commit(description),
             details,
             files,
@@ -87,11 +84,20 @@ impl CommitModel {
 
     /// The combined diff of several commits, `changes`, newest first, which shows as one commit, its newest, with the
     /// files that the commits change together, and what it keeps of each of them, `combined_files`.
-    pub(crate) fn combined(changes: Vec<ChangeId>, files: Vec<FileModel>, combined_files: Vec<CombinedFile>) -> Self {
+    pub(crate) fn combined(
+        first: usize,
+        changes: Vec<ChangeId>,
+        files: Vec<FileModel>,
+        combined_files: Vec<CombinedFile>,
+    ) -> Self {
         Self {
             change: changes[0].clone(),
-            changes,
-            kind: ModelKind::Combined(combined_files),
+            kind: ModelKind::Combined {
+                first,
+                changes,
+                files: combined_files,
+                source_paths: OnceLock::new(),
+            },
             details: CommitDetails::default(),
             files,
             revision: Revision::next(),
@@ -101,23 +107,45 @@ impl CommitModel {
 
     /// Whether the model is the combined diff of several commits.
     pub(crate) fn is_combined(&self) -> bool {
-        matches!(self.kind, ModelKind::Combined(_))
+        matches!(self.kind, ModelKind::Combined { .. })
     }
 
-    /// The index of the file that stands for `path` in the first of `changes` that changes it, or `None` if none of
-    /// them does. `changes` are commits of the model, newest first, so the file is that of the newest change. One
-    /// commit's file is the one at `path`.
-    pub(crate) fn file_of(&self, changes: &[&ChangeId], path: &RepoPath) -> Option<usize> {
-        match self.combined_files() {
-            Some(combined_files) => changes.iter().find_map(|change| {
-                combined_files.iter().position(|combined_file| {
-                    combined_file
-                        .commit_files
-                        .iter()
-                        .any(|file| file.change == **change && file.path == *path)
-                })
-            }),
-            None => self.files().binary_search_by(|file| file.path.cmp(path)).ok(),
+    /// The index of the file that stands for `path` in the newest commit at `indices` that changes it. The indices
+    /// are relative to the first commit that this model stands for. One commit's file is the one at `path`.
+    pub(crate) fn file_of(&self, indices: RangeInclusive<usize>, path: &RepoPath) -> Option<usize> {
+        let ModelKind::Combined {
+            files, source_paths, ..
+        } = &self.kind
+        else {
+            return self.files().binary_search_by(|file| file.path.cmp(path)).ok();
+        };
+        let paths = source_paths.get_or_init(|| {
+            let mut paths: HashMap<RepoPath, Vec<(usize, usize)>> = HashMap::new();
+            for (index, file) in files.iter().enumerate() {
+                for source in &file.commit_files {
+                    paths
+                        .entry(source.path.clone())
+                        .or_default()
+                        .push((source.commit, index));
+                }
+            }
+            for sources in paths.values_mut() {
+                sources.sort_unstable();
+            }
+
+            paths
+        });
+        let sources = paths.get(path)?;
+        let (commit, index) = *sources.get(sources.partition_point(|(commit, _)| commit < indices.start()))?;
+
+        indices.contains(&commit).then_some(index)
+    }
+
+    /// The stack index of the newest commit of a combined diff.
+    pub(crate) fn combined_first(&self) -> Option<usize> {
+        match &self.kind {
+            ModelKind::Commit(_) => None,
+            ModelKind::Combined { first, .. } => Some(*first),
         }
     }
 
@@ -125,7 +153,7 @@ impl CommitModel {
     pub(crate) fn combined_files(&self) -> Option<&[CombinedFile]> {
         match &self.kind {
             ModelKind::Commit(_) => None,
-            ModelKind::Combined(combined_files) => Some(combined_files),
+            ModelKind::Combined { files, .. } => Some(files),
         }
     }
 
@@ -133,7 +161,7 @@ impl CommitModel {
     pub(crate) fn into_combined_files(self) -> (Vec<FileModel>, Vec<CombinedFile>) {
         let combined_files = match self.kind {
             ModelKind::Commit(_) => Vec::new(),
-            ModelKind::Combined(combined_files) => combined_files,
+            ModelKind::Combined { files, .. } => files,
         };
 
         (self.files, combined_files)
@@ -143,7 +171,12 @@ impl CommitModel {
     /// whose diff and whose commit files' diffs have the same versions as before keeps what the app knew of the commits
     /// of its hunks. The model gets a new revision, as with [`files_mut`](Self::files_mut).
     pub(crate) fn set_combined_files(&mut self, files: Vec<FileModel>, mut combined_files: Vec<CombinedFile>) {
-        let ModelKind::Combined(old_combined_files) = &self.kind else {
+        let ModelKind::Combined {
+            files: old_combined_files,
+            source_paths,
+            ..
+        } = &mut self.kind
+        else {
             panic!("only a combined diff has combined files");
         };
         for (file, combined_file) in files.iter().zip(&mut combined_files) {
@@ -158,16 +191,17 @@ impl CommitModel {
                 combined_file.hunk_commits = old_combined_file.hunk_commits.clone();
             }
         }
-        self.touch();
+        *old_combined_files = combined_files;
+        source_paths.take();
         self.files = files;
-        self.kind = ModelKind::Combined(combined_files);
+        self.touch();
     }
 
     /// Sets what the app knows of the commits that changed each hunk of the file at index `file` of a range of several
     /// commits. The revision stays, because nothing is derived from them.
     pub(crate) fn set_hunk_commits(&mut self, file: usize, hunk_commits: HunkCommits) {
-        if let ModelKind::Combined(combined_files) = &mut self.kind
-            && let Some(combined_file) = combined_files.get_mut(file)
+        if let ModelKind::Combined { files, .. } = &mut self.kind
+            && let Some(combined_file) = files.get_mut(file)
         {
             combined_file.hunk_commits = hunk_commits;
         }
@@ -175,14 +209,17 @@ impl CommitModel {
 
     /// The changes of the commits that the model stands for, newest first.
     pub(crate) fn changes(&self) -> &[ChangeId] {
-        &self.changes
+        match &self.kind {
+            ModelKind::Commit(_) => slice::from_ref(&self.change),
+            ModelKind::Combined { changes, .. } => changes,
+        }
     }
 
     /// The description that the commit shows before its files, or `None` for a combined diff.
     pub(crate) fn description(&self) -> Option<&DescriptionModel> {
         match &self.kind {
             ModelKind::Commit(description) => Some(description),
-            ModelKind::Combined(_) => None,
+            ModelKind::Combined { .. } => None,
         }
     }
 
@@ -274,11 +311,12 @@ impl CommitModel {
     ///
     /// A context row is keyed by its line on the new side. A description without lines and a file without hunks of
     /// text have one hunk with one line, which stands for the whole description or file. A description's hunk is keyed
-    /// by the description's hash.
+    /// by the description's hash. An executable-bit change alongside text gets its own hunk with one line so the
+    /// user can select and mark it separately.
     pub(crate) fn add_to(&self, tree: &mut TreeBuilder<HunkId>) {
         let mut commit = tree.commit(self.change.clone());
         if let Some(model) = self.description() {
-            let mut hunk = commit.description(model.change.clone(), u128::from(model.hash));
+            let mut hunk = commit.description(self.change.clone(), u128::from(model.hash));
             match &model.lines {
                 DescriptionLines::Text { token_counts, .. } if !token_counts.is_empty() => {
                     for (index, &token_count) in token_counts.iter().enumerate() {
@@ -319,6 +357,12 @@ impl CommitModel {
                             hunk_builder.line(line_key(kind)).tokens(token_count);
                         }
                     }
+                    if let Some((_, mode)) = shape.mode_hunk() {
+                        file_builder.hunk(mode.id()).line(LineKey {
+                            side: Side::New,
+                            number: LineNumber::from_index(0),
+                        });
+                    }
                 }
                 ShapeBody::Whole { hunk, .. } => {
                     file_builder.hunk(*hunk).line(LineKey {
@@ -355,9 +399,6 @@ impl CommitModel {
 /// A description that a commit shows, which is an entry of the commit.
 #[derive(Debug)]
 pub(crate) struct DescriptionModel {
-    /// The change whose description it is, which its marks and comments belong to.
-    pub(crate) change: ChangeId,
-
     pub(crate) text: Arc<str>,
     pub(crate) hash: DescriptionHash,
 
@@ -366,10 +407,9 @@ pub(crate) struct DescriptionModel {
 }
 
 impl DescriptionModel {
-    /// The description of `change`, `text`, whose entry has `lines`.
-    pub(crate) fn new(change: ChangeId, text: &str, lines: DescriptionLines) -> Self {
+    /// The description `text`, whose entry has `lines`.
+    pub(crate) fn new(text: &str, lines: DescriptionLines) -> Self {
         Self {
-            change,
             text: text.into(),
             hash: DescriptionHash::of(text),
             lines,
@@ -614,7 +654,8 @@ impl CombinedFile {
 /// A file of a selected commit that a file of a combined diff stands for.
 #[derive(Clone, Debug)]
 pub(crate) struct CommitFile {
-    pub(crate) change: ChangeId,
+    /// The index of the commit relative to the start of the combined diff's range.
+    pub(crate) commit: usize,
 
     /// The path of the file in the commit.
     pub(crate) path: RepoPath,
@@ -686,7 +727,12 @@ enum ModelKind {
     /// The combined diff of several commits, which shows as one commit, with what it keeps of each of its files besides
     /// the file's model, by the index of the file. It shows no description, since each description belongs to its own
     /// commit.
-    Combined(Vec<CombinedFile>),
+    Combined {
+        first: usize,
+        changes: Vec<ChangeId>,
+        files: Vec<CombinedFile>,
+        source_paths: OnceLock<HashMap<RepoPath, Vec<(usize, usize)>>>,
+    },
 }
 
 /// The key of a row of a diff of the kind `kind`: a removed row by its line on the old side, and the others by their

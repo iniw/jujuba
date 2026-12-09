@@ -375,6 +375,93 @@ async fn a_yank_sends_the_comments_only_when_a_clipboard_took_them(#[case] termi
     );
 }
 
+#[rstest]
+#[case::both_succeed(true, true)]
+#[case::first_fails(false, true)]
+#[case::second_fails(true, false)]
+#[tokio::test(flavor = "multi_thread")]
+async fn each_yank_result_applies_to_its_own_comments(#[case] first_succeeds: bool, #[case] second_succeeds: bool) {
+    use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
+
+    let repo = one_file("f", &ten_lines("f"));
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["ljlljj"]).await;
+    app.write_comment("First comment.").await;
+    app.keys(["j"]).await;
+    app.write_comment("Second comment.").await;
+    app.keys(["sczg<esc>"]).await;
+    let yank = |app: &mut TestApp| {
+        app.session
+            .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
+                KeyCode::Char('y'),
+                KeyModifiers::NONE,
+            ))))
+    };
+    let check_yank = |requests: Vec<crate::HostRequest>, expected| {
+        let [crate::HostRequest::Yank(text)] = requests.as_slice() else {
+            panic!("Expected one clipboard request");
+        };
+        assert!(text.contains(expected), "{text}");
+    };
+    check_yank(yank(&mut app), "First comment.");
+    app.keys(["j"]).await;
+    assert!(yank(&mut app).is_empty());
+    let yanked = |succeeded: bool| {
+        crate::Event::Yanked(succeeded.then_some(()).ok_or_else(|| YankError::Failed {
+            terminal: std::io::Error::other("the terminal is gone"),
+            system: arboard::Error::ClipboardNotSupported,
+        }))
+    };
+    let requests = app.session.handle(yanked(first_succeeds));
+    check_yank(requests, "Second comment.");
+    app.handle(yanked(second_succeeds));
+
+    let statuses = app
+        .comments()
+        .map(|model| (model.comment.body.as_ref(), model.comment.sent))
+        .sorted_unstable()
+        .collect_vec();
+    assert_eq!(
+        statuses,
+        [("First comment.", first_succeeds), ("Second comment.", second_succeeds)]
+    );
+}
+
+#[rstest]
+#[case::before_saving(true)]
+#[case::after_saving(false)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving: bool) {
+    use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
+
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["ljll"]).await;
+    app.write_comment("Original").await;
+    app.keys(["sc"]).await;
+    let requests = app
+        .session
+        .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
+            KeyCode::Char('y'),
+            KeyModifiers::NONE,
+        ))));
+    assert_matches!(requests.as_slice(), [crate::HostRequest::Yank(text)] if text.contains("Original"));
+
+    app.keys(["c"]).await;
+    app.type_text(" edited").await;
+    if before_saving {
+        app.handle(crate::Event::Yanked(Ok(())));
+    }
+    app.keys(["<enter>"]).await;
+    if !before_saving {
+        app.handle(crate::Event::Yanked(Ok(())));
+    }
+
+    let comment = app.comments().exactly_one().ok().expect("one comment").comment;
+    assert_eq!(comment.body.as_ref(), "Original edited");
+    assert!(!comment.sent);
+}
+
 /// A `y` on comments that an earlier `y` sent yanks them again and changes nothing else: the comments stay sent in the
 /// list and under their lines, the list stays on them, and one `u` still reopens them.
 #[tokio::test(flavor = "multi_thread")]

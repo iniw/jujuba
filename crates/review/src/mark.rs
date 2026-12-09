@@ -569,6 +569,13 @@ pub fn whole_file_hunk(old: Option<&[u8]>, new: Option<&[u8]>) -> HunkId {
     hasher.digest128()
 }
 
+/// The ID for a change of the executable bit to `executable` alongside text hunks. The file's content can change
+/// independently, so the ID hashes only the new bit, prefixed with `0xfe` to distinguish it from other hunk IDs.
+/// The store keeps hunk IDs, so these bytes must stay the same.
+pub fn file_mode_hunk(executable: bool) -> HunkId {
+    xxh3_128(&[0xfe, u8::from(executable)])
+}
+
 /// The marks of one change, as [`Marks`] holds them.
 #[derive(Clone, Debug, Default)]
 struct MarkSets {

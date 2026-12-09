@@ -181,6 +181,13 @@ impl PreparedDiff {
             old.map(|old| old.content.id.clone()),
             new.map(|new| new.content.id.clone()),
         );
+        let executable = |version: Option<Version<'_>>| {
+            version.is_some_and(|version| matches!(version.kind, FileKind::File { executable: true }))
+        };
+        let (old_executable, new_executable) = (executable(old), executable(new));
+        let mode_change = (old_executable != new_executable).then_some(FileModeChange {
+            executable: new_executable,
+        });
         let whole = |reason| ShapeBody::Whole {
             reason,
             old_size: old.map(|old| old.content.size()),
@@ -213,7 +220,12 @@ impl PreparedDiff {
         };
 
         Self {
-            shape: Arc::new(DiffShape { old_id, new_id, body }),
+            shape: Arc::new(DiffShape {
+                old_id,
+                new_id,
+                body,
+                mode_change,
+            }),
             text,
         }
     }
@@ -359,9 +371,20 @@ pub(crate) struct DiffShape {
     pub(crate) new_id: Option<ContentId>,
 
     pub(crate) body: ShapeBody,
+
+    mode_change: Option<FileModeChange>,
 }
 
 impl DiffShape {
+    /// The mode change of a file that also has text hunks, with its index after them. Whole-file hunks already
+    /// include the mode in their IDs.
+    pub(crate) fn mode_hunk(&self) -> Option<(usize, FileModeChange)> {
+        let ShapeBody::Text(text) = &self.body else {
+            return None;
+        };
+        Some((text.hunks.len(), self.mode_change?))
+    }
+
     /// What a file without hunks of text shows instead: why, and its sizes.
     pub(crate) fn whole_note(&self) -> Option<String> {
         let ShapeBody::Whole {
@@ -384,13 +407,20 @@ impl DiffShape {
             (None, None) => String::new(),
         };
 
-        Some(format!("{} · {sizes}", reason.note()))
+        let note = match self.mode_change {
+            Some(mode) if *reason == WholeReason::NoTextChange => mode.label(),
+            _ => reason.note(),
+        };
+        Some(format!("{note} · {sizes}"))
     }
 
     /// The IDs of the hunks.
     pub(crate) fn hunk_ids(&self) -> impl Iterator<Item = HunkId> + '_ {
         let (text, whole) = match &self.body {
-            ShapeBody::Text(shape) => (Some(shape.hunks.iter().map(|hunk| hunk.id)), None),
+            ShapeBody::Text(shape) => (
+                Some(shape.hunks.iter().map(|hunk| hunk.id)),
+                self.mode_change.map(FileModeChange::id),
+            ),
             ShapeBody::Whole { hunk, .. } => (None, Some(*hunk)),
         };
 
@@ -400,7 +430,11 @@ impl DiffShape {
     /// The index of the hunk `id` among the hunks, if the diff has it.
     pub(crate) fn hunk_index(&self, id: HunkId) -> Option<usize> {
         match &self.body {
-            ShapeBody::Text(shape) => shape.hunk_indices.get(&id).map(|&index| index as usize),
+            ShapeBody::Text(shape) => shape
+                .hunk_indices
+                .get(&id)
+                .map(|&index| index as usize)
+                .or_else(|| (self.mode_change?.id() == id).then_some(shape.hunks.len())),
             ShapeBody::Whole { hunk, .. } => (*hunk == id).then_some(0),
         }
     }
@@ -416,18 +450,39 @@ impl DiffShape {
     /// when the diffs align the lines differently.
     pub(crate) fn hunk_commits(&self, commits: &[&DiffShape]) -> Vec<Vec<usize>> {
         let every = || (0..commits.len()).collect_vec();
+        let mode_commit = || {
+            self.mode_change.map(|mode| {
+                commits
+                    .iter()
+                    .position(|commit| commit.mode_change == Some(mode))
+                    .map_or_else(every, |index| vec![index])
+            })
+        };
         let ShapeBody::Text(text) = &self.body else {
-            return vec![every()];
+            let mode_only = matches!(
+                self.body,
+                ShapeBody::Whole {
+                    reason: WholeReason::NoTextChange,
+                    ..
+                }
+            );
+            return vec![mode_only.then(mode_commit).flatten().unwrap_or_else(every)];
         };
         let changes = commits
             .iter()
             .map(|commit| match &commit.body {
                 ShapeBody::Text(text) => Some(text.line_changes()),
+                ShapeBody::Whole {
+                    reason: WholeReason::NoTextChange,
+                    ..
+                } => Some(LineChanges(Vec::new())),
                 ShapeBody::Whole { .. } => None,
             })
             .collect::<Option<Vec<_>>>();
         let Some(changes) = changes else {
-            return vec![every(); text.hunks.len()];
+            let mut traced = vec![every(); text.hunks.len()];
+            traced.extend(mode_commit());
+            return traced;
         };
 
         text.hunks
@@ -463,7 +518,27 @@ impl DiffShape {
                 found.dedup();
                 if found.is_empty() { every() } else { found }
             })
+            .chain(mode_commit())
             .collect()
+    }
+}
+
+/// The executable bit after it changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FileModeChange {
+    executable: bool,
+}
+
+impl FileModeChange {
+    pub(crate) fn id(self) -> HunkId {
+        review::file_mode_hunk(self.executable)
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self.executable {
+            true => "Executable bit set",
+            false => "Executable bit removed",
+        }
     }
 }
 

@@ -217,3 +217,16 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
         ]
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn combined_files_show_their_own_hunk_counts() {
+    let repo = round_trips();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["%"]).await;
+
+    let count = app.files_pane().lines().find_map(|line| match line {
+        FilesLine::File { path, row, .. } if path.as_ref() == "src/a.rs" => row.progress,
+        _ => None,
+    });
+    assert_eq!(count, Some(Progress::known(0, 2)));
+}

@@ -568,7 +568,7 @@ impl App {
     /// its file. It takes time in proportion to the number of commits of the range.
     pub(crate) fn position_commits(&self) -> Vec<usize> {
         let position = self.position();
-        let (Some(stack), Some(indices)) = (&self.stack, self.indices_of(&self.selection)) else {
+        let Some(indices) = self.indices_of(&self.selection) else {
             return Vec::new();
         };
         let model = position
@@ -612,7 +612,10 @@ impl App {
                     Some(traced) => Either::Left(traced.iter().map(|&file| &commit_files[file])),
                     None => Either::Right(commit_files.iter()),
                 };
-                changed.filter_map(|file| stack.index_of(&file.change)).collect()
+                if !matches!(self.document_loading(), Some(Loading::Listed)) {
+                    return Vec::new();
+                }
+                changed.map(|file| indices.start() + file.commit).collect()
             }
         }
     }

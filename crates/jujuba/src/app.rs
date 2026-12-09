@@ -19,7 +19,7 @@ use review::{Anchor, CommentId, Location, Marks, TextVersion};
 
 use crate::{
     ReviewRange,
-    commits::{CommitModel, DiffError, DiffKey},
+    commits::{CommitModel, DiffError, DiffKey, Revision},
     content::{PreparedDiff, SizeLimits},
 };
 
@@ -195,11 +195,14 @@ pub struct App {
     /// The review actions that `u` undoes, the last one last.
     undo: undo::UndoStack,
 
-    /// The comments that the host is putting on the clipboard, which are sent once it did, with the place of the yank.
-    yanking: Option<(Vec<CommentId>, undo::UserPlace)>,
+    /// The clipboard request in flight and the yanks waiting for it to finish.
+    yanks: comments::Yanks,
 
     /// The progress of the review, per commit.
     progress: ReviewProgress,
+
+    /// The stack document revision used for progress and the unreviewed list.
+    counted_stack_revision: Revision,
 
     /// The changes whose marks changed or loaded since the progress was computed.
     marks_changed: HashSet<ChangeId>,
@@ -317,8 +320,9 @@ impl App {
             awaits_rewrites: false,
             folds: HashMap::new(),
             undo: undo::UndoStack::default(),
-            yanking: None,
+            yanks: comments::Yanks::default(),
             progress: ReviewProgress::default(),
+            counted_stack_revision: Revision::default(),
             marks_changed: HashSet::new(),
             modes: ModeStack::default(),
             held_keys: VecDeque::new(),
@@ -597,7 +601,9 @@ impl App {
         self.derive();
         self.place_panes();
         self.request_highlights();
-        self.measure_list_panel_columns();
+        if !self.panes().body(Pane::List).is_empty() {
+            self.measure_list_panel_columns();
+        }
         // The view state is saved once for each frame rather than after each event of a burst.
         self.save_view_state(DraftSave::Debounced);
     }
@@ -1193,15 +1199,19 @@ impl App {
         if layout_changed || self.comments.order_is_stale() {
             self.comments.refresh_order(commits, &self.stack_document.layout);
         }
-        let marks_changed = mem::take(&mut self.marks_changed);
-        self.progress.update(commits, &self.marks, &marks_changed);
-        (self.unreviewed).update(
-            &self.stack_document.tree,
-            commits,
-            &self.marks,
-            &self.progress,
-            &marks_changed,
-        );
+        let revision = self.stack_document.revision();
+        if self.counted_stack_revision != revision || !self.marks_changed.is_empty() {
+            let marks_changed = mem::take(&mut self.marks_changed);
+            self.progress.update(commits, &self.marks, &marks_changed);
+            self.unreviewed.update(
+                &self.stack_document.tree,
+                commits,
+                &self.marks,
+                &self.progress,
+                &marks_changed,
+            );
+            self.counted_stack_revision = revision;
+        }
         self.carry_lists();
         let documents_rebuilt = self.refresh_documents();
         // A file's hunks can be traced once its diff and those of its commit files are ready, which rebuilds the trees.

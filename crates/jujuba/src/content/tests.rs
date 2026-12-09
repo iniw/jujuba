@@ -205,3 +205,28 @@ fn every_commit_owns_the_hunks_when_a_commit_s_diff_has_no_text_hunks() {
 
     assert_eq!(hunk_commits, [[0, 1]]);
 }
+
+#[test]
+fn a_combined_diff_attributes_mode_and_text_changes_separately() {
+    let before = content(b"before\n");
+    let after = content(b"after\n");
+    let old = Version {
+        content: &before,
+        kind: FILE,
+    };
+    let executable = FileKind::File { executable: true };
+    let middle = Version {
+        content: &before,
+        kind: executable,
+    };
+    let new = Version {
+        content: &after,
+        kind: executable,
+    };
+    let limits = SizeLimits::default();
+    let chmod = PreparedDiff::new(Some(old), Some(middle), limits);
+    let edit = PreparedDiff::new(Some(middle), Some(new), limits);
+    let combined = PreparedDiff::new(Some(old), Some(new), limits);
+
+    assert_eq!(combined.shape.hunk_commits(&[&edit.shape, &chmod.shape]), [[0], [1]]);
+}

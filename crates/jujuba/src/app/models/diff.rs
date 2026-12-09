@@ -265,13 +265,13 @@ impl<'a> DiffPane<'a> {
 
         Some(match item {
             Item::DescriptionHeader => {
-                let description = model.description()?;
+                model.description()?;
                 DiffItem::DescriptionHeader {
                     change: ChangeLabel {
-                        id: &description.change,
+                        id: &model.change,
                         prefix_len: self
                             .app
-                            .commit_model(&description.change)
+                            .commit_model(&model.change)
                             .map_or(0, |commit| commit.details.change_id_prefix_len),
                     },
                     progress: self
@@ -428,6 +428,19 @@ impl<'a> DiffPane<'a> {
                 }
             }
 
+            Item::ModeChange { file, hunk } => {
+                let file_model = &model.files()[file];
+                let (_, mode) = file_model.diff.shape()?.mode_hunk()?;
+                DiffItem::HunkHeader {
+                    header: mode.label().to_owned(),
+                    is_reviewed: (!model.is_combined())
+                        .then(|| self.app.is_hunk_reviewed(&model.change, &file_model.path, mode.id())),
+                    fallback: None,
+                    is_selected: is_selected(child(child(entry(file), hunk), 0)),
+                    is_split: false,
+                }
+            }
+
             Item::Comment { slot, .. } => {
                 let placed = self.app.layout().comment(commit, slot);
                 // Side by side, a comment on a line of a hunk shows on the half of its side.
@@ -521,7 +534,7 @@ impl<'a> DiffPane<'a> {
         let model = &self.document.commits[commit];
         match item {
             Item::DescriptionHeader | Item::DescriptionLines { .. } | Item::DescriptionPlaceholder => {
-                self.app.description_pulse(&model.description()?.change)
+                self.app.description_pulse(&model.change)
             }
             Item::Hunk { file, hunk } | Item::Rows { file, hunk, .. } => {
                 let file_model = &model.files()[file];
@@ -530,6 +543,11 @@ impl<'a> DiffPane<'a> {
                 };
                 self.app
                     .hunk_pulse(&model.change, &file_model.path, shape.hunks[hunk].id)
+            }
+            Item::ModeChange { file, .. } => {
+                let file_model = &model.files()[file];
+                let (_, mode) = file_model.diff.shape()?.mode_hunk()?;
+                self.app.hunk_pulse(&model.change, &file_model.path, mode.id())
             }
             _ => None,
         }

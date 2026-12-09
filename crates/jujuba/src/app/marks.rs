@@ -742,10 +742,10 @@ fn needs_review(node: Node<'_, HunkId>, commits: &[CommitModel], marks: &Marks, 
             Some((commit, Entry::File(file), id)) => !marks
                 .of(&commit.change)
                 .is_some_and(|reviewed| reviewed.is_hunk_reviewed(&file.path, id)),
-            Some((_, Entry::Description(description), _)) => {
+            Some((commit, Entry::Description(description), _)) => {
                 !description.is_empty()
                     && !marks
-                        .of(&description.change)
+                        .of(&commit.change)
                         .is_some_and(|reviewed| reviewed.is_description_reviewed(description.hash))
             }
             None => true,
@@ -767,6 +767,7 @@ fn group_marks<'t>(
     let mut changes: Vec<ChangeMarks> = Vec::new();
     let mut versions = Vec::new();
     let mut indices: HashMap<ChangeId, usize> = HashMap::new();
+    let mut extra_descriptions = HashSet::new();
     // The index of the marks of `change`, the change of `commit`, in `changes`, which gets them if it doesn't have them
     // yet, with the version of the change that the marks review.
     let mut index_of = |changes: &mut Vec<ChangeMarks>, change: &ChangeId, commit: &CommitModel| {
@@ -802,8 +803,22 @@ fn group_marks<'t>(
                 }
             }
             Some((commit, Entry::Description(description), _)) if !description.is_empty() => {
-                let index = index_of(&mut changes, &description.change, commit);
-                changes[index].description_hash = Some(description.hash);
+                let index = index_of(&mut changes, &commit.change, commit);
+                match changes[index].description_hash {
+                    None => changes[index].description_hash = Some(description.hash),
+                    // Divergent copies share a change ID and can have different descriptions.
+                    Some(hash)
+                        if hash != description.hash
+                            && extra_descriptions.insert((&commit.change, description.hash)) =>
+                    {
+                        changes.push(ChangeMarks {
+                            change: commit.change.clone(),
+                            description_hash: Some(description.hash),
+                            files: Vec::new(),
+                        });
+                    }
+                    Some(_) => {}
+                }
             }
             Some((_, Entry::Description(_), _)) | None => {}
         }

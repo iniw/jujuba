@@ -276,10 +276,11 @@ impl<'a> Here<'a> {
             // comment on the commit alone counts as the description's, at any level inside it.
             CommentTarget::Commits => {
                 let commit = first.ancestor(Level::Commit)?;
-                let description = document.commits.get(commit.index_in_parent())?.description()?;
+                let model = document.commits.get(commit.index_in_parent())?;
+                let description = model.description()?;
                 if !(description.lines.is_empty()
                     && comment.commits.is_one()
-                    && *comment.commits.newest() == description.change)
+                    && *comment.commits.newest() == model.change)
                 {
                     return None;
                 }
@@ -289,10 +290,12 @@ impl<'a> Here<'a> {
             // A folder's comment is only on a selection of the folder alone, and not on a range of rows that holds it.
             CommentTarget::Directory(_) => None,
             CommentTarget::File { .. } => {
-                let Some(CommentedRow::File(_)) = self.on_rows.get(&comment.id) else {
+                let CommentedRow::File(file) = *self.on_rows.get(&comment.id)? else {
                     return None;
                 };
-                let entry = app.comment_node_in(document, comment.id)?;
+                let commit = first.ancestor(Level::Commit)?;
+                let model = document.commits.get(commit.index_in_parent())?;
+                let entry = commit.child(model.file_entry(file))?;
                 // A new comment inside a file whose diff shows no text, such as a binary file, is on the whole file,
                 // so the comment on the file is at any level inside it.
                 let shows_text = document.file_of(entry).is_some_and(|(_, file)| file.shows_text());

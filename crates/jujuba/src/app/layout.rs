@@ -16,7 +16,7 @@ use crate::{
         comments::{Comments, MAX_INLINE_LINES},
     },
     commits::{CommitModel, DescriptionModel, DiffState, FileModel, FileStatus, Revision},
-    content::{HunkShape, ShapeBody, TextShape},
+    content::{DiffShape, HunkShape, ShapeBody, TextShape},
 };
 
 #[cfg(test)]
@@ -321,7 +321,9 @@ impl CommitLayout {
             {
                 Some(self.tops[index] + row - start)
             }
-            Item::DescriptionPlaceholder | Item::Whole { .. } if row == 0 => Some(self.tops[index]),
+            Item::DescriptionPlaceholder | Item::Whole { .. } | Item::ModeChange { .. } if row == 0 => {
+                Some(self.tops[index])
+            }
             _ => None,
         })
     }
@@ -429,24 +431,19 @@ impl CommitLayout {
         let mut unplaced = UnplacedComments::new(comments);
         unplaced.place_without_line(self, Under::Entry(entry));
 
-        match file.diff.shape().map(|shape| &shape.body) {
+        let shape = file.diff.shape();
+        match shape.map(|shape| &shape.body) {
             Some(ShapeBody::Text(text)) => {
                 let split = file.splits(self.key.2);
                 for (hunk_index, hunk) in text.hunks.iter().enumerate() {
                     self.lay_out_hunk(file_index, hunk_index, text, hunk, split, &mut unplaced);
                 }
+                if let Some((hunk, _)) = shape.and_then(DiffShape::mode_hunk) {
+                    self.lay_out_single_row_hunk(Item::ModeChange { file: file_index, hunk });
+                }
             }
             Some(ShapeBody::Whole { .. }) => {
-                let hunk_start = self.items.len();
-                self.push(Item::Whole { file: file_index });
-                let (first_row, first_line) = (self.row_lines.len(), self.line_rows.len());
-                self.row_lines.push([Some(0), Some(0)]);
-                self.line_rows.push(0);
-                self.hunks.push(HunkSpan {
-                    items: hunk_start..self.items.len(),
-                    rows: first_row..self.row_lines.len(),
-                    lines: first_line..self.line_rows.len(),
-                });
+                self.lay_out_single_row_hunk(Item::Whole { file: file_index });
             }
             None => {
                 debug_assert!(matches!(file.diff, DiffState::Pending | DiffState::Failed(_)));
@@ -457,6 +454,19 @@ impl CommitLayout {
         // The comments on lines that no hunk shows come at the end of the file.
         unplaced.place_rest(self, Under::Entry(entry));
         self.push_entry(start, hunks_start, comments_start, comments);
+    }
+
+    /// Adds a hunk that the review tree needs for navigation and marking, with one row in place of a header and text.
+    fn lay_out_single_row_hunk(&mut self, item: Item) {
+        let (item_start, row_start, line_start) = (self.items.len(), self.row_lines.len(), self.line_rows.len());
+        self.push(item);
+        self.row_lines.push([Some(0), Some(0)]);
+        self.line_rows.push(0);
+        self.hunks.push(HunkSpan {
+            items: item_start..self.items.len(),
+            rows: row_start..self.row_lines.len(),
+            lines: line_start..self.line_rows.len(),
+        });
     }
 
     /// Lays out the hunk at `(file, hunk)` of a commit's files, `hunk` of `text`, side by side if `split` and inline
@@ -651,6 +661,9 @@ pub(crate) enum Item {
     /// The one line of a file without hunks of text, which describes the change.
     Whole { file: usize },
 
+    /// The executable bit change of a file with text hunks.
+    ModeChange { file: usize, hunk: usize },
+
     /// The lines of the comment in the slot `slot` of the commit's comments.
     Comment { slot: usize, lines: u32 },
 }
@@ -665,7 +678,8 @@ impl Item {
             | Self::File { .. }
             | Self::DiffPlaceholder { .. }
             | Self::Hunk { .. }
-            | Self::Whole { .. } => 1,
+            | Self::Whole { .. }
+            | Self::ModeChange { .. } => 1,
         }
     }
 }
@@ -879,21 +893,16 @@ impl CommitModel {
     /// stack and the files panes instead.
     fn comments_by_entry(&self, index: usize, comments: &Comments) -> HashMap<usize, Vec<InlineComment>> {
         let mut on_entries: HashMap<usize, Vec<InlineComment>> = HashMap::new();
-        let changes = self.changes().iter().collect_vec();
-        // Only the stack's document and the documents of ranges of several commits show comments, so a commit that
-        // isn't a range is at its index in the stack.
-        let first = (!self.is_combined()).then_some(index);
-        for (comment, place, range) in comments.within(&changes, first, true) {
+        let changes = self.changes();
+        // Only the stack and combined documents show comments. Both can identify exact copies of divergent changes.
+        let first = self.combined_first().unwrap_or(index);
+        for (comment, place, range) in comments.within(changes, Some(first), true) {
             let (entry, side) = match &comment.target {
-                CommentTarget::Description { change, .. }
-                    if self
-                        .description()
-                        .is_some_and(|description| description.change == *change) =>
-                {
+                CommentTarget::Description { change, .. } if self.description().is_some() && self.change == *change => {
                     (0, Side::New)
                 }
                 CommentTarget::Text { path, side, .. } if range == (0..=changes.len() - 1) => {
-                    match self.file_of(&changes[range], path) {
+                    match self.file_of(range, path) {
                         Some(file) => (self.file_entry(file), *side),
                         None => continue,
                     }

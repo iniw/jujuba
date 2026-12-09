@@ -265,6 +265,35 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
     assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("o"))]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reload_after_a_file_listing_never_uses_the_previous_progress() {
+    let repo = stack();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["%"]).await;
+    assert_eq!(
+        app.diff_pane().header().progress.map(|(_, total)| total),
+        Some(Progress::known(0, 2))
+    );
+
+    repo.write("first.rs", "fn first() {}\n");
+    let listing = |event: &Event| matches!(event, Event::FilesListed { .. });
+    let files = app.hold_events(listing, listing).await.pop().unwrap();
+
+    repo.write("second.rs", "fn second() {}\n");
+    let reload = |event: &Event| matches!(event, Event::StackLoaded(result) if result.is_ok());
+    let stack = app.hold_events(reload, reload).await.pop().unwrap();
+    // The event loop can handle a listing and a reload in one batch before drawing.
+    assert!(app.session.handle(files).is_empty());
+    assert!(app.session.handle(stack).is_empty());
+    app.draw();
+
+    app.settle().await;
+    assert_eq!(
+        app.diff_pane().header().progress.map(|(_, total)| total),
+        Some(Progress::known(0, 4))
+    );
+}
+
 #[rstest]
 #[case::lines_added_above(new_lines() + &numbered_lines(1..=120, &CHANGED.collect_vec()), 51, 41)]
 #[case::lines_removed_above(numbered_lines(11..=120, &CHANGED.collect_vec()), 41, 51)]

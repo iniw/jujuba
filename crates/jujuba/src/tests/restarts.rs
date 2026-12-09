@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Options, Pane, ReviewRange,
-    models::{PaneModel, PathStep},
+    models::{DiffItem, PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -208,4 +208,25 @@ async fn a_restart_reopens_the_unreviewed_list_on_its_item_once_the_item_is_know
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn making_a_reviewed_script_executable_requires_review() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = one_file("script", "echo hello\n");
+    let state = TempDir::new().unwrap();
+    let mut app = TestApp::launch_in(repo.root(), state.path()).await;
+    app.keys(["r"]).await;
+    assert_eq!(app.review_progress(), Progress::known(2, 2));
+
+    std::fs::set_permissions(repo.root().join("script"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut app = app.restart(repo.root(), state.path()).await;
+
+    assert_eq!(app.review_progress(), Progress::known(2, 3));
+    assert!(app.diff_pane().lines().any(|line| matches!(line.item,
+        DiffItem::HunkHeader { header, is_reviewed: Some(false), .. } if header == "Executable bit set"
+    )));
+    app.keys(["ljljr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(3, 3));
 }

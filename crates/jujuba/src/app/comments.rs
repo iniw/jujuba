@@ -18,7 +18,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     iter,
     ops::{Range, RangeInclusive},
 };
@@ -28,7 +28,7 @@ use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side};
 use outline::{EntryKey, Level, LineKey, Node, OwnedKey, Part, SelectionKeys, Step};
 use repo::{ContentId, FileVersion, Parent};
 use review::{
-    Anchor, ChangeRange, Comment, CommentId, CommentTarget, Location, Markdown, TextVersion, in_stack_order,
+    Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, Location, Markdown, TextVersion, in_stack_order,
 };
 
 use crate::{
@@ -42,6 +42,17 @@ use crate::{
     },
     commits::{CommitModel, Revision},
 };
+
+#[derive(Default)]
+pub(super) struct Yanks {
+    current: Option<Yank>,
+    waiting: VecDeque<(String, Yank)>,
+}
+
+struct Yank {
+    comments: Vec<(CommentId, Body)>,
+    place: super::undo::UserPlace,
+}
 
 /// The comments as the user wrote them, and how they show in the current stack.
 #[derive(Default)]
@@ -75,6 +86,9 @@ pub(crate) struct Comments {
     /// What the app last placed the comments for.
     placed_for: Option<PlacedFor>,
 
+    /// The stack commits whose diffs arrived since the last placement.
+    changed_commits: HashSet<usize>,
+
     /// The comments that the commits of the stack span, by the index of each commit, as the app placed them, so
     /// that a change to a commit's model places only the comments on the commit again.
     on_commits: Vec<BTreeSet<CommentId>>,
@@ -107,6 +121,12 @@ pub(crate) struct Comments {
 }
 
 impl Comments {
+    pub(super) fn commit_diffed(&mut self, index: usize) {
+        if self.on_commits.get(index).is_some_and(|ids| !ids.is_empty()) {
+            self.changed_commits.insert(index);
+        }
+    }
+
     /// The comment `id` as it shows, if it is in view.
     pub(crate) fn get(&self, id: CommentId) -> Option<&Comment> {
         self.shown.get(&id).map(|shown| &shown.comment)
@@ -159,11 +179,11 @@ impl Comments {
     /// tells apart the copies of a divergent change. The time grows with the comments on `changes` alone.
     pub(crate) fn within<'a>(
         &'a self,
-        changes: &[&ChangeId],
+        changes: &[ChangeId],
         first: Option<usize>,
         on_text: bool,
     ) -> impl Iterator<Item = (&'a Comment, &'a CommentPlace, RangeInclusive<usize>)> {
-        let index = |change: &ChangeId| changes.iter().position(|candidate| *candidate == change);
+        let index = |change: &ChangeId| changes.iter().position(|candidate| candidate == change);
         let range = move |comment: &Comment| match first {
             Some(first) => {
                 let indices = self.indices.get(&comment.id)?;
@@ -176,7 +196,7 @@ impl Comments {
             }
         };
 
-        self.on(changes.iter().copied(), on_text)
+        self.on(changes, on_text)
             .into_iter()
             .filter_map(|id| self.shown.get(&id))
             .filter_map(move |Shown { comment, place }| Some((comment, place, range(comment)?)))
@@ -367,41 +387,31 @@ impl App {
     pub(super) fn place_comments(&mut self) {
         let Some(stack) = &self.stack else { return };
         if self.comments.written.is_empty() && self.comments.shown.is_empty() {
+            self.comments.changed_commits.clear();
             return;
         }
         let placed_for = PlacedFor {
             inputs: self.comments.inputs,
             generation: self.generation,
-            commits: self.stack_document.commits.iter().map(CommitModel::revision).collect(),
         };
-        // The indices of the commits whose models changed, unless all comments are placed again.
-        let changed_commits = self
-            .comments
-            .placed_for
-            .as_ref()
-            .filter(|old| (old.inputs, old.generation) == (placed_for.inputs, placed_for.generation))
-            .map(|old| {
-                iter::zip(&old.commits, &placed_for.commits)
-                    .positions(|(old, new)| old != new)
-                    .collect_vec()
-            });
-        if changed_commits.as_ref().is_some_and(Vec::is_empty) && self.comments.stale.is_empty() {
+        let place_all = self.comments.placed_for != Some(placed_for);
+        if !place_all && self.comments.changed_commits.is_empty() && self.comments.stale.is_empty() {
             return;
         }
-        if changed_commits.is_none() {
+        let comments = if place_all {
             self.comments.on_commits = vec![BTreeSet::new(); stack.stack.commits().len()];
             self.comments.indices.clear();
-        }
-        let comments = match &changed_commits {
-            None => Either::Left(self.comments.written.values()),
-            Some(changed) => Either::Right(
-                changed
+            Either::Left(self.comments.written.values())
+        } else {
+            Either::Right(
+                self.comments
+                    .changed_commits
                     .iter()
                     .flat_map(|&index| &self.comments.on_commits[index])
                     .chain(&self.comments.stale)
                     .unique()
                     .filter_map(|id| self.comments.written.get(id)),
-            ),
+            )
         };
 
         let mut requests = PlacementRequests::default();
@@ -423,6 +433,7 @@ impl App {
                 Derived::OutOfView | Derived::Pending => {}
             }
         }
+        self.comments.changed_commits.clear();
         self.comments.stale.clear();
         for (id, span) in spans {
             for index in span.clone() {
@@ -482,14 +493,15 @@ impl App {
     /// Asks the host to put the comments `ids` on the clipboard, as Markdown, or warns that the selection has none.
     /// [`yanked`](Self::yanked) marks them as sent to the agent once the host did.
     pub(super) fn yank_comments(&mut self, ids: Vec<CommentId>) {
-        if ids.is_empty() {
+        let comments = ids.iter().filter_map(|&id| self.comments.get(id)).collect_vec();
+        if comments.is_empty() {
             return self.notify(Warning::NoComments);
         }
 
         let stack = self.commits().iter().map(|commit| &commit.change).collect_vec();
         let markdown = Markdown::new(
             &stack,
-            ids.iter().filter_map(|&id| self.comments.get(id)),
+            comments.iter().copied(),
             |comment| {
                 self.stack_document
                     .layout
@@ -499,20 +511,41 @@ impl App {
             |comment| self.comments.place(comment.id).is_some_and(|place| place.outdated),
         )
         .to_string();
-        self.effects.push(Effect::Yank(markdown));
-        self.yanking = Some((ids, self.user_place()));
+        let yank = Yank {
+            comments: comments
+                .into_iter()
+                .map(|comment| (comment.id, comment.body.clone()))
+                .collect(),
+            place: self.user_place(),
+        };
+        if self.yanks.current.is_none() {
+            self.yanks.current = Some(yank);
+            self.effects.push(Effect::Yank(markdown));
+        } else {
+            self.yanks.waiting.push_back((markdown, yank));
+        }
     }
 
     /// Marks the comments that the host put on a clipboard as sent, or says why it couldn't.
     pub(super) fn yanked(&mut self, result: Result<(), YankError>) {
-        let Some((ids, place)) = self.yanking.take() else {
+        let Some(Yank { comments, place }) = self.yanks.current.take() else {
             return;
         };
+        // Different hosts may report a result immediately or later. Wait for the current result before sending
+        // the next request so a result can only refer to one yank.
+        if let Some((markdown, yank)) = self.yanks.waiting.pop_front() {
+            self.yanks.current = Some(yank);
+            self.effects.push(Effect::Yank(markdown));
+        }
         if let Err(error @ YankError::Failed { .. }) = &result {
             self.report(error);
             return;
         }
 
+        let ids = comments
+            .iter()
+            .filter_map(|(id, body)| (self.comments.written(*id)?.body == *body).then_some(*id))
+            .collect_vec();
         let sent = self.change_review(|review| review.send(&ids));
         self.record(
             format!("marking {} sent", plural(ids.len(), "comment")),
@@ -521,7 +554,10 @@ impl App {
         );
         self.finish_recording();
         match result {
-            Ok(()) => self.notify(Info::Yanked(ids.len())),
+            Ok(()) => self.notify(Info::Yanked {
+                copied: comments.len(),
+                sent: ids.len(),
+            }),
             // The terminal may well have the text, as over SSH, where the system's clipboard isn't the user's.
             Err(error) => self.report(&error),
         }
@@ -646,14 +682,15 @@ impl App {
         model: &'a CommitModel,
         first: Option<usize>,
     ) -> Vec<(CommentedRow<'a>, CommentId)> {
-        let changes = model.changes().iter().collect_vec();
+        let changes = model.changes();
+        let first = model.combined_first().or(first);
 
         self.comments
-            .within(&changes, first, false)
+            .within(changes, first, false)
             .filter_map(|(comment, _, range)| {
                 let row = match &comment.target {
                     CommentTarget::Directory(folder) => CommentedRow::Folder(folder),
-                    CommentTarget::File { path, .. } => CommentedRow::File(model.file_of(&changes[range], path)?),
+                    CommentTarget::File { path, .. } => CommentedRow::File(model.file_of(range, path)?),
                     CommentTarget::Commits | CommentTarget::Description { .. } | CommentTarget::Text { .. } => {
                         return None;
                     }
@@ -1029,38 +1066,45 @@ impl App {
     /// the document that stands for commits that hold the comment's range, or the file in it that stands for the
     /// comment's, as [`files_pane_comments`](Self::files_pane_comments) finds it.
     fn whole_comment_node<'d>(&self, document: &'d Document, comment: &Comment) -> Option<Node<'d, HunkId>> {
-        self.comments.place(comment.id)?;
-        document
-            .commits
-            .iter()
-            .zip(document.tree.root().children())
-            .find_map(|(model, commit)| {
-                let changes = model.changes().iter().collect_vec();
-                let index = |change: &ChangeId| changes.iter().position(|candidate| *candidate == change);
-                let (newest, oldest) = (index(comment.commits.newest())?, index(comment.commits.oldest())?);
-                match &comment.target {
-                    CommentTarget::File { path, .. } => {
-                        let file = model.file_of(&changes[newest.min(oldest)..=newest.max(oldest)], path)?;
-                        commit.child(model.file_entry(file))
-                    }
-                    _ => Some(commit),
-                }
-            })
+        let indices = self.comments.indices(comment.id)?;
+        let is_stack = std::ptr::eq(document, &raw const self.stack_document);
+        let index = if is_stack { *indices.start() } else { 0 };
+        let model = document.commits.get(index)?;
+        let commit = document.tree.root().child(index)?;
+        let first = if let Some(first) = model.combined_first() {
+            first
+        } else if is_stack {
+            index
+        } else {
+            let first = *indices.start();
+            if self.stack.as_ref()?.change(first) != &model.change {
+                return None;
+            }
+            first
+        };
+        let range = indices.start().checked_sub(first)?..=indices.end().checked_sub(first)?;
+        if *range.end() >= model.changes().len() {
+            return None;
+        }
+        match &comment.target {
+            CommentTarget::File { path, .. } => {
+                let file = model.file_of(range, path)?;
+                commit.child(model.file_entry(file))
+            }
+            _ => Some(commit),
+        }
     }
 }
 
 /// The most lines of a comment that the diff pane shows.
 pub(crate) const MAX_INLINE_LINES: usize = 12;
 
-/// What the app placed the comments for, so that it places them again only when that changes. When the inputs or the
-/// stack change, it places all of them again. Otherwise it places again only the comments on the commits whose models
-/// changed, because the places depend on those commits' files and diffs.
+/// The inputs that require placing every comment again. Within a stack, changed diffs only affect comments on
+/// their commits.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct PlacedFor {
     inputs: Revision,
     generation: u64,
-
-    /// The revisions of the models of the stack's commits.
-    commits: Vec<Revision>,
 }
 
 /// The files that moved from one commit to another, each as its path in the first and its path in the second.
