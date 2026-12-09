@@ -212,7 +212,7 @@ pub enum Action {
     #[strum(message = "Go to items")]
     GoToItems,
 
-    /// Starts a new search: opens an empty search prompt, which searches as the user types, fuzzily, what the pane
+    /// Starts a new search: opens an empty search prompt, which searches as the user types, as a regex, what the pane
     /// with the focus shows. That is the rows of the open list, or else the descriptions of the commits in the stack
     /// pane, the paths in the files pane, or the lines that the diff pane shows.
     #[strum(message = "Search")]
@@ -224,8 +224,8 @@ pub enum Action {
     #[strum(message = "Search")]
     RunSearch,
 
-    /// Switches the search prompt between a fuzzy search and a search by regex, and keeps the text of the query.
-    #[strum(message = "Fuzzy ↔ regex")]
+    /// Switches the search prompt between a search by regex and a fuzzy search, and keeps the text of the query.
+    #[strum(message = "Regex ↔ fuzzy")]
     ToggleSearchKind,
 
     /// Opens the picker, with an empty query.

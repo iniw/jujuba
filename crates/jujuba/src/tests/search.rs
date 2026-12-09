@@ -20,7 +20,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
 
     // The second line of `src/lib.rs` of the older commit, whose diff the search looks through. The matches of the
     // regex are the rows `fn a` and `fn b`, so the list starts at the second one, which is selected.
-    app.keys(["jljllj/<c-r>fn<enter>"]).await;
+    app.keys(["jljllj/fn<enter>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -143,7 +143,7 @@ async fn a_search_in_the_evolution_list_finds_its_rows() {
         .unwrap_or_default();
     assert!(oldest.starts_with("1 "), "{oldest}");
 
-    app.keys(["/<c-r>^1 <enter>"]).await;
+    app.keys(["/^1 <enter>"]).await;
 
     let matches = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert_eq!(matches, [oldest]);
@@ -172,8 +172,8 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys([
-        // Move to the tested pane and open search with "mark".
-        keys, "/mark",
+        // Move to the tested pane and open fuzzy search with "mark".
+        keys, "/<c-r>mark",
     ])
     .await;
     assert_eq!(
@@ -238,7 +238,7 @@ async fn the_search_looks_through_what_the_focused_pane_shows(
     let repo = marks();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys([keys, "/", "<c-r>", query, "<enter>"]).await;
+    app.keys([keys, "/", query, "<enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some(place));
 }
@@ -250,7 +250,7 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     // The lines of every file of both commits, whose combined diff has `fn c`, `fn a` and `fn b`.
-    app.keys(["%l%l/<c-r>fn<enter>"]).await;
+    app.keys(["%l%l/fn<enter>"]).await;
     let listed = app.list_panel().header().search_place;
     assert!(listed.as_deref().is_some_and(|place| place.ends_with("/3")), "{listed:?}");
 
@@ -281,7 +281,7 @@ async fn the_search_runs_again_when_the_commits_that_it_looks_through_change(
 ) {
     let mut repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys([keys, "/", "<c-r>", query, "<enter>"]).await;
+    app.keys([keys, "/", query, "<enter>"]).await;
     assert_eq!(app.list_panel().len(), 1);
 
     change(&mut repo);
@@ -299,7 +299,7 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The files pane of every commit, and a regex that matches the paths `o` and `m`.
-    app.keys(["%l/<c-r>^[om]"]).await;
+    app.keys(["%l/^[om]"]).await;
     app.wait_until_state(|app| {
         app.state()
             .search_prompt()
@@ -342,7 +342,7 @@ async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["l%l/<c-r>x<enter>"]).await;
+    app.keys(["l%l/x<enter>"]).await;
 
     let place = app.list_panel().header().search_place;
     assert!(place.as_deref().is_some_and(|place| place.ends_with("/10000+")), "{place:?}");

@@ -49,11 +49,11 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 pub enum SearchKind {
-    /// The characters of the query in order, ranked higher where they follow each other and start words.
     #[default]
-    Fuzzy,
-
     Regex,
+
+    /// The characters of the query in order, ranked higher where they follow each other and start words.
+    Fuzzy,
 }
 
 /// A query, and how it matches, as the history and the view state keep it.
@@ -576,8 +576,8 @@ impl App {
         }
     }
 
-    /// Opens an empty search prompt, fuzzy, which searches the open list or else what the focused pane shows, and whose
-    /// up and down keys step through the history of the search.
+    /// Opens an empty search prompt, as a regex, which searches the open list or else what the focused pane shows, and
+    /// whose up and down keys step through the history of the search.
     pub(super) fn open_search_prompt(&mut self) {
         let scope = match self.list() {
             Some(list) => SearchScope::List(list.kind()),
@@ -586,7 +586,7 @@ impl App {
         self.search_history.shown = None;
         self.modes.open_input(OverlayState::Search(Box::new(SearchPrompt {
             query: TextArea::default(),
-            kind: SearchKind::Fuzzy,
+            kind: SearchKind::default(),
             preview: Preview::Idle(scope),
         })));
     }

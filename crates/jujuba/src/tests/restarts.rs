@@ -111,8 +111,8 @@ async fn the_selected_commit_the_arrangement_and_the_search_survive_a_restart() 
         "j",
         // Hide the files pane.
         " pf",
-        // Search for "add" and move to the second match.
-        "/", "add", "<enter>", "j",
+        // Search for "add", which starts at the match on the selected commit (the second match).
+        "/", "add", "<enter>",
     ])
     .await;
     let header = app.list_panel().header();

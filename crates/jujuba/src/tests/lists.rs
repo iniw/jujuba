@@ -227,7 +227,7 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
         // Open the unreviewed list on the hunk of `a.rs`.
         "su", "j",
         // Search for its row by regex.
-        "/", "<c-r>", "a\\.rs", "<enter>",
+        "/", "a\\.rs", "<enter>",
         // Mark it reviewed and return to the unreviewed list.
         "r", "<esc>",
     ])
