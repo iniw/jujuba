@@ -83,7 +83,7 @@ fn build() -> TestRepo {
         .zip(&initial)
         .map(|(path, content)| (path.as_str(), Some(content.as_str())))
         .collect_vec();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &changes);
+    let trunk = repo.commit(&[], "trunk", &changes);
     repo.set_trunk(&trunk);
 
     let mut parent = trunk;

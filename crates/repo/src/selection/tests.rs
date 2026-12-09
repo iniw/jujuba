@@ -17,7 +17,7 @@ fn indices(stack: &Stack, first: &repo_fixture::Commit, last: &repo_fixture::Com
 #[tokio::test]
 async fn consecutive_commits_diff_from_the_parent_of_the_oldest_to_the_newest() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("a", Some("2\n")), ("b", Some("b\n"))]);
     let second = repo.commit(&[&first], "second", &[("b", None)]);
@@ -62,7 +62,7 @@ async fn commits_with_a_merge_diff_from_their_parents_outside_the_range() {
 #[tokio::test]
 async fn a_diff_of_commits_sees_the_snapshot_of_the_working_copy() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let other = repo.commit(&[&trunk], "other", &[("o", Some("o\n"))]);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);

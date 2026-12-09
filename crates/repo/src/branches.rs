@@ -19,11 +19,12 @@ impl Stack {
 
         on_blocking_thread(move || async move {
             let repo = stack.repo();
-            let env = stack.workspace().revset_env(repo);
+            let env = stack.workspace().revset_env(repo).await;
             let prefix_context = env.new_id_prefix_context();
-            let prefixes = prefix_context.populate(repo.as_ref()).ok();
+            let prefixes = prefix_context.populate(repo.as_ref()).await.ok();
             let bookmarked = Revset::from("bookmarks()")
-                .resolve(&env, repo)?
+                .resolve(&env, repo)
+                .await?
                 .evaluate(repo.as_ref())
                 .map_err(RevsetError::from)?;
             let working_copy = repo.view().get_wc_commit_id(stack.workspace().workspace_name());
@@ -44,7 +45,10 @@ impl Stack {
                     if branches.len() == limit {
                         return Ok(branches);
                     }
-                    let (base, head) = Range::branch(name).resolve(&env, repo).map_err(|error| error.error)?;
+                    let (base, head) = Range::branch(name)
+                        .resolve(&env, repo)
+                        .await
+                        .map_err(|error| error.error)?;
                     let commit_count = base
                         .range(&head)
                         .evaluate(repo.as_ref())

@@ -206,7 +206,7 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
 fn marks() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let older = repo.commit(
             &[&trunk],
@@ -328,7 +328,7 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let lines = |name: &str| {
         (0..6_000)

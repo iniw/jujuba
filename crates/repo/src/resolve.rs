@@ -18,10 +18,10 @@ impl Stack {
 
         on_blocking_thread(move || async move {
             let repo = stack.repo();
-            let env = stack.workspace().revset_env(repo);
-            let expression = revset.resolve(&env, repo)?;
+            let env = stack.workspace().revset_env(repo).await;
+            let expression = revset.resolve(&env, repo).await?;
             let prefix_context = env.new_id_prefix_context();
-            let prefixes = prefix_context.populate(repo.as_ref()).ok();
+            let prefixes = prefix_context.populate(repo.as_ref()).await.ok();
             let revset = expression.evaluate(repo.as_ref()).map_err(RevsetError::from)?;
             let working_copy = repo.view().get_wc_commit_id(stack.workspace().workspace_name());
             let ids = in_log_order(revset.as_ref(), working_copy, limit)

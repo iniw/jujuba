@@ -49,7 +49,7 @@ async fn a_conflict_reads_with_conflict_markers() {
 #[tokio::test]
 async fn a_version_larger_than_the_limit_isnt_read() {
     let mut repo = TestRepo::init();
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[("a", Some("0123456789"))]);
+    let commit = repo.commit(&[], "commit", &[("a", Some("0123456789"))]);
     repo.edit(&commit);
     let stack = load(repo.root(), Range::default()).await;
     let version = stack.commits()[0].files[0].change.after().expect("the commit adds `a`");
@@ -151,7 +151,7 @@ fn bytes_that_no_version_gives_arent_a_content_id(#[case] bytes: &[u8]) {
 #[tokio::test]
 async fn a_content_id_that_the_repository_doesnt_have_isnt_found() {
     let mut other = TestRepo::init();
-    let commit = other.commit(&[&other.root_commit()], "commit", &[("a", Some("a\n"))]);
+    let commit = other.commit(&[], "commit", &[("a", Some("a\n"))]);
     other.edit(&commit);
     let other_stack = load(other.root(), Range::default()).await;
     let version = other_stack.commits()[0].files[0]

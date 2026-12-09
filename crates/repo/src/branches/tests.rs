@@ -12,7 +12,7 @@ use crate::{
 fn stacked_branches() -> (TestRepo, [Commit; 4]) {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let lower_1 = repo.commit(&[&trunk], "lower 1", &[]);
         let lower_2 = repo.commit(&[&lower_1], "lower 2", &[]);
@@ -77,7 +77,7 @@ async fn the_branches_are_listed_in_the_order_of_jj_log_with_their_commit_counts
     // Two branches whose commits were written in turns, so that the newest commit is on `first`, and the working-copy
     // commit on `second`, whose name sorts after `first`.
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let second_1 = repo.commit(&[&trunk], "second 1", &[]);
     let first_1 = repo.commit(&[&trunk], "first 1", &[]);

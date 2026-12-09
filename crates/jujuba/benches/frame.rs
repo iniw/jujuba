@@ -100,7 +100,7 @@ fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtim
     let new: String = (0..LINES).map(|index| line(index, index % CHANGE_EVERY == 0)).collect();
 
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("large.rs", Some(&old))]);
+    let trunk = repo.commit(&[], "trunk", &[("large.rs", Some(&old))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "change every tenth line", &[("large.rs", Some(&new))]);
     repo.edit(&commit);

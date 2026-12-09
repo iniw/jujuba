@@ -72,7 +72,7 @@ async fn the_workspaces_of_a_repository_share_its_database() {
 #[tokio::test(flavor = "multi_thread")]
 async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bool) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     // The commit isn't the working-copy commit, so that no snapshot loads the stack again.
     let commit = repo.commit(&[&trunk], "one file", &[("a.rs", Some("fn a() {}\n"))]);

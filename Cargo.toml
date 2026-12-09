@@ -36,11 +36,11 @@ humansize = "2"
 indoc = "2"
 insta = "1"
 itertools = "0.15"
-jiff = "0.2"
+jiff = "1"
 # Must match the version provided by the devshell.
-jj-cli = { version = "=0.47.1", default-features = false, features = ["git"] }
-jj-frontend = { version = "=0.47.1", features = ["git"] }
-jj-lib = { version = "=0.47.1", default-features = false, features = ["git"] }
+jj-cli = { version = "=0.48.0", default-features = false, features = ["git"] }
+jj-frontend = { version = "=0.48.0", features = ["git"] }
+jj-lib = { version = "=0.48.0", default-features = false, features = ["git"] }
 memchr = "2"
 notify-debouncer-mini = "0.8"
 nucleo-matcher = "0.3"

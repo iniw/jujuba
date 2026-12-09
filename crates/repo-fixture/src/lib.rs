@@ -127,8 +127,8 @@ impl TestRepo {
     }
 
     /// The root commit, which every other commit descends from.
-    pub fn root_commit(&self) -> Commit {
-        Commit(self.repo.store().root_commit())
+    pub async fn root_commit(&self) -> Commit {
+        Commit(self.repo.store().root_commit().await)
     }
 
     /// The visible commit with the description `description`, for example of a copy that
@@ -182,13 +182,16 @@ impl TestRepo {
         )
     }
 
-    /// Creates a commit on `parents` with `description`, whose files are those of the merge of `parents` with
-    /// `changes` applied: `(path, Some(content))` writes a file and `(path, None)` deletes one. With several parents,
-    /// the commit is a merge, and a file that the parents change in conflicting ways stays conflicted unless `changes`
-    /// writes or deletes it.
+    /// Creates a commit with `description` on `parents`, or on the root commit if `parents` is empty.
+    /// The files come from merging the parents and applying `changes`. `(path, Some(content))` writes a file and
+    /// `(path, None)` deletes one. A conflict between parents stays unless `changes` writes or deletes the file.
     pub fn commit(&mut self, parents: &[&Commit], description: &str, changes: &[(&str, Option<&str>)]) -> Commit {
         self.transact("commit", async |tx| {
-            let parents = parents.iter().map(|parent| parent.0.clone()).collect_vec();
+            let parents = if parents.is_empty() {
+                vec![tx.repo().store().root_commit().await]
+            } else {
+                parents.iter().map(|parent| parent.0.clone()).collect_vec()
+            };
             let merged = merge_commit_trees(tx.repo().store(), tx.repo().index(), &parents)
                 .await
                 .expect("the trees of the parents can be merged");
@@ -215,6 +218,7 @@ impl TestRepo {
             let rewritten = tx
                 .repo_mut()
                 .rewrite_commit(&commit.0)
+                .await
                 .set_tree(tree)
                 .write()
                 .await
@@ -231,6 +235,7 @@ impl TestRepo {
             let rewritten = tx
                 .repo_mut()
                 .rewrite_commit(&commit.0)
+                .await
                 .set_description(description)
                 .write()
                 .await
@@ -281,6 +286,7 @@ impl TestRepo {
             let squashed = tx
                 .repo_mut()
                 .rewrite_commit(&destination.0)
+                .await
                 .set_tree(tree)
                 .set_predecessors(predecessors)
                 .write()
@@ -313,6 +319,7 @@ impl TestRepo {
             let first = tx
                 .repo_mut()
                 .rewrite_commit(&commit.0)
+                .await
                 .set_tree(first_tree)
                 .write()
                 .await
@@ -391,6 +398,7 @@ impl TestRepo {
             let snapshot = tx
                 .repo_mut()
                 .rewrite_commit(&working_copy.0)
+                .await
                 .set_tree(tree)
                 .write()
                 .await
@@ -474,6 +482,7 @@ impl TestRepo {
             let mut tx = self.previous_repo().await.start_transaction();
             tx.repo_mut()
                 .rewrite_commit(&commit.0)
+                .await
                 .set_description(description)
                 .write()
                 .await

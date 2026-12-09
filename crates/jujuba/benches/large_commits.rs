@@ -16,7 +16,7 @@ use itertools::Itertools as _;
 use jujuba::Event;
 use jujuba::TestApp;
 use repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
-use repo_fixture::TestRepo;
+use repo_fixture::{Commit, TestRepo};
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -253,7 +253,6 @@ fn runtime() -> tokio::runtime::Runtime {
 fn build() -> TestRepo {
     let mut repo = TestRepo::init();
     let paths = (0..FILES).map(path).collect_vec();
-    let root = repo.root_commit();
     let large = |changed: bool| -> String {
         (0..LARGE_LINES)
             .map(|index| {
@@ -262,12 +261,12 @@ fn build() -> TestRepo {
             })
             .collect()
     };
-    let mut commit = |parent, description: &str, contents: &[(&str, String)]| {
+    let mut commit = |parents: &[&Commit], description: &str, contents: &[(&str, String)]| {
         let changes = contents
             .iter()
             .map(|(path, content)| (*path, Some(content.as_str())))
             .collect_vec();
-        repo.commit(&[&parent], description, &changes)
+        repo.commit(parents, description, &changes)
     };
     let all = |version| {
         (0..FILES)
@@ -277,7 +276,7 @@ fn build() -> TestRepo {
 
     let mut trunk_contents = all(0);
     trunk_contents.push(("large.rs", large(false)));
-    let trunk = commit(root, "trunk", &trunk_contents);
+    let trunk = commit(&[], "trunk", &trunk_contents);
     let mut parent = trunk.clone();
     for version in 1..=COMMITS {
         let contents = (0..FILES_PER_COMMIT)
@@ -286,11 +285,11 @@ fn build() -> TestRepo {
                 (paths[file].as_str(), text(file, version))
             })
             .collect_vec();
-        parent = commit(parent, &format!("commit {version}"), &contents);
+        parent = commit(&[&parent], &format!("commit {version}"), &contents);
     }
-    parent = commit(parent, "change every file", &all(COMMITS + 1));
-    parent = commit(parent, "change every tenth line", &[("large.rs", large(true))]);
-    let working_copy = commit(parent, "the agent's work", &[]);
+    parent = commit(&[&parent], "change every file", &all(COMMITS + 1));
+    parent = commit(&[&parent], "change every tenth line", &[("large.rs", large(true))]);
+    let working_copy = commit(&[&parent], "the agent's work", &[]);
     repo.set_trunk(&trunk);
     repo.edit(&working_copy);
 

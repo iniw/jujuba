@@ -110,7 +110,7 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description_s_diff() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "change\n", &[("a", Some("2\n"))]);
     let described = repo.describe(
@@ -192,7 +192,7 @@ async fn the_version_that_the_panes_show_survives_a_write_to_the_working_copy() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_shows_the_diff_of_each_file_that_changes_the_same_way() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
     // The two files have the same versions, so one diff arrives for both.
@@ -476,7 +476,7 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
 #[tokio::test(flavor = "multi_thread")]
 async fn since_your_review_shows_a_new_description() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let reviewed = repo.commit(&[&trunk], "first draft\n", &[("a.rs", Some("fn a() {}\n"))]);
     repo.edit(&reviewed);
@@ -512,7 +512,7 @@ async fn since_your_review_shows_a_new_description() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a.rs", Some(&lines(&[])))]);
+    let trunk = repo.commit(&[], "trunk", &[("a.rs", Some(&lines(&[])))]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "older", &[("a.rs", Some(&lines(&[(2, "two")])))]);
     let newer = repo.commit(&[&older], "newer", &[("b.rs", Some("fn b() {}\n"))]);
@@ -604,7 +604,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
 /// `newer` and `fresh` once, which added `c.rs` and `e.rs`. The app is open with the selection on `older`.
 async fn rewritten_after_the_review_of_two_commits(state_dir: &Path) -> (TestRepo, TestApp) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a.rs", Some(&lines(&[])))]);
+    let trunk = repo.commit(&[], "trunk", &[("a.rs", Some(&lines(&[])))]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "older", &[("a.rs", Some(&lines(&[(2, "two")])))]);
     let newer = repo.commit(&[&older], "newer", &[("b.rs", Some("fn b() {}\n"))]);

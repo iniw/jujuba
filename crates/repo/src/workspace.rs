@@ -231,10 +231,13 @@ impl Workspace {
 
     /// Returns the workspace's environment for revsets in `repo`. `jj` replaces `trunk()` with `root()` when it names
     /// a bookmark that doesn't exist, and so does this.
-    pub(crate) fn revset_env(&self, repo: &ReadonlyRepo) -> Cow<'_, WorkspaceEnvironment> {
+    pub(crate) async fn revset_env(&self, repo: &ReadonlyRepo) -> Cow<'_, WorkspaceEnvironment> {
         let mut env = Cow::Borrowed(&self.0.env);
 
-        if try_resolve_trunk_alias(repo, &env.revset_parse_context()).is_err() {
+        if try_resolve_trunk_alias(repo, &env.revset_parse_context())
+            .await
+            .is_err()
+        {
             let env = env.to_mut();
             env.revset_aliases_map_mut()
                 .insert("trunk()", "root()", None)

@@ -15,7 +15,7 @@ use crate::{
 async fn the_stack_holds_the_commits_from_trunk_to_the_working_copy_newest_first() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("a", Some("1\n")), ("c", Some("c\n"))],
     );
@@ -59,7 +59,7 @@ async fn the_stack_holds_the_commits_from_trunk_to_the_working_copy_newest_first
 #[tokio::test]
 async fn the_user_config_defines_trunk() {
     let mut repo = TestRepo::init();
-    let base = repo.commit(&[&repo.root_commit()], "base", &[]);
+    let base = repo.commit(&[], "base", &[]);
     let top = repo.commit(&[&base], "top", &[]);
     repo.edit(&top);
 
@@ -117,7 +117,7 @@ async fn a_range_with_merges_lists_each_commit_before_its_parents() {
 #[tokio::test]
 async fn the_branch_of_the_working_copy_comes_first() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     repo.edit(&working_copy);
@@ -250,7 +250,7 @@ async fn an_invalid_revset_reports_which_end_of_the_range_it_is(#[case] range: R
 #[tokio::test]
 async fn a_prefix_needs_to_be_unique_only_among_the_commits_that_jj_log_shows() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
 
     // Commits on the trunk until two of them share the first letter of their change IDs.
@@ -290,7 +290,7 @@ async fn a_prefix_needs_to_be_unique_only_among_the_commits_that_jj_log_shows() 
 #[tokio::test]
 async fn each_change_id_has_the_shortest_prefix_that_tells_it_apart() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("a", Some("1\n"))]);
     let second = repo.commit(&[&first], "second", &[("b", Some("1\n"))]);
@@ -338,7 +338,7 @@ async fn copied_files(repo: &TestRepo, commit: &repo_fixture::Commit) -> Vec<(St
 #[tokio::test]
 async fn a_renamed_file_comes_from_its_old_path(#[case] renamed: String, #[case] changes: bool) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("old", Some(&lines("a")))]);
+    let trunk = repo.commit(&[], "trunk", &[("old", Some(&lines("a")))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "rename", &[("old", None), ("new", Some(&renamed))]);
     repo.edit(&commit);
@@ -359,7 +359,7 @@ async fn a_renamed_file_comes_from_its_old_path(#[case] renamed: String, #[case]
 #[tokio::test]
 async fn a_copied_file_comes_from_the_file_that_it_copies() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some(&lines("a")))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some(&lines("a")))]);
     repo.set_trunk(&trunk);
     // jj tells a copy from a file that the same commit changes.
     let commit = repo.commit(
@@ -391,7 +391,7 @@ async fn a_copied_file_comes_from_the_file_that_it_copies() {
 #[tokio::test]
 async fn the_default_range_has_the_whole_branch_of_an_older_working_copy_commit() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[]);
     let second = repo.commit(&[&first], "second", &[]);

@@ -22,7 +22,7 @@ use crate::{
 #[tokio::test(flavor = "multi_thread")]
 async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let mut commits = vec![trunk];
     for number in 1..=6 {
@@ -66,7 +66,7 @@ async fn a_large_file_that_the_agent_rewrites_keeps_drawing() {
         .map(|number| format!("fn function_{number}() {{ let x = {number}; }}\n"))
         .collect();
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("big.rs", Some(&base))]);
+    let trunk = repo.commit(&[], "trunk", &[("big.rs", Some(&base))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(
         &[&trunk],

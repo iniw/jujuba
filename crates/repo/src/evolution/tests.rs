@@ -22,7 +22,7 @@ async fn stack(repo: &TestRepo, head: &repo_fixture::Commit) -> Stack {
 fn repo() -> (TestRepo, repo_fixture::Commit, repo_fixture::Commit) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("a", Some("1\n")), ("b", Some("1\n"))],
     );
@@ -195,7 +195,7 @@ async fn the_evolution_entries_that_a_walk_found_stay_with_their_commit_in_later
 #[tokio::test]
 async fn a_limit_of_no_entries_returns_none() {
     let mut repo = TestRepo::init();
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[("a", Some("a\n"))]);
+    let commit = repo.commit(&[], "commit", &[("a", Some("a\n"))]);
     repo.edit(&commit);
     repo.write("a", "changed\n");
     let mut live = open_live(repo.root(), Range::default()).await;
@@ -221,7 +221,7 @@ async fn a_limit_of_no_entries_returns_none() {
 #[tokio::test]
 async fn since_review_is_the_change_from_the_reviewed_trees_to_the_current_ones() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let reviewed = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
     let trees = stack(&repo, &reviewed).await.commits()[0].to_reviewed();

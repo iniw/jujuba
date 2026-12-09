@@ -240,7 +240,7 @@ async fn cd_in_the_files_pane_deletes_only_the_comment_on_the_selected_row() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some(&lines(&[])))]);
+    let trunk = repo.commit(&[], "trunk", &[("f", Some(&lines(&[])))]);
     repo.set_trunk(&trunk);
     let changed = (6..=16).map(|line| (line, "changed")).collect_vec();
     let commit = repo.commit(&[&trunk], "change", &[("f", Some(&lines(&changed)))]);

@@ -5,7 +5,7 @@ use std::{
 };
 
 use futures::{StreamExt as _, TryStreamExt as _};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jj_lib::{
     backend::{self, BackendError, MergedTreeValue},
     commit::{conflict_label_for_commits, find_recursive_merge_commits},
@@ -73,10 +73,10 @@ impl Stack {
         range: Range,
         previous: Option<&Self>,
     ) -> Result<Self, LoadError> {
-        let env = workspace.revset_env(&repo);
-        let (base, head) = range.resolve(&env, &repo).map_err(LoadError::Range)?;
+        let env = workspace.revset_env(&repo).await;
+        let (base, head) = range.resolve(&env, &repo).await.map_err(LoadError::Range)?;
         let prefix_context = env.new_id_prefix_context();
-        let prefixes = prefix_context.populate(repo.as_ref()).ok();
+        let prefixes = prefix_context.populate(repo.as_ref()).await.ok();
 
         let base_ids = evaluate(base.heads(), &repo).await.map_err(|error| {
             LoadError::Range(RangeError {
@@ -265,7 +265,7 @@ impl Stack {
         &self,
         tree: &MergedTree,
         changed: Option<&[RepoPathBuf]>,
-        taken_at: Zoned,
+        taken_at: ZonedDateTime,
         known: Option<&TrackedCopies>,
     ) -> Result<(Self, Option<CopyTracking>), BackendError> {
         let working_copy_index = self
@@ -569,7 +569,7 @@ pub struct CommitMetadata {
 
     /// When the author wrote the commit, or `None` if the commit holds a time that jiff can't represent, which only a
     /// corrupt or forged commit does.
-    pub authored: Option<Zoned>,
+    pub authored: Option<ZonedDateTime>,
 
     /// The local bookmarks that point to the commit, in the order of their names.
     pub bookmarks: Vec<String>,

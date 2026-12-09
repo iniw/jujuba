@@ -458,7 +458,7 @@ async fn a_click_in_the_panes_closes_the_modes_over_the_tree(#[case] keys: &str)
 #[tokio::test(flavor = "multi_thread")]
 async fn l_goes_from_a_description_to_its_hunk_and_then_to_its_lines() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "title\n\nbody\n", &[("a.rs", Some("fn a() {}\n"))]);
     repo.edit(&commit);
@@ -620,7 +620,7 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     #[case] count: Option<&str>,
 ) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(
         &[&trunk],
@@ -657,7 +657,7 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_the_active_list_resets_its_horizontal_scroll() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(
         &[&trunk],
@@ -690,7 +690,7 @@ async fn changing_the_active_list_resets_its_horizontal_scroll() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_commits() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     // Six commits of 18 items each (description + 17 files) give a 3-digit stack total (108) with 2-digit commits,
     // plus one small commit with 2 items (1 digit).
@@ -723,7 +723,7 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
 #[tokio::test(flavor = "multi_thread")]
 async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(
         &[&trunk],
@@ -752,7 +752,7 @@ async fn horizontal_scrolling_in_the_file_tree_uses_one_offset_for_every_depth()
 #[tokio::test(flavor = "multi_thread")]
 async fn horizontal_scrolling_stops_at_the_last_column() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(
         &[&trunk],

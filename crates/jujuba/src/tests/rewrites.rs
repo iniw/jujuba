@@ -83,7 +83,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
 fn branches_on_alpha() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let mut on_alpha = Vec::new();
         let alpha = repo.commit(&[&trunk], "alpha", &[("alpha.rs", Some("alpha\n"))]);
@@ -155,7 +155,7 @@ async fn the_rewrites_found_for_an_older_stack_change_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreviewed_rows() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("base.txt", Some("base\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("base.txt", Some("base\n"))]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "X: add x", &[("x.txt", Some("x\n"))]);
     let newer = repo.diverge(&older, &[("w.txt", Some("w\n"))]);
@@ -222,7 +222,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
 fn parent_and_child() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let parent = repo.commit(&[&trunk], "parent", &[("p.rs", Some("fn p() {}\n"))]);
         let child = repo.commit(&[&parent], "child", &[("c.rs", Some("fn c() {}\n"))]);
@@ -496,7 +496,7 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
 #[tokio::test(flavor = "multi_thread")]
 async fn selected_divergent_copies_show_both_files() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("base.txt", Some("base\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("base.txt", Some("base\n"))]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "X: add x", &[("x.txt", Some("x\n"))]);
     let newer = repo.diverge(&older, &[("w.txt", Some("w\n"))]);
@@ -527,7 +527,7 @@ async fn selected_divergent_copies_show_both_files() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reviewing_divergent_copies_together_marks_both_descriptions() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "first description", &[]);
     let newer = repo.diverge(&older, &[("new", Some("line\n"))]);

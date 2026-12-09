@@ -146,7 +146,7 @@ impl Merges {
         let repo = TestRepo::build_once(|| {
             let mut repo = TestRepo::init();
             let trunk = repo.commit(
-                &[&repo.root_commit()],
+                &[],
                 "trunk",
                 &[("shared", Some("1\n2\n3\n4\n5\n")), ("a", Some("base\n"))],
             );

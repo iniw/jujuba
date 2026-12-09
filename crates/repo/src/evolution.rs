@@ -6,7 +6,7 @@ use std::{
 
 use futures::{StreamExt as _, TryStreamExt as _};
 use itertools::Itertools as _;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jj_lib::{
     backend::{self, BackendError, TreeId},
     conflict_labels::ConflictLabels,
@@ -16,6 +16,7 @@ use jj_lib::{
     merged_tree::MergedTree,
     object_id::ObjectId as _,
     repo::Repo as _,
+    repo_path::RepoPathBuf,
     rewrite::rebase_to_dest_parent,
 };
 
@@ -188,7 +189,11 @@ impl Stack {
                     let old_description = reviewed.description;
                     let (reviewed_tree, reviewed_parent_tree) = (tree_of(reviewed.tree), tree_of(reviewed.parent_tree));
                     for reviewed in [&reviewed_tree, &reviewed_parent_tree] {
-                        match reviewed.trees().await {
+                        match reviewed
+                            .tree_ids()
+                            .try_map_async(|id| store.get_tree(RepoPathBuf::root(), id))
+                            .await
+                        {
                             Ok(_) => {}
                             // The trees of a version that nothing refers to anymore go away when jj collects garbage,
                             // and then nothing tells which files changed since.
@@ -271,7 +276,7 @@ pub struct EvolutionEntry {
 
     /// When jj wrote the entry's commit, or when jujuba took the snapshot, or `None` if the commit holds a time
     /// that jiff can't represent.
-    pub timestamp: Option<Zoned>,
+    pub timestamp: Option<ZonedDateTime>,
 
     pub origin: Origin,
     pub description: String,

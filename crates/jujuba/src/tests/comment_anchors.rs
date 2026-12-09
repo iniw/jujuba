@@ -289,7 +289,7 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_restart() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let oldest = repo.commit(
         &[&trunk],

@@ -42,16 +42,21 @@ impl Range {
     }
 
     /// Resolves both revsets of the range, as [`Revset::resolve`] does. Returns the base and the head.
-    pub(crate) fn resolve(
+    pub(crate) async fn resolve(
         &self,
         env: &WorkspaceEnvironment,
         repo: &ReadonlyRepo,
     ) -> Result<(Arc<ResolvedRevsetExpression>, Arc<ResolvedRevsetExpression>), RangeError> {
-        let resolve = |revset: &Revset, end| revset.resolve(env, repo).map_err(|error| RangeError { end, error });
+        let resolve = async |revset: &Revset, end| {
+            revset
+                .resolve(env, repo)
+                .await
+                .map_err(|error| RangeError { end, error })
+        };
 
         Ok((
-            resolve(&self.base, RangeEnd::Base)?,
-            resolve(&self.head, RangeEnd::Head)?,
+            resolve(&self.base, RangeEnd::Base).await?,
+            resolve(&self.head, RangeEnd::Head).await?,
         ))
     }
 }
@@ -78,7 +83,7 @@ impl Revset {
     /// Parses the revset with the aliases of `env`, and resolves the names in it against `repo`, as `jj` resolves
     /// them: a prefix of a change or commit ID only needs to be unique among the commits of `revsets.short-prefixes`,
     /// which are those that `jj log` shows by default.
-    pub(crate) fn resolve(
+    pub(crate) async fn resolve(
         &self,
         env: &WorkspaceEnvironment,
         repo: &ReadonlyRepo,
@@ -92,7 +97,7 @@ impl Revset {
         // A revset with `at_operation()` names commits as they were at another operation, which jj evaluates against
         // the indexes of both operations. The stack only has its own operation's index, so the commits that only the
         // other operation has are left out.
-        let (expression, _other_repos) = expression.resolve_user_expression(repo, &resolver)?.into_inner();
+        let (expression, _other_repos) = expression.resolve_user_expression(repo, &resolver).await?.into_inner();
 
         Ok(expression)
     }

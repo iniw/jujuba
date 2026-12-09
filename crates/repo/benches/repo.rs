@@ -39,7 +39,7 @@ fn large_repo(dirty: usize) -> TestRepo {
         .iter()
         .map(|(path, content)| (path.as_str(), Some(content.as_str())))
         .collect_vec();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &changes);
+    let trunk = repo.commit(&[], "trunk", &changes);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     repo.edit(&working_copy);
@@ -169,7 +169,7 @@ fn ignored_writes(bencher: divan::Bencher) {
 fn diff_of_commits(bencher: divan::Bencher, count: usize) {
     let runtime = runtime();
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let mut head = trunk;
     for index in 0..300 {
@@ -196,7 +196,7 @@ fn diff_of_commits(bencher: divan::Bencher, count: usize) {
 fn evolution(bencher: divan::Bencher, kept: bool) {
     let runtime = runtime();
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let other = repo.commit(&[&trunk], "other", &[]);
     let mut change = repo.commit(&[&trunk], "change", &[]);
@@ -239,7 +239,7 @@ fn read_of_a_large_file(bencher: divan::Bencher) {
     let runtime = runtime();
     let mut repo = TestRepo::init();
     let content = "0123456789abcdef\n".repeat(10 << 20 >> 4);
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[("large", Some(&content))]);
+    let commit = repo.commit(&[], "commit", &[("large", Some(&content))]);
     repo.edit(&commit);
     let live = started(&runtime, &repo, Range::default());
     let file = &live.stack().commits()[0].files[0];

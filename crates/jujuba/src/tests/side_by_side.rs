@@ -60,7 +60,7 @@ fn paired_lines() -> TestRepo {
         five
     "};
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some(old))]);
+    let trunk = repo.commit(&[], "trunk", &[("f", Some(old))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "rewrite", &[("f", Some(new))]);
     repo.edit(&commit);
@@ -93,7 +93,7 @@ fn line_is_split(app: &TestApp, text: &str) -> Option<bool> {
 async fn auto_shows_an_added_file_inline_and_split_gives_it_two_columns() {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a.rs", Some("fn a() {}\n"))]);
+        let trunk = repo.commit(&[], "trunk", &[("a.rs", Some("fn a() {}\n"))]);
         repo.set_trunk(&trunk);
         let commit = repo.commit(
             &[&trunk],

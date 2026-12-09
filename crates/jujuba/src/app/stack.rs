@@ -181,7 +181,7 @@ impl App {
                     .filter(|_| old_recorded.is_some_and(|old| old.shows_same_version(commit)))
                     .unwrap_or_else(|| review::ReviewedVersion::new(commit.to_reviewed().encode().into_bytes()));
                 let details = CommitDetails {
-                    authored: commit.metadata.authored.as_ref().map(jiff::Zoned::timestamp),
+                    authored: commit.metadata.authored.as_ref().map(jiff::ZonedDateTime::timestamp),
                     change_id_prefix_len: commit.metadata.change_id_prefix_len,
                     is_working_copy: working_copy == Some(index),
                     version: Some(version),

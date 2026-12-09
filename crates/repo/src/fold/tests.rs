@@ -14,7 +14,7 @@ use crate::{
 /// apart.
 fn series() -> (TestRepo, [Commit; 3]) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let first = repo.commit(
         &[&trunk],

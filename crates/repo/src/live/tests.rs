@@ -10,7 +10,7 @@ use crate::{
 #[tokio::test]
 async fn a_change_that_leaves_the_repository_alone_changes_nothing() {
     let mut repo = TestRepo::init();
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[]);
+    let commit = repo.commit(&[], "commit", &[]);
     repo.edit(&commit);
     let mut live = open_live(repo.root(), Range::default()).await;
     live.apply(everything_changed())
@@ -28,7 +28,7 @@ async fn a_change_that_leaves_the_repository_alone_changes_nothing() {
 #[tokio::test]
 async fn a_new_operation_loads_a_new_stack_that_keeps_the_unchanged_commits() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("a", Some("a\n"))]);
     let second = repo.commit(&[&first], "second", &[("b", Some("b\n"))]);
@@ -53,7 +53,7 @@ async fn a_new_operation_loads_a_new_stack_that_keeps_the_unchanged_commits() {
 #[tokio::test]
 async fn a_change_of_the_config_applies_to_the_next_stack() {
     let mut repo = TestRepo::init();
-    let base = repo.commit(&[&repo.root_commit()], "base", &[]);
+    let base = repo.commit(&[], "base", &[]);
     let top = repo.commit(&[&base], "top", &[]);
     repo.edit(&top);
 
@@ -85,7 +85,7 @@ async fn a_change_of_the_config_applies_to_the_next_stack() {
 #[tokio::test]
 async fn a_new_range_loads_after_a_change_of_the_config_failed_to_load() {
     let mut repo = TestRepo::init();
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[]);
+    let commit = repo.commit(&[], "commit", &[]);
     repo.edit(&commit);
 
     let config_dir = tempfile::tempdir().expect("the temporary directory can be created");
@@ -121,7 +121,7 @@ async fn a_new_range_loads_after_a_change_of_the_config_failed_to_load() {
 #[tokio::test]
 async fn an_operation_that_leaves_the_working_copy_alone_keeps_its_snapshot() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);
@@ -150,7 +150,7 @@ async fn an_operation_that_leaves_the_working_copy_alone_keeps_its_snapshot() {
 #[tokio::test]
 async fn of_two_operation_heads_the_one_of_the_working_copy_is_loaded_without_merging_them() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);

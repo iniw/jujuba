@@ -51,7 +51,7 @@ async fn a_revset_that_fails_to_parse_says_why_in_one_line() {
 /// from both branches. The working-copy commit is the tip of the first branch.
 fn interleaved_branches() -> (TestRepo, [repo_fixture::Commit; 4]) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let a1 = repo.commit(&[&trunk], "a1", &[]);
     let b1 = repo.commit(&[&trunk], "b1", &[]);

@@ -26,9 +26,9 @@ impl Stack {
         let workspace = self.workspace().clone();
 
         on_blocking_thread(move || async move {
-            let env = workspace.revset_env(&repo);
+            let env = workspace.revset_env(&repo).await;
             let prefix_context = env.new_id_prefix_context();
-            let prefixes = prefix_context.populate(repo.as_ref()).ok();
+            let prefixes = prefix_context.populate(repo.as_ref()).await.ok();
             let store = repo.loader().workspace_store();
             let bookmarks = Bookmarks::new(repo.view());
 

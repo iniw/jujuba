@@ -17,7 +17,7 @@ use crate::{
 #[tokio::test(flavor = "multi_thread")]
 async fn adversarial_content_shows_escaped_or_summarized() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let long_line = "x".repeat(5 << 20);
     let commit = repo.commit(
@@ -114,7 +114,7 @@ async fn a_file_above_the_word_diff_limit_names_only_the_line_mode() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_commit_shows_its_diff_against_its_merged_parents() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("shared", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("shared", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let left = repo.commit(&[&trunk], "left", &[("left", Some("from the left\n"))]);
     let right = repo.commit(&[&trunk], "right", &[("right", Some("from the right\n"))]);

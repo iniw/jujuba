@@ -6,7 +6,7 @@ use crate::{Range, test_support::load};
 #[tokio::test]
 async fn the_workspaces_of_the_repository_are_listed_with_their_working_copy_commits() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     let first = repo.commit(&[&trunk], "first", &[]);
     let second = repo.commit(&[&trunk], "second", &[]);
     repo.edit(&first);

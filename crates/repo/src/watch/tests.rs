@@ -74,7 +74,7 @@ async fn the_watcher_reports_an_operation_as_a_change_of_the_repository() {
     let mut repo = TestRepo::init();
     let (_watcher, receiver) = watch(repo.root()).await;
 
-    let root_commit = repo.root_commit();
+    let root_commit = repo.root_commit().await;
     repo.commit(&[&root_commit], "commit", &[("a", Some("a\n"))]);
 
     notifications_until(&receiver, |notification| notification.repository_changed);
@@ -110,7 +110,7 @@ async fn the_watcher_ignores_the_files_of_jj_and_git() {
 #[tokio::test]
 async fn the_watcher_of_a_second_workspace_reports_the_operations_of_the_repository() {
     let mut repo = TestRepo::init();
-    let root_commit = repo.root_commit();
+    let root_commit = repo.root_commit().await;
     let root = repo.add_workspace("second", &root_commit);
     let (_watcher, receiver) = watch(&root).await;
 

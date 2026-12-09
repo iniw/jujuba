@@ -145,7 +145,7 @@ async fn o_opens_the_selected_line_of_the_working_copy_in_the_editor() {
 #[tokio::test(flavor = "multi_thread")]
 async fn o_opens_the_selected_file_from_an_earlier_commit() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("f", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("f", Some("2\n")), ("g", Some("1\n"))]);
     let second = repo.commit(&[&first], "second", &[("f", Some("3\n")), ("g", None)]);

@@ -114,7 +114,7 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "", &[("a.rs", Some("fn a() {}\n"))]);
     repo.edit(&commit);
@@ -285,7 +285,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
 #[tokio::test(flavor = "multi_thread")]
 async fn r_in_the_files_pane_goes_forward_before_it_wraps_around() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let files = (1..=6)
         .map(|file| (format!("f{file}.rs"), format!("fn f{file}() {{}}\n")))

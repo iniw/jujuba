@@ -18,7 +18,7 @@ use crate::{
 fn repo() -> TestRepo {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("a", Some("1\n")), ("b", Some("b\n"))],
     );
@@ -226,7 +226,7 @@ async fn a_snapshot_without_changes_returns_nothing() {
 #[tokio::test]
 async fn a_write_of_an_ignored_file_returns_nothing() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[(".gitignore", Some("target/\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[(".gitignore", Some("target/\n"))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[("a", Some("a\n"))]);
     repo.edit(&commit);
@@ -356,7 +356,7 @@ async fn a_new_write_of_the_same_jj_state_returns_nothing() {
 #[tokio::test]
 async fn a_symlink_to_a_directory_is_a_file_for_the_gitignore_patterns() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[(".gitignore", Some("target/\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[(".gitignore", Some("target/\n"))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);
@@ -373,7 +373,7 @@ async fn a_symlink_to_a_directory_is_a_file_for_the_gitignore_patterns() {
 #[tokio::test]
 async fn the_descendants_of_the_working_copy_commit_start_from_the_snapshot() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("s", Some("1\n2\n3\n4\n5\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("s", Some("1\n2\n3\n4\n5\n"))]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     let child = repo.commit(&[&working_copy], "child", &[("s", Some("C\n2\n3\n4\n5\n"))]);
@@ -476,7 +476,7 @@ async fn an_incremental_snapshot_equals_a_full_one() {
 
     let mut repo = TestRepo::init();
     let mut trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("a", Some("1\n")), ("b", Some("b\n"))],
     );
@@ -597,7 +597,7 @@ async fn a_symlinked_gitignore_ignores_nothing() {
 #[tokio::test]
 async fn a_descendant_shows_its_change_again_after_the_working_copy_matched_it() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("s", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("s", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     let child = repo.commit(&[&working_copy], "child", &[("s", Some("2\n"))]);
@@ -677,7 +677,7 @@ async fn an_operation_before_the_first_snapshot_is_noticed_without_a_notificatio
 #[tokio::test]
 async fn an_operation_whose_notification_was_dropped_loads_with_the_next_notification() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);
@@ -728,7 +728,7 @@ async fn another_range_shows_jj_record_until_the_next_notification_takes_a_snaps
 async fn a_grandchild_below_a_conflict_shows_the_files_of_a_full_snapshot() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("x", Some("base\n")), ("z", Some("z\n"))],
     );
@@ -765,7 +765,7 @@ async fn a_grandchild_below_a_conflict_shows_the_files_of_a_full_snapshot() {
 async fn a_conflicted_grandchild_below_a_new_conflict_shows_the_files_of_a_full_snapshot() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("x", Some("base\n")), ("p", Some("p\n"))],
     );
@@ -810,7 +810,7 @@ async fn a_conflicted_grandchild_below_a_new_conflict_shows_the_files_of_a_full_
 #[tokio::test]
 async fn a_conflict_of_a_rebased_descendant_has_the_labels_that_jj_gives_it() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("x", Some("base\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("x", Some("base\n"))]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     let child = repo.commit(&[&working_copy], "child", &[("x", Some("child\n"))]);
@@ -862,7 +862,7 @@ async fn a_file_written_on_top_of_a_conflict_is_a_file() {
 async fn a_snapshot_finds_a_file_that_the_agent_renamed(#[case] notification: Notification) {
     let lines: String = (1..=10).map(|line| format!("line {line}\n")).collect();
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("old", Some(&lines))]);
+    let trunk = repo.commit(&[], "trunk", &[("old", Some(&lines))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);
@@ -901,7 +901,7 @@ async fn a_snapshot_finds_a_file_that_the_agent_renamed(#[case] notification: No
 async fn a_later_snapshot_shows_the_copies_that_the_last_tracking_found() {
     let lines: String = (1..=10).map(|line| format!("line {line}\n")).collect();
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("old", Some(&lines))]);
+    let trunk = repo.commit(&[], "trunk", &[("old", Some(&lines))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[]);
     repo.edit(&commit);

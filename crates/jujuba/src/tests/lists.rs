@@ -275,7 +275,7 @@ async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_
 #[tokio::test(flavor = "multi_thread")]
 async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("a.rs", Some("fn a() {}\n"))]);
     let second = repo.commit(&[&first], "second", &[("b.rs", Some("fn b() {}\n"))]);
@@ -427,7 +427,7 @@ async fn the_wheel_moves_a_list_s_cursor() {
 async fn r_on_items_in_several_commits_marks_each_of_them() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[("f", Some(&numbered_lines(1..=40, &[])))],
     );

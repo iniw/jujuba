@@ -8,7 +8,7 @@ use crate::{
 /// A trunk, and a branch of a change `parent` with a change `child` on it, which writes another file.
 fn branch() -> (TestRepo, Commit, Commit, Commit) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let parent = repo.commit(&[&trunk], "parent", &[("a", Some("a\n"))]);
     let child = repo.commit(&[&parent], "child", &[("b", Some("b\n"))]);

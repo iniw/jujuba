@@ -520,7 +520,7 @@ async fn repeated_y_changes_nothing_after_the_first() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cc_inside_an_entry_without_text_opens_the_comment_that_it_wrote_there(#[case] select: &str) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "", &[("empty", Some(""))]);
     repo.edit(&commit);

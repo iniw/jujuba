@@ -37,7 +37,10 @@ pub(crate) fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Span {
         return Span::new();
     }
     // The calendar units need a time zone, and the age reads the same in any.
-    let (then, now) = (then.to_zoned(TimeZone::UTC), now.to_zoned(TimeZone::UTC));
+    let (then, now) = (
+        then.to_zoned_datetime(TimeZone::UTC),
+        now.to_zoned_datetime(TimeZone::UTC),
+    );
     let Ok(age) = now.until((Unit::Year, &then)) else {
         return Span::new();
     };

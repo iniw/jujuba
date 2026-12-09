@@ -5,7 +5,7 @@ use repo_fixture::TestRepo;
 pub(super) fn stack() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("src/lib.rs", Some("fn a() {}\n"))]);
+        let trunk = repo.commit(&[], "trunk", &[("src/lib.rs", Some("fn a() {}\n"))]);
         repo.set_trunk(&trunk);
         let first = repo.commit(
             &[&trunk],
@@ -25,7 +25,7 @@ pub(super) fn stack() -> TestRepo {
 pub(super) fn round_trips() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("src/a.rs", Some(&lines(&[])))]);
+        let trunk = repo.commit(&[], "trunk", &[("src/a.rs", Some(&lines(&[])))]);
         repo.set_trunk(&trunk);
         let first = repo.commit(
             &[&trunk],
@@ -65,7 +65,7 @@ pub(super) fn spaced_hunks() -> TestRepo {
                 .collect::<String>()
         };
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some(&text(false)))]);
+        let trunk = repo.commit(&[], "trunk", &[("f", Some(&text(false)))]);
         repo.set_trunk(&trunk);
         let older = repo.commit(&[&trunk], "older", &[("g", Some("g\n"))]);
         let commit = repo.commit(&[&older], "spaced hunks", &[("f", Some(&text(true)))]);
@@ -78,7 +78,7 @@ pub(super) fn spaced_hunks() -> TestRepo {
 /// A repository whose working-copy commit, on `trunk()`, adds the file at `path` with `content`.
 pub(super) fn one_file(path: &str, content: &str) -> TestRepo {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "one file", &[(path, Some(content))]);
     repo.edit(&commit);
@@ -90,7 +90,7 @@ pub(super) fn one_file(path: &str, content: &str) -> TestRepo {
 pub(super) fn two_files() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let commit = repo.commit(
             &[&trunk],
@@ -107,7 +107,7 @@ pub(super) fn two_files() -> TestRepo {
 pub(super) fn three_files() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let commit = repo.commit(
             &[&trunk],
@@ -124,7 +124,7 @@ pub(super) fn three_files() -> TestRepo {
 pub(super) fn two_hunks() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some(&lines(&[])))]);
+        let trunk = repo.commit(&[], "trunk", &[("f", Some(&lines(&[])))]);
         repo.set_trunk(&trunk);
         let commit = repo.commit(
             &[&trunk],
@@ -142,7 +142,7 @@ pub(super) fn two_hunks() -> TestRepo {
 pub(super) fn three_commits() -> (TestRepo, [String; 3]) {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let oldest = repo.commit(&[&trunk], "oldest", &[("o", Some("o\n"))]);
         let middle = repo.commit(&[&oldest], "middle", &[("m", Some("m\n"))]);
@@ -165,7 +165,7 @@ pub(super) fn rewritten_commit() -> TestRepo {
 
 pub(super) fn build_rewritten_commit() -> TestRepo {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("a", Some("1\n"))]);
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
     let rewritten = repo.rewrite(&first, &[("b", Some("added later\n"))]);
@@ -190,7 +190,7 @@ pub(super) fn series() -> TestRepo {
                 .join("")
         };
         let trunk = repo.commit(
-            &[&repo.root_commit()],
+            &[],
             "trunk",
             &[("lib.rs", Some(&lines("lib", 20, &[])))],
         );
@@ -242,7 +242,7 @@ pub(super) fn series() -> TestRepo {
 /// A repository whose working-copy commit changes `src/lib.rs` from `old` to `new`.
 pub(super) fn rust_change(old: &str, new: &str) -> TestRepo {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("src/lib.rs", Some(old))]);
+    let trunk = repo.commit(&[], "trunk", &[("src/lib.rs", Some(old))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "change", &[("src/lib.rs", Some(new))]);
     repo.edit(&commit);
@@ -277,7 +277,7 @@ fn rust_commits(files: usize, lines: usize, descriptions: &[&str]) -> TestRepo {
     };
     let paths = (0..files).map(|file| format!("src/f{file:02}.rs")).collect_vec();
     let mut repo = TestRepo::init();
-    let mut parent = repo.root_commit();
+    let mut parent = None;
     for (version, description) in ["trunk"].iter().chain(descriptions).enumerate() {
         let contents = (0..files).map(|file| content(file, version)).collect_vec();
         let changes = paths
@@ -285,12 +285,13 @@ fn rust_commits(files: usize, lines: usize, descriptions: &[&str]) -> TestRepo {
             .zip(&contents)
             .map(|(path, content)| (path.as_str(), Some(content.as_str())))
             .collect_vec();
-        parent = repo.commit(&[&parent], description, &changes);
+        let commit = repo.commit(parent.as_ref().as_slice(), description, &changes);
         if version == 0 {
-            repo.set_trunk(&parent);
+            repo.set_trunk(&commit);
         }
+        parent = Some(commit);
     }
-    repo.edit(&parent);
+    repo.edit(&parent.expect("the fixture has at least the trunk commit"));
 
     repo
 }
@@ -305,7 +306,7 @@ pub(super) fn rewritten_rust_files() -> TestRepo {
     };
     let mut repo = TestRepo::init();
     let trunk = repo.commit(
-        &[&repo.root_commit()],
+        &[],
         "trunk",
         &[
             ("src/a.rs", Some(&content("a", 0))),
@@ -331,7 +332,7 @@ pub(super) fn rewritten_rust_files() -> TestRepo {
 pub(super) fn rust_stack() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let mut parent = trunk;
         for index in 0..12 {
@@ -352,7 +353,7 @@ pub(super) fn changed_lines() -> TestRepo {
         let changed = CHANGED.collect_vec();
         let mut repo = TestRepo::init();
         let trunk = repo.commit(
-            &[&repo.root_commit()],
+            &[],
             "trunk",
             &[
                 ("a", Some(&numbered_lines(1..=30, &[]))),
@@ -383,7 +384,7 @@ pub(super) const CHANGED: std::ops::RangeInclusive<usize> = 60..=100;
 pub(super) fn added_then_removed() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("f", Some(&lines(&[])))]);
+        let trunk = repo.commit(&[], "trunk", &[("f", Some(&lines(&[])))]);
         repo.set_trunk(&trunk);
         let first = repo.commit(
             &[&trunk],
@@ -403,7 +404,7 @@ pub(super) fn added_then_removed() -> TestRepo {
 pub(super) fn folders() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let commit = repo.commit(
             &[&trunk],
@@ -424,7 +425,7 @@ pub(super) fn folders() -> TestRepo {
 /// A repository whose working-copy commit makes `changes` on top of a trunk with the file `old`.
 pub(super) fn renaming(changes: &[(&str, Option<&str>)]) -> TestRepo {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[("old", Some(&ten_lines("old")))]);
+    let trunk = repo.commit(&[], "trunk", &[("old", Some(&ten_lines("old")))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "rename", changes);
     repo.edit(&commit);

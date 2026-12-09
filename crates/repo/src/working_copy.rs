@@ -8,7 +8,7 @@ use std::{
 };
 
 use futures::StreamExt as _;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jj_lib::{
     backend::BackendError,
     fsmonitor::FsmonitorSettings,
@@ -42,7 +42,7 @@ pub struct WorkingCopy {
 #[derive(Clone, Debug)]
 pub enum WorkingCopyFiles {
     /// A snapshot of the files in the working copy, taken at `taken_at`.
-    Snapshot { taken_at: Zoned },
+    Snapshot { taken_at: ZonedDateTime },
 
     /// jj's record, because no snapshot was taken since the stack loaded, as after
     /// [`Workspace::open_live`](crate::Workspace::open_live) or [`LiveStack::set_range`](crate::LiveStack::set_range).
@@ -125,7 +125,7 @@ pub(crate) struct Snapshot {
     /// The tree of the files in the working copy.
     pub(crate) tree: MergedTree,
 
-    pub(crate) taken_at: Zoned,
+    pub(crate) taken_at: ZonedDateTime,
 
     /// The paths whose files differ between `base` and `tree`. The next snapshot starts from jj's state again, so it
     /// must examine them again, even when they didn't change since.
@@ -353,7 +353,7 @@ impl Workspace {
             tree_state = load(fsmonitor_settings(&changed_in_jj))?;
         }
 
-        let taken_at = Zoned::now();
+        let taken_at = ZonedDateTime::now();
 
         // The snapshot runs on one of the snapshot threads, so that the jobs that it spawns go to them too. A thread of
         // rayon that waits for its jobs runs other jobs meanwhile, which may be another snapshot, so the snapshot runs

@@ -12,7 +12,7 @@ use crate::{Config, OpenError, Workspace, test_support::open};
 #[tokio::test]
 async fn a_workspace_opens_from_a_directory_inside_it() {
     let mut repo = TestRepo::init();
-    let commit = repo.commit(&[&repo.root_commit()], "commit", &[("dir/a", Some("a\n"))]);
+    let commit = repo.commit(&[], "commit", &[("dir/a", Some("a\n"))]);
     repo.edit(&commit);
 
     let workspace = open(&repo.root().join("dir")).await;
@@ -23,7 +23,7 @@ async fn a_workspace_opens_from_a_directory_inside_it() {
 #[tokio::test]
 async fn a_workspace_colocated_with_a_git_worktree_opens() {
     let mut repo = TestRepo::init();
-    let root_commit = repo.root_commit();
+    let root_commit = repo.root_commit().await;
     let root = repo.add_workspace("second", &root_commit);
 
     let workspace = open(&root).await;

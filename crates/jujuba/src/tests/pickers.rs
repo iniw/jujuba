@@ -150,7 +150,7 @@ async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack()
 /// with one commit of its own on `trunk()` below its working-copy commit.
 fn long_stack_and_a_short_one() -> (TestRepo, std::path::PathBuf) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+    let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
     let mut parent = trunk.clone();
     for number in 1..=6 {
@@ -227,7 +227,7 @@ async fn the_branch_picker_selects_the_branch_under_review_in_its_place() {
 fn stacked_branches() -> (TestRepo, [repo_fixture::Commit; 4]) {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
-        let trunk = repo.commit(&[&repo.root_commit()], "trunk", &[]);
+        let trunk = repo.commit(&[], "trunk", &[]);
         repo.set_trunk(&trunk);
         let lower_1 = repo.commit(&[&trunk], "lower 1", &[("l1", Some("1\n"))]);
         let lower_2 = repo.commit(&[&lower_1], "lower 2", &[("l2", Some("2\n"))]);
