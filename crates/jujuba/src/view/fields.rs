@@ -436,6 +436,32 @@ pub(crate) fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Sty
     kept
 }
 
+/// The trailing graphemes of `spans` that fit in `width` columns with a marker at their start.
+pub(crate) fn cut_start<'a>(
+    spans: impl DoubleEndedIterator<Item = (&'a str, Style)>,
+    width: usize,
+) -> impl Iterator<Item = (&'a str, Style)> {
+    let mut room = width.saturating_sub(CUT.width());
+    let mut kept = Vec::new();
+    for (text, style) in spans.rev() {
+        let mut start = text.len();
+        for (index, grapheme) in text.grapheme_indices(true).rev() {
+            let width = grapheme.width();
+            if width > room {
+                break;
+            }
+            room -= width;
+            start = index;
+        }
+        kept.push((&text[start..], style));
+        if start > 0 {
+            break;
+        }
+    }
+    kept.push((CUT, theme::DIM));
+    kept.into_iter().rev()
+}
+
 /// `spans`, of parts apart by separators, as [`Field::stack`] makes them, cut to `width` columns, with their last parts
 /// dropped and the marker in their place, if they are wider. The first part stays, however narrow `width` is.
 fn cut_last_parts(mut spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Style)> {

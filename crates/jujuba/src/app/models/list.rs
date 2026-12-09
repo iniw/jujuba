@@ -98,8 +98,8 @@ impl ListRow {
         ]
     }
 
-    /// The cells of a comment: its commits, its place, whether it is open or was sent, and its first line. A range of
-    /// several commits shows as the change IDs of its ends, such as `lwrp..ypyp`.
+    /// The cells of a comment: its commits, its status, its place, and its first line. A range of several commits
+    /// shows as the change IDs of its ends, such as `lwrp..ypyp`.
     fn comment_cells(app: &App, comment: &Comment) -> Vec<ListCell> {
         let commits = &comment.commits;
         let place: Cow<'static, str> = match &comment.target {
@@ -127,19 +127,22 @@ impl ListRow {
         let state = match (comment.sent, is_outdated) {
             (false, _) => ("open", ListPart::Open),
             (true, false) => ("sent", ListPart::Secondary),
-            (true, true) => ("sent · lines changed", ListPart::Outdated),
+            (true, true) => ("sent · changed", ListPart::Outdated),
         };
         let first_line = comment.body.as_ref().lines().next().unwrap_or_default();
         let commits = match commits.is_one() {
             true => ListCell::commit(commits.newest(), app.commit_model(commits.newest())),
             false => ListCell::range(app, commits.oldest(), commits.newest()),
         };
+        let place_part = match comment.target {
+            CommentTarget::Directory(_) => ListPart::Directory,
+            _ => ListPart::Secondary,
+        };
 
-        // The first line is cut before the state drops, since a cut text keeps its meaning.
         vec![
             commits,
-            ListCell::new([(place, ListPart::Secondary)]),
             ListCell::new([(state.0.into(), state.1)]),
+            ListCell::new([(place, place_part)]).cutting(),
             ListCell::new([(first_line.to_owned().into(), ListPart::Text)]).cutting(),
         ]
     }
@@ -498,6 +501,9 @@ pub enum ListPart {
 
     /// What says where the item is or how old it is, which shows less prominent.
     Secondary,
+
+    /// A folder path, whose last component identifies the folder when the path is cut.
+    Directory,
 
     /// The mark of the version that the user reviewed.
     Reviewed,

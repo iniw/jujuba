@@ -116,7 +116,7 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("c.rs:1 open"))
+            .any(|line| line.row.plain_text().contains("open c.rs:1"))
     })
     .await;
 

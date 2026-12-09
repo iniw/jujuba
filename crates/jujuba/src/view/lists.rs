@@ -72,9 +72,17 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
                 text::write_spans(buffer, area, spans(cell));
                 return;
             }
-            let owned = spans(cell).map(|(text, style)| (text.to_owned(), style)).collect();
-            let cut = fields::cut(owned, width);
-            text::write_spans(buffer, area, cut.iter().map(|(text, style)| (text.as_str(), *style)));
+            if cell
+                .text
+                .first()
+                .is_some_and(|piece| piece.kind.part == ListPart::Directory)
+            {
+                text::write_spans(buffer, area, fields::cut_start(spans(cell), width));
+            } else {
+                let owned = spans(cell).map(|(text, style)| (text.to_owned(), style)).collect();
+                let cut = fields::cut(owned, width);
+                text::write_spans(buffer, area, cut.iter().map(|(text, style)| (text.as_str(), *style)));
+            }
         };
         let mut cells = line.row.cells.iter();
         if let Some(cell) = cells.next() {
@@ -180,13 +188,13 @@ fn header_fields(header: &ListHeader<'_>) -> Vec<Field> {
 }
 
 /// The spans of `cell`, in the styles of its parts.
-fn spans(cell: &ListCell) -> impl Iterator<Item = (&str, Style)> {
+fn spans(cell: &ListCell) -> impl DoubleEndedIterator<Item = (&str, Style)> {
     cell.text.iter().map(|piece| {
         let style = match piece.kind.part {
             ListPart::ChangePrefix => theme::CHANGE_PREFIX,
             ListPart::ChangeRest => theme::CHANGE_REST,
             ListPart::Text => Style::new(),
-            ListPart::Secondary => theme::DIM,
+            ListPart::Secondary | ListPart::Directory => theme::DIM,
             ListPart::Reviewed => theme::REVIEWED,
             ListPart::Open => theme::COMMENT,
             ListPart::Outdated => theme::PARTIAL,

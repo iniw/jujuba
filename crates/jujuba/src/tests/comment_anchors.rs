@@ -47,7 +47,7 @@ async fn a_comment_located_in_an_older_stack_is_located_again_in_the_newer_one()
     assert!(
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("f:18 open"))
+            .any(|line| line.row.plain_text().contains("open f:18"))
     );
 
     // The agent adds three lines above, and the test holds back where the worker located the comment.
@@ -76,7 +76,7 @@ async fn a_comment_located_in_an_older_stack_is_located_again_in_the_newer_one()
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("f:23 open"))
+            .any(|line| line.row.plain_text().contains("open f:23"))
     })
     .await;
 }
@@ -95,7 +95,7 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
     app.keys(["sc"]).await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert!(
-        rows.iter().any(|row| row.contains("f:3 open")) && rows.iter().any(|row| row.contains("f:7 open")),
+        rows.iter().any(|row| row.contains("open f:3")) && rows.iter().any(|row| row.contains("open f:7")),
         "{rows:?}"
     );
     app.keys(["<esc>"]).await;
@@ -112,8 +112,8 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
         let outdated = app
             .comments()
             .any(|model| model.comment.body.as_ref() == "Goes away." && model.is_outdated);
-        rows.iter().any(|row| row.contains("f:5 open"))
-            && rows.iter().any(|row| row.contains("f:7 open"))
+        rows.iter().any(|row| row.contains("open f:5"))
+            && rows.iter().any(|row| row.contains("open f:7"))
             && outdated
     };
     app.keys(["sc"]).await;
@@ -209,7 +209,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
             && app
                 .list_panel()
                 .lines()
-                .any(|line| line.row.plain_text().contains("new open"))
+                .any(|line| line.row.plain_text().contains("open new"))
     })
     .await;
 
@@ -220,7 +220,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("new open"))
+            .any(|line| line.row.plain_text().contains("open new"))
     })
     .await;
 
@@ -232,7 +232,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
             && app
                 .list_panel()
                 .lines()
-                .any(|line| line.row.plain_text().contains("newer open"))
+                .any(|line| line.row.plain_text().contains("open newer"))
     })
     .await;
     app.keys(["H"]).await;
@@ -240,7 +240,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("newer open"))
+            .any(|line| line.row.plain_text().contains("open newer"))
     })
     .await;
 }
@@ -258,7 +258,7 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     assert!(
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("added:1 open"))
+            .any(|line| line.row.plain_text().contains("open added:1"))
     );
 
     // The agent moves the file, and changes another of its lines, so the commit adds it at the new path.
@@ -268,7 +268,7 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("moved:1 open"))
+            .any(|line| line.row.plain_text().contains("open moved:1"))
     })
     .await;
 
@@ -279,7 +279,7 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
-            .any(|line| line.row.plain_text().contains("moved:1 open"))
+            .any(|line| line.row.plain_text().contains("open moved:1"))
     })
     .await;
 }
