@@ -203,7 +203,7 @@ static EXTEND: &[Binding] = &[
 ];
 
 static LISTS_MENU: &[Binding] = &[
-    Binding::new(Key::char('u'), &[Action::OpenList(ListKind::Unreviewed)]),
+    Binding::new(Key::char('r'), &[Action::OpenList(ListKind::Unreviewed)]),
     Binding::new(Key::char('c'), &[Action::OpenList(ListKind::Comments)]),
     Binding::new(Key::char('e'), &[Action::OpenList(ListKind::Evolution)]),
     Binding::new(Key::char('/'), &[Action::OpenList(ListKind::Search)]),
