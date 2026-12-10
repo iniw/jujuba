@@ -17,7 +17,7 @@ use review::CommentId;
 
 use crate::{
     app::{
-        App, CommentedRow, DocumentKey, Pane, PaneVisibility, Selection, ViewOptions, document::Window,
+        App, CommentedRow, DocumentKey, Pane, PaneVisibility, Selection, TargetId, ViewOptions, document::Window,
         selection::Scope,
     },
     commits::{CommitModel, Revision},
@@ -393,7 +393,7 @@ pub(crate) enum FilesLineRef {
     Separator,
 
     /// A comment, under the row that it is on.
-    Comment { owner: usize, id: CommentId },
+    Comment { owner: usize, id: TargetId },
 }
 
 /// The lines of the stack pane as the app built them last, which it builds again only when what they show changes: the
@@ -659,6 +659,7 @@ impl App {
 
         let comment = self
             .listed_comment()
+            .and_then(|id| self.comments.first_target(id))
             .and_then(|id| layout.comment_rows(id))
             .map(in_window);
 
@@ -842,9 +843,13 @@ impl App {
                 Part::Folder(folder) => Some(CommentedRow::Folder(folder.key())),
             };
             if let Some(ids) = commented.and_then(|commented| comments.remove(&commented)) {
-                for id in ids {
+                for target in ids {
+                    let id = target.comment;
                     rows.comment_lines.entry(id).or_insert(rows.lines.len());
-                    rows.lines.push(FilesLineRef::Comment { owner: index, id });
+                    rows.lines.push(FilesLineRef::Comment {
+                        owner: index,
+                        id: target,
+                    });
                 }
             }
         }

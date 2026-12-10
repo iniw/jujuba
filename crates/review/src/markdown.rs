@@ -20,8 +20,8 @@ mod tests;
 ///   as a token, the line and the column where the text starts, counted in characters from 1, such as `src/x.rs:41:9`.
 ///
 /// A comment on a description also quotes the text as it was when the comment was written. The heading of an outdated
-/// comment says that its lines changed, and gives the place that the comment was written on, because the comment has
-/// no current place. The comments come in the order of [`in_stack_order`].
+/// comment gives the original location and text. A comment on multiple targets lists their locations before its
+/// body. The comments come in the order of [`in_stack_order`].
 ///
 /// ````markdown
 /// # Review of kxqzvrmn
@@ -42,27 +42,42 @@ pub struct Markdown<'a> {
     /// The position of each commit of the stack, newest first.
     stack: HashMap<&'a ChangeId, usize, foldhash::fast::RandomState>,
 
-    /// The comments, in the order that the Markdown lists them, each with whether it is outdated.
-    comments: Vec<(&'a Comment, bool)>,
+    /// The comments in output order, with the location and status of each target.
+    comments: Vec<(&'a Comment, Vec<MarkdownTarget<'a>>)>,
+}
+
+/// The location to show for a target in the Markdown.
+#[derive(Clone, Copy, Debug)]
+pub struct MarkdownTarget<'a> {
+    pub target: &'a CommentTarget,
+    pub outdated: bool,
 }
 
 impl<'a> Markdown<'a> {
     /// The Markdown of `comments`. `stack` holds the commits under review, newest first, and gives the headings the
     /// numbers of commits. Comments on ranges with an end that isn't in `stack` come last. `position` orders the
-    /// comments on text, as for [`in_stack_order`], and `is_outdated` says which comments on text are outdated.
+    /// comments on text, as for [`in_stack_order`], and `target` gives the location and status of each target.
     pub fn new<P: Ord>(
         stack: &[&'a ChangeId],
         comments: impl IntoIterator<Item = &'a Comment>,
         position: impl Fn(&Comment) -> P,
-        is_outdated: impl Fn(&Comment) -> bool,
+        target: impl Fn(&'a Comment, usize) -> MarkdownTarget<'a>,
     ) -> Self {
         let comments = in_stack_order(stack.iter().copied(), comments, position);
 
         Self {
-            stack: (0..).zip(stack.iter().copied()).map(|(position, change)| (change, position)).collect(),
+            stack: (0..)
+                .zip(stack.iter().copied())
+                .map(|(position, change)| (change, position))
+                .collect(),
             comments: comments
                 .into_iter()
-                .map(|comment| (comment, is_outdated(comment)))
+                .map(|comment| {
+                    (
+                        comment,
+                        (0..comment.targets.len()).map(|index| target(comment, index)).collect(),
+                    )
+                })
                 .collect(),
         }
     }
@@ -100,54 +115,37 @@ impl fmt::Display for Markdown<'_> {
                 }
             }
 
-            for &(comment, outdated) in comments {
+            for (comment, targets) in comments {
                 writeln!(f)?;
 
-                match &comment.target {
-                    CommentTarget::Commits if commits.is_one() => writeln!(f, "## Commit\n")?,
-                    CommentTarget::Commits => writeln!(f, "## Commits\n")?,
-                    CommentTarget::Description { change, anchor, .. } => {
-                        write!(f, "## Description")?;
-                        if !commits.is_one() {
-                            write!(f, " of {}", short(change))?;
-                        }
-                        if outdated {
-                            write!(f, " (lines changed, was {})", PlaceInWords(anchor))?;
-                        }
-                        writeln!(f, "\n")?;
-
-                        for line in anchor.snippet() {
-                            if line.is_empty() {
-                                writeln!(f, ">")?;
-                            } else {
-                                writeln!(f, "> {line}")?;
-                            }
-                        }
-
+                if let [target] = targets.as_slice() {
+                    write!(f, "## ")?;
+                    target.write_location(f, commits.is_one())?;
+                    writeln!(f, "\n")?;
+                    match target.target {
+                        CommentTarget::Description { anchor, .. } => write_snippet(f, anchor)?,
+                        CommentTarget::Text { anchor, .. } if target.outdated => write_snippet(f, anchor)?,
+                        _ => {}
+                    }
+                } else {
+                    writeln!(f, "## Comment on {} locations\n", targets.len())?;
+                    for target in targets {
+                        write!(f, "- ")?;
+                        target.write_location(f, commits.is_one())?;
                         writeln!(f)?;
-                    }
-                    CommentTarget::Directory(path) => {
-                        writeln!(f, "## {}/\n", Escaped(path.as_ref()))?;
-                    }
-                    CommentTarget::File { path, .. } => writeln!(f, "## {}\n", Escaped(path.as_ref()))?,
-                    CommentTarget::Text { path, side, anchor, .. } => {
-                        let heading = Escaped(path.as_ref());
-                        let removed = if *side == Side::Old { "removed text, " } else { "" };
-
-                        if outdated {
-                            writeln!(
-                                f,
-                                "## {heading} ({removed}lines changed, was {})\n",
-                                PlaceInWords(anchor)
-                            )?;
-                        } else {
-                            write!(f, "## {heading}:{}", Place(anchor))?;
-                            if *side == Side::Old {
-                                write!(f, " (removed text)")?;
+                        if target.outdated
+                            && let Some(anchor) = target.target.anchor()
+                        {
+                            let mut lines = anchor.snippet();
+                            for line in lines.by_ref().take(3) {
+                                writeln!(f, "  > {line}")?;
                             }
-                            writeln!(f, "\n")?;
+                            if lines.next().is_some() {
+                                writeln!(f, "  > …")?;
+                            }
                         }
                     }
+                    writeln!(f)?;
                 }
 
                 writeln!(f, "{}", comment.body)?;
@@ -156,6 +154,54 @@ impl fmt::Display for Markdown<'_> {
 
         Ok(())
     }
+}
+
+impl MarkdownTarget<'_> {
+    fn write_location(&self, f: &mut fmt::Formatter<'_>, one_commit: bool) -> fmt::Result {
+        match self.target {
+            CommentTarget::Commits if one_commit => write!(f, "Commit"),
+            CommentTarget::Commits => write!(f, "Commits"),
+            CommentTarget::Description { change, anchor, .. } => {
+                write!(f, "Description")?;
+                if !one_commit {
+                    write!(f, " of {}", short(change))?;
+                }
+                if self.outdated {
+                    write!(f, " (outdated, originally {})", PlaceInWords(anchor))?;
+                }
+
+                Ok(())
+            }
+            CommentTarget::Directory(path) => write!(f, "{}/", Escaped(path.as_ref())),
+            CommentTarget::File { path } => write!(f, "{}", Escaped(path.as_ref())),
+            CommentTarget::Text { path, side, anchor, .. } => {
+                let path = Escaped(path.as_ref());
+                if self.outdated {
+                    let removed = if *side == Side::Old { "removed text, " } else { "" };
+                    write!(f, "{path} ({removed}outdated, originally {})", PlaceInWords(anchor))
+                } else {
+                    write!(f, "{path}:{}", Place(anchor))?;
+                    if *side == Side::Old {
+                        write!(f, " (removed text)")?;
+                    }
+
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+fn write_snippet(f: &mut fmt::Formatter<'_>, anchor: &Anchor) -> fmt::Result {
+    for line in anchor.snippet() {
+        if line.is_empty() {
+            writeln!(f, ">")?;
+        } else {
+            writeln!(f, "> {line}")?;
+        }
+    }
+
+    writeln!(f)
 }
 
 /// The place of an anchored text, as a heading names it after the path: its lines, such as `9` or `9-11`, or for text

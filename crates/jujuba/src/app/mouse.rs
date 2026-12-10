@@ -118,7 +118,7 @@ impl App {
                         commit,
                         item: Item::Comment { slot, .. },
                         ..
-                    } => self.comment_node(self.layout().comment(commit, slot).id),
+                    } => self.comment_node_in(self.document(), self.layout().comment(commit, slot).id),
                     // Side by side, the right half of a row shows the line of the new side.
                     _ => document.node_at(row, position.x >= body.x + body.width / 2),
                 }

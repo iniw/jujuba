@@ -202,7 +202,7 @@ impl<'a> PaneModel for FilesPane<'a> {
                         .map_or(0, |file| lines.model.files()[file].path.depth()),
                     Part::Node(_) => 0,
                 },
-                comment: PaneComment::new(self.app, id, 0)?,
+                comment: PaneComment::at(self.app, id, 0)?,
             },
         })
     }

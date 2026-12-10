@@ -32,9 +32,13 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     // The files pane counts the file's reviewed hunks.
     assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
     assert!(
-        app.diff_pane()
-            .lines()
-            .all(|line| !matches!(line.item, DiffItem::HunkHeader { is_reviewed: Some(true), .. })),
+        app.diff_pane().lines().all(|line| !matches!(
+            line.item,
+            DiffItem::HunkHeader {
+                is_reviewed: Some(true),
+                ..
+            }
+        )),
         "the shown hunk of b.rs is still unreviewed"
     );
     assert_eq!(app.review_progress(), Progress::known(1, 3));
@@ -101,11 +105,13 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
     assert_eq!(selection.head.after_commit(), [PathStep::Description]);
-    assert!(
-        app.diff_pane()
-            .lines()
-            .any(|line| matches!(line.item, DiffItem::DescriptionLine { text: "first: add b", .. }))
-    );
+    assert!(app.diff_pane().lines().any(|line| matches!(
+        line.item,
+        DiffItem::DescriptionLine {
+            text: "first: add b",
+            ..
+        }
+    )));
 }
 
 /// A commit without a description has a hunk with one line that says so, but nothing to review there: the

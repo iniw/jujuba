@@ -90,7 +90,7 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
 }
 
 /// `c` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
-/// reopens a sent comment, and warns when the list is empty.
+/// reopens a yanked comment, and warns when the list is empty.
 #[tokio::test(flavor = "multi_thread")]
 async fn c_in_the_comments_list_edits_the_selected_comment() {
     let repo = two_files();
@@ -119,7 +119,7 @@ async fn c_in_the_comments_list_edits_the_selected_comment() {
     app.keys(["<enter>"]).await;
     let comment = app.comments().exactly_one().ok().expect("one comment");
     assert_eq!(comment.comment.body.as_ref(), "first edited again");
-    assert!(!comment.comment.sent);
+    assert!(!comment.comment.yanked);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -274,7 +274,7 @@ async fn cc_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: 
     assert_eq!(app.comments().count(), 0);
 }
 
-/// `cy` yanks the comments that repeated presses of `cd` delete, and marks them sent. On a line, they are the comments
+/// `cy` yanks the comments that repeated presses of `cd` delete, and marks them yanked. On a line, they are the comments
 /// on the line, on its token and on its hunk, but not the one on another line, nor the one on the file, which is at a
 /// level that the diff pane doesn't show. In the files pane, which shows one level, it is only the comment on the file.
 #[rstest]
@@ -314,12 +314,15 @@ async fn cy_yanks_the_comments_that_cd_deletes_one_per_press(#[case] keys: &str,
         "{:?}",
         app.yanked()
     );
-    let sent = app
+    let yanked = app
         .comments()
-        .filter(|model| model.comment.sent)
+        .filter(|model| model.comment.yanked)
         .map(|model| model.comment.body.as_ref())
         .collect_vec();
-    assert!(all.iter().all(|body| sent.contains(body) == reached.contains(body)), "{sent:?}");
+    assert!(
+        all.iter().all(|body| yanked.contains(body) == reached.contains(body)),
+        "{yanked:?}"
+    );
 
     for _ in reached {
         app.keys(["cd"]).await;
@@ -330,7 +333,8 @@ async fn cy_yanks_the_comments_that_cd_deletes_one_per_press(#[case] keys: &str,
     assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoComments)));
     let remaining = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert!(
-        all.iter().all(|body| remaining.contains(body) != reached.contains(body)),
+        all.iter()
+            .all(|body| remaining.contains(body) != reached.contains(body)),
         "{remaining:?}"
     );
 }
@@ -362,7 +366,7 @@ async fn a_yank_sends_the_comments_only_when_a_clipboard_took_them(#[case] termi
     app.keys(["scy"]).await;
 
     assert_eq!(
-        app.comments().next().map(|model| model.comment.sent),
+        app.comments().next().map(|model| model.comment.yanked),
         Some(!terminal_fails)
     );
     let expected = if terminal_fails {
@@ -420,7 +424,7 @@ async fn each_yank_result_applies_to_its_own_comments(#[case] first_succeeds: bo
 
     let statuses = app
         .comments()
-        .map(|model| (model.comment.body.as_ref(), model.comment.sent))
+        .map(|model| (model.comment.body.as_ref(), model.comment.yanked))
         .sorted_unstable()
         .collect_vec();
     assert_eq!(
@@ -464,10 +468,10 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
 
     let comment = app.comments().exactly_one().ok().expect("one comment").comment;
     assert_eq!(comment.body.as_ref(), "Original edited");
-    assert!(!comment.sent);
+    assert!(!comment.yanked);
 }
 
-/// A `y` on comments that an earlier `y` sent yanks them again and changes nothing else: the comments stay sent in the
+/// A `y` on comments that an earlier `y` yanked yanks them again and changes nothing else: the comments stay yanked in the
 /// list and under their lines, the list stays on them, and one `u` still reopens them.
 #[tokio::test(flavor = "multi_thread")]
 async fn repeated_y_changes_nothing_after_the_first() {
@@ -499,17 +503,26 @@ async fn repeated_y_changes_nothing_after_the_first() {
     assert_eq!(app.selection(), first_selection);
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), first_header);
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "On the file." && model.comment.sent));
+    assert!(
+        app.comments()
+            .any(|model| model.comment.body.as_ref() == "On the file." && model.comment.yanked)
+    );
 
     // The repeated yanks recorded nothing to undo, so the second `u` undoes writing the comment on the line.
     app.keys(["u"]).await;
     assert_matches!(
         app.notice(),
-        Some(Notice::Info(Info::Undid(summary))) if summary == "marking 1 comment sent"
+        Some(Notice::Info(Info::Undid(summary))) if summary == "marking 1 comment yanked"
     );
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "On the file." && !model.comment.sent));
+    assert!(
+        app.comments()
+            .any(|model| model.comment.body.as_ref() == "On the file." && !model.comment.yanked)
+    );
     app.keys(["u"]).await;
-    assert!(app.comments().all(|model| model.comment.body.as_ref() != "On the line."));
+    assert!(
+        app.comments()
+            .all(|model| model.comment.body.as_ref() != "On the line.")
+    );
 }
 
 /// An entry without text to comment on only has comments on it as a whole: a commit without a description on the
@@ -575,7 +588,11 @@ async fn a_comment_on_a_commit_or_a_file_shows_under_its_row() {
         &files_lines[file_row + 1],
         FilesLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Rename this file."
     );
-    assert!(app.diff_pane().lines().all(|line| !matches!(line.item, DiffItem::Comment { .. })));
+    assert!(
+        app.diff_pane()
+            .lines()
+            .all(|line| !matches!(line.item, DiffItem::Comment { .. }))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -617,4 +634,59 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
     assert!(editor.reopens());
     assert_eq!(editor.place, "src/a/");
     assert_eq!(editor.textarea.lines(), ["Split this module."]);
+}
+
+#[rstest]
+#[case::files("ljvj", false)]
+#[case::hunks("ljvjl", true)]
+#[tokio::test(flavor = "multi_thread")]
+async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select: &str, #[case] text: bool) {
+    let repo = two_files();
+    let state = tempfile::TempDir::new().unwrap();
+    let mut app = TestApp::launch_in(repo.root(), state.path()).await;
+    app.keys([select]).await;
+    if text {
+        app.keys(["vjj"]).await;
+    }
+    app.write_comment("Use the same default in both places.").await;
+    assert_eq!(app.comments().count(), 1);
+    assert_eq!(app.comments().next().unwrap().comment.targets.len(), 2);
+
+    app = app.restart(repo.root(), state.path()).await;
+    app.keys(["scy"]).await;
+    let [yanked] = app.yanked() else {
+        panic!("expected one yank")
+    };
+    assert!(yanked.contains("## Comment on 2 locations"), "{yanked}");
+    for path in ["a.rs", "b.rs"] {
+        let location = if text {
+            format!("- {path}:1")
+        } else {
+            format!("- {path}")
+        };
+        assert!(yanked.contains(&location), "{yanked}");
+    }
+    assert_eq!(yanked.matches("Use the same default in both places.").count(), 1);
+
+    // The selection can reach the comment from either path but the list has one item.
+    assert_eq!(app.list_panel().header().len, 1);
+    app.keys(["d"]).await;
+    assert_eq!(app.comments().count(), 0);
+    app.keys(["u"]).await;
+    assert_eq!(app.comments().next().unwrap().comment.targets.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_files_range_includes_every_file_under_its_folded_endpoint() {
+    let repo = folders();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["ljjj<bs>jvk"]).await;
+    app.write_comment("Use the same names across these files.").await;
+    app.keys(["scy"]).await;
+
+    let yanked = app.yanked().last().unwrap();
+    for path in ["src/a/x.rs", "src/a/y.rs", "src/b.rs"] {
+        assert!(yanked.contains(&format!("- {path}")), "{yanked}");
+    }
+    assert!(yanked.contains("## Comment on 3 locations"), "{yanked}");
 }

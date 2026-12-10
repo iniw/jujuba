@@ -5,7 +5,10 @@ use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use rstest::rstest;
 use uuid::Uuid;
 
-use crate::{Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, TextLevel, TextVersion, in_stack_order};
+use crate::{
+    Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, TextLevel, TextVersion,
+    in_stack_order,
+};
 
 #[rstest]
 #[case::plain("Why?", Some("Why?"))]
@@ -52,9 +55,9 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
             id: CommentId::generate(),
             commits: ChangeRange::one(change.clone()),
             written_on: CommitId::from("0".repeat(40)),
-            target,
+            targets: CommentTargets::one(target),
             body: Body::new(body).unwrap(),
-            sent: false,
+            yanked: false,
         };
         positions.insert(comment.id, position);
 

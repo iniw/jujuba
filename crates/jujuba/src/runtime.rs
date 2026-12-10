@@ -134,6 +134,7 @@ impl Runtime {
             Effect::DiffFirst(commit) => self.diffs.diff_first(commit),
             Effect::ForgetDiffs(keys) => self.diffs.forget(&keys),
             Effect::Locate(request) => self.diffs.locate(self.outbox.start(), *request),
+            Effect::CheckCommentHead(check) => self.diffs.check_comment_head(self.outbox.start(), *check),
             Effect::FindRewrites(request) => {
                 let job = self.outbox.start();
                 tokio::spawn(async move {

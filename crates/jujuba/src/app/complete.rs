@@ -24,6 +24,7 @@ impl App {
             || self.awaits_rewrites
             || self.awaits_folds()
             || self.comments.awaits_workers()
+            || self.comment_head.awaits_workers()
         {
             return false;
         }

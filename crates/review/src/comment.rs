@@ -23,13 +23,12 @@ pub struct Comment {
     pub written_on: CommitId,
 
     /// What the comment refers to within its commits.
-    pub target: CommentTarget,
+    pub targets: CommentTargets,
 
     pub body: Body,
 
-    /// Whether the user yanked the comment for the agent. A sent comment stays until the user deletes it or marks what
-    /// it is on reviewed.
-    pub sent: bool,
+    /// Whether the user yanked the current body.
+    pub yanked: bool,
 }
 
 /// The ID of a comment: a UUIDv7, so that IDs sort in the order the comments were written, and so that two instances
@@ -98,6 +97,27 @@ impl ChangeRange {
     /// Whether the range is one commit.
     pub fn is_one(&self) -> bool {
         self.0.len() == 1
+    }
+}
+
+/// The locations a comment refers to, in selection order.
+#[derive(Clone, Debug, PartialEq, Eq, derive_more::Deref)]
+#[deref(forward)]
+pub struct CommentTargets(Box<[CommentTarget]>);
+
+impl CommentTargets {
+    pub fn new(targets: impl Into<Box<[CommentTarget]>>) -> Option<Self> {
+        let targets = targets.into();
+
+        (!targets.is_empty()).then_some(Self(targets))
+    }
+
+    pub fn one(target: CommentTarget) -> Self {
+        Self([target].into())
+    }
+
+    pub fn first(&self) -> &CommentTarget {
+        &self.0[0]
     }
 }
 
@@ -205,7 +225,7 @@ pub fn in_stack_order<'c, 's, P: Ord>(
                 _ => (usize::MAX, Reverse(usize::MAX)),
             };
 
-            let section = match &comment.target {
+            let section = match comment.targets.first() {
                 CommentTarget::Commits => Section::Commits,
                 CommentTarget::Directory(path) => Section::File { path, position: None },
                 CommentTarget::Description { change, .. } => Section::Description {

@@ -5,16 +5,19 @@ use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use rstest::rstest;
 
-use crate::{Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, Markdown, TextLevel, TextVersion};
+use crate::{
+    Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, Markdown, MarkdownTarget, TextLevel,
+    TextVersion,
+};
 
 fn comment(change: &ChangeId, target: CommentTarget, body: &str) -> Comment {
     Comment {
         id: CommentId::generate(),
         commits: ChangeRange::one(change.clone()),
         written_on: CommitId::from("0".repeat(40)),
-        target,
+        targets: CommentTargets::one(target),
         body: Body::new(body).unwrap(),
-        sent: false,
+        yanked: false,
     }
 }
 
@@ -56,8 +59,11 @@ fn markdown(stack: &[&ChangeId], comments: &[Comment], outdated: &[&Comment]) ->
     Markdown::new(
         stack,
         comments,
-        |comment| comment.target.anchor().map(|anchor| anchor.range().start),
-        |comment| outdated.contains(&comment),
+        |comment| comment.targets.first().anchor().map(|anchor| anchor.range().start),
+        |comment, index| MarkdownTarget {
+            target: &comment.targets[index],
+            outdated: outdated.contains(&comment),
+        },
     )
     .to_string()
 }
@@ -143,7 +149,7 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
         ),
         comment(&newest, CommentTarget::Commits, "Split this."),
         Comment {
-            sent: true,
+            yanked: true,
             ..comment(&newest, CommentTarget::Commits, "And test it.")
         },
         comment(
@@ -272,21 +278,28 @@ fn an_outdated_comment_says_that_its_lines_changed_and_which_they_were() {
         indoc! {r#"
             # Review of kxqzvrmn
 
-            ## Description (lines changed, was line 2)
+            ## Description (outdated, originally line 2)
 
             > two
 
             Say why.
 
-            ## a.rs (lines changed, was lines 2-3)
+            ## a.rs (outdated, originally lines 2-3)
+
+            > two
+            > three
 
             Why?
 
-            ## b.rs (removed text, lines changed, was line 1)
+            ## b.rs (removed text, outdated, originally line 1)
+
+            > one
 
             Why not?
 
-            ## c.rs (lines changed, was line 2, column 2)
+            ## c.rs (outdated, originally line 2, column 2)
+
+            > wo
 
             Rename it.
         "#}

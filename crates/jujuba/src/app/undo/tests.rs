@@ -4,8 +4,8 @@ use itertools::Itertools as _;
 use model::{ChangeId, CommitId, RepoPath};
 use proptest::prelude::*;
 use review::{
-    Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks, Marks,
-    ReviewedVersion,
+    Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, DescriptionHash, FileMarks,
+    Marks, ReviewedVersion,
 };
 use store::{Store, Write};
 use tempfile::TempDir;
@@ -40,14 +40,14 @@ fn version(version: &str) -> Vec<(ChangeId, ReviewedVersion)> {
     vec![(change(0), ReviewedVersion::new(version.as_bytes()))]
 }
 
-fn comment(body: &str, sent: bool) -> Comment {
+fn comment(body: &str, yanked: bool) -> Comment {
     Comment {
         id: CommentId::generate(),
         commits: ChangeRange::one(change(0)),
         written_on: CommitId::from("0".repeat(40)),
-        target: CommentTarget::Commits,
+        targets: CommentTargets::one(CommentTarget::Commits),
         body: Body::new(body).unwrap(),
-        sent,
+        yanked,
     }
 }
 
@@ -132,11 +132,7 @@ impl Shown {
                 let reviewed = marks.of(&change(index)).expect("the marks are loaded");
                 let hunks = PATHS
                     .iter()
-                    .flat_map(|path| {
-                        (0..HUNKS).map(|hunk| {
-                            reviewed.is_hunk_reviewed(&RepoPath::new(*path), hunk)
-                        })
-                    })
+                    .flat_map(|path| (0..HUNKS).map(|hunk| reviewed.is_hunk_reviewed(&RepoPath::new(*path), hunk)))
                     .collect();
 
                 (
@@ -331,7 +327,7 @@ proptest! {
         steps in proptest::collection::vec(step(), 0..40),
         round_trip in 0..6_usize,
     ) {
-        let initial = vec![comment("open", false), comment("sent", true), comment("third", false)];
+        let initial = vec![comment("open", false), comment("yanked", true), comment("third", false)];
         let mut state = State::with_comments(initial.clone());
         let mut undo = UndoStack::default();
         let mut writes = Vec::new();
@@ -386,10 +382,10 @@ proptest! {
                 Step::Send(indices) => {
                     let ids = indices.into_iter().filter_map(|index| id(&state, index)).collect_vec();
                     let mut review = state.review();
-                    (review.send(&ids).into_iter().collect(), review.into_writes())
+                    (review.yank(&ids).into_iter().collect(), review.into_writes())
                 }
-                Step::Add(sent) => {
-                    let added = comment("added", sent);
+                Step::Add(yanked) => {
+                    let added = comment("added", yanked);
                     state.ids.push(added.id);
                     let mut review = state.review();
                     (vec![review.add(added)], review.into_writes())

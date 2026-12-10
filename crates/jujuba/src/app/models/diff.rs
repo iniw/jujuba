@@ -476,11 +476,11 @@ impl<'a> DiffPane<'a> {
                     Under::Entry(_) => false,
                 };
 
-                let comment = PaneComment::new(self.app, placed.id, offset)?;
+                let comment = PaneComment::at(self.app, placed.id, offset)?;
 
                 DiffItem::Comment {
-                    half: is_split.then_some(match comment.comment.target {
-                        CommentTarget::Text { side, .. } => side,
+                    half: is_split.then_some(match self.app.comments().target(placed.id) {
+                        Some(CommentTarget::Text { side, .. }) => *side,
                         _ => Side::New,
                     }),
                     comment,

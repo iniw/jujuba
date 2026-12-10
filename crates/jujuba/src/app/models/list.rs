@@ -120,33 +120,48 @@ impl ListRow {
     /// shows as the change IDs of its ends, such as `lwrp..ypyp`.
     fn comment_cells(app: &App, comment: &Comment) -> Vec<ListCell> {
         let commits = &comment.commits;
-        let place: Cow<'static, str> = match &comment.target {
-            CommentTarget::Commits if commits.is_one() => "commit".into(),
-            CommentTarget::Commits => "commits".into(),
-            CommentTarget::Description { .. } if commits.is_one() => "description".into(),
-            CommentTarget::Description { change, .. } => format!(
-                "description of {}",
-                ChangeLabel {
-                    id: change,
-                    prefix_len: 0
-                }
-                .shown()
-                .1
-            )
-            .into(),
-            CommentTarget::Directory(key) => format!("{key}/").into(),
-            CommentTarget::File { path, .. } => path.file_name().to_owned().into(),
-            CommentTarget::Text { path, side, anchor, .. } => {
-                let sign = if *side == Side::Old { "-" } else { "" };
+        let place: Cow<'static, str> = if comment.targets.len() > 1 {
+            format!("{} locations", comment.targets.len()).into()
+        } else {
+            match comment.targets.first() {
+                CommentTarget::Commits if commits.is_one() => "commit".into(),
+                CommentTarget::Commits => "commits".into(),
+                CommentTarget::Description { .. } if commits.is_one() => "description".into(),
+                CommentTarget::Description { change, .. } => format!(
+                    "description of {}",
+                    ChangeLabel {
+                        id: change,
+                        prefix_len: 0
+                    }
+                    .shown()
+                    .1
+                )
+                .into(),
+                CommentTarget::Directory(key) => format!("{key}/").into(),
+                CommentTarget::File { path, .. } => path.file_name().to_owned().into(),
+                CommentTarget::Text { path, side, anchor, .. } => {
+                    let sign = if *side == Side::Old { "-" } else { "" };
 
-                format!("{}:{sign}{}", path.file_name(), anchor.range().start.line).into()
+                    format!("{}:{sign}{}", path.file_name(), anchor.range().start.line).into()
+                }
             }
         };
-        let is_outdated = app.comments().place(comment.id).is_some_and(|place| place.outdated);
-        let state = match (comment.sent, is_outdated) {
-            (false, _) => ("open", ListPart::Open),
-            (true, false) => ("sent", ListPart::Secondary),
-            (true, true) => ("sent · changed", ListPart::Outdated),
+        let state = if comment.yanked { "yanked" } else { "open" };
+        let outdated = app.comment_outdated_count(comment.id);
+        let (state, state_part) = match (outdated, comment.targets.len()) {
+            (0, _) => (
+                Cow::Borrowed(state),
+                if comment.yanked {
+                    ListPart::Secondary
+                } else {
+                    ListPart::Open
+                },
+            ),
+            (_, 1) => (format!("{state} · outdated").into(), ListPart::Outdated),
+            (outdated, targets) => (
+                format!("{state} · {outdated} of {targets} outdated").into(),
+                ListPart::Outdated,
+            ),
         };
 
         let first_line = comment.body.as_ref().lines().next().unwrap_or_default();
@@ -155,14 +170,14 @@ impl ListRow {
             false => ListCell::range(app, commits.oldest(), commits.newest()),
         };
 
-        let place_part = match comment.target {
+        let place_part = match comment.targets.first() {
             CommentTarget::Directory(_) => ListPart::Directory,
             _ => ListPart::Secondary,
         };
 
         vec![
             commits,
-            ListCell::new([(state.0.into(), state.1)]),
+            ListCell::new([(state, state_part)]),
             ListCell::new([(place, place_part)]).cutting(),
             ListCell::new([(first_line.to_owned().into(), ListPart::Text)]).cutting(),
         ]
@@ -537,10 +552,10 @@ pub enum ListPart {
     /// The mark of the version that the user reviewed.
     Reviewed,
 
-    /// The state of a comment that isn't sent yet.
+    /// The state of a comment that isn't yanked yet.
     Open,
 
-    /// The state of a sent comment whose lines changed since.
+    /// The state of a yanked comment whose lines changed since.
     Outdated,
 }
 

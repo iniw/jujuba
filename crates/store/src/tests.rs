@@ -4,8 +4,8 @@ use futures::future::try_join_all;
 use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use review::{
-    Anchor, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks, Marks,
-    ReviewedVersion, TextLevel, TextVersion,
+    Anchor, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, DescriptionHash,
+    FileMarks, Marks, ReviewedVersion, TextLevel, TextVersion,
 };
 use sqlx::{Connection, SqliteConnection};
 use tempfile::TempDir;
@@ -51,9 +51,9 @@ fn comment(target: CommentTarget, body: &str) -> Comment {
         id: CommentId::generate(),
         commits: ChangeRange::one(change()),
         written_on: commit_id(),
-        target,
+        targets: CommentTargets::one(target),
         body: Body::new(body).unwrap(),
-        sent: false,
+        yanked: false,
     }
 }
 
@@ -193,14 +193,14 @@ async fn what_is_saved_comes_back_after_reopening() {
         id: comments[0].id,
         body: comments[0].body.clone(),
     }));
-    comments[2].sent = true;
-    drop(store.write(Write::SetCommentsSent {
+    comments[2].yanked = true;
+    drop(store.write(Write::SetCommentsYanked {
         ids: vec![comments[0].id, comments[2].id],
-        sent: true,
+        yanked: true,
     }));
-    drop(store.write(Write::SetCommentsSent {
+    drop(store.write(Write::SetCommentsYanked {
         ids: vec![comments[0].id],
-        sent: false,
+        yanked: false,
     }));
 
     for value in ["first", "second"] {
@@ -311,9 +311,9 @@ async fn a_send_and_an_edit_of_one_comment_both_apply() {
 
     let body = Body::new("Say why, in one sentence.").unwrap();
     first
-        .write(Write::SetCommentsSent {
+        .write(Write::SetCommentsYanked {
             ids: vec![comment.id],
-            sent: true,
+            yanked: true,
         })
         .await
         .unwrap();
@@ -325,7 +325,7 @@ async fn a_send_and_an_edit_of_one_comment_both_apply() {
         .await
         .unwrap();
 
-    comment.sent = true;
+    comment.yanked = true;
     comment.body = body;
     assert_eq!(first.comments().await.unwrap(), [comment]);
 }
@@ -471,12 +471,14 @@ async fn stored_rows_decode_as_they_were_written() {
     for statement in [
         "INSERT INTO description_marks VALUES ('kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu', x'70528e2ef7735b8330d923672300462b')",
         "INSERT INTO hunk_marks VALUES ('kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu', 'src/a.rs', x'000102030405060708090a0b0c0d0e0f')",
-        // A comment without `sent`, which defaults to an open comment.
-        "INSERT INTO comments (id, change_ids, commit_id, target, path, side, version, start_line, start_byte, \
-            end_line, end_byte, lines, level, body) \
+        // A comment without `yanked`, which defaults to an open comment.
+        "INSERT INTO comments (id, change_ids, commit_id, body) \
         VALUES (x'019a0000000070008000000000000001', '[\"kxqzvrmnlpwtsoyukxqzvrmnlpwtsoyu\"]', \
-            '0123456789abcdef0123456789abcdef01234567', 'text', 'src/a.rs', 'new', x'0a0b', 2, 0, 4, 0, \
-            'b' || char(10) || 'c' || char(10), 'line', 'Why?')",
+            '0123456789abcdef0123456789abcdef01234567', 'Why?')",
+        "INSERT INTO comment_targets (comment_id, position, target, path, side, version, start_line, start_byte, \
+            end_line, end_byte, lines, level) \
+        VALUES (x'019a0000000070008000000000000001', 0, 'text', 'src/a.rs', 'new', x'0a0b', 2, 0, 4, 0, \
+            'b' || char(10) || 'c' || char(10), 'line')",
     ] {
         sqlx::query(statement).execute(&store.pool).await.unwrap();
     }
@@ -493,14 +495,14 @@ async fn stored_rows_decode_as_they_were_written() {
             id: CommentId::try_from(Uuid::from_u128(0x019a_0000_0000_7000_8000_0000_0000_0001)).unwrap(),
             commits: ChangeRange::one(change()),
             written_on: commit_id(),
-            target: CommentTarget::Text {
+            targets: CommentTargets::one(CommentTarget::Text {
                 path: repo_path("src/a.rs"),
                 side: Side::New,
                 anchor: Anchor::new(TextVersion::new([0x0a, 0x0b]), lines(2, 3), ["b", "c"]).unwrap(),
                 level: TextLevel::Line,
-            },
+            }),
             body: Body::new("Why?").unwrap(),
-            sent: false,
+            yanked: false,
         }]
     );
 }
@@ -514,11 +516,19 @@ async fn reads_report_invalid_comment_ids() {
     let change_id = change();
     let commit_id = commit_id();
     sqlx::query!(
-        "INSERT INTO comments (id, change_ids, commit_id, target, body) \
-        VALUES (?, json_array(?), ?, 'commits', 'Why?')",
+        "INSERT INTO comments (id, change_ids, commit_id, body) \
+        VALUES (?, json_array(?), ?, 'Why?')",
         id.as_slice(),
         change_id.as_ref(),
         commit_id.as_ref(),
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+
+    sqlx::query!(
+        "INSERT INTO comment_targets (comment_id, position, target) VALUES (?, 0, 'commits')",
+        id.as_slice()
     )
     .execute(&store.pool)
     .await

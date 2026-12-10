@@ -1,9 +1,9 @@
 use std::{collections::HashSet, ops::RangeInclusive};
 
 use itertools::Itertools as _;
-use jj_lib::{backend::BackendError, repo::Repo as _};
+use jj_lib::{backend::BackendError, copies::CopyRecords, repo::Repo as _};
 
-use crate::{ChangedFile, Parent, Stack, stack::changed_files, workspace::on_blocking_thread};
+use crate::{ChangedFile, Parent, Stack, copies::tree_copies, stack::changed_files, workspace::on_blocking_thread};
 
 #[cfg(test)]
 mod tests;
@@ -53,12 +53,27 @@ impl Stack {
                 .map(|index| stack.commits()[index].recorded().id().clone())
                 .collect_vec();
 
-            let copies = stack
-                .workspace()
-                .commit_copies(stack.repo().store(), &parents, &heads)
-                .await?;
-            let from = stack.merged_tree(parents, stack.commits()).await?;
-            let to = stack.merged_tree(heads, stack.commits()).await?;
+            let store = stack.repo().store();
+            let needs_snapshot_copies = commits.iter().any(|commit| {
+                !commit.shows_recorded_files()
+                    && commit.files.iter().any(|file| {
+                        file.source.is_some() || file.change.before().is_none() || file.change.after().is_none()
+                    })
+            });
+
+            // The backend looks up copies by commit ID. A snapshot can rename files that the recorded commit has
+            // under their original paths, so the copy search must use the trees that the diff compares.
+            let from = stack.merged_tree(parents.clone(), stack.commits()).await?;
+            let to = stack.merged_tree(heads.clone(), stack.commits()).await?;
+            let copies = match (needs_snapshot_copies, parents.as_slice(), heads.as_slice()) {
+                (true, [parent], [head]) => {
+                    let mut copies = CopyRecords::default();
+                    copies.add_records(tree_copies(store, &from, parent, &to, head)?);
+
+                    copies
+                }
+                _ => stack.workspace().commit_copies(store, &parents, &heads).await?,
+            };
 
             changed_files(&from, &to, &copies, stack.workspace().conflict_options()).await
         })

@@ -33,6 +33,7 @@ use crate::{
     runtime::{Job, Outbox},
 };
 
+mod comment_head;
 mod search;
 
 /// The workers' shared state.
@@ -124,7 +125,12 @@ impl Diffs {
 
     /// The IDs of the hunks of the diff of the versions `key` of the file at `path`, from the cache, or else from a
     /// worker, which takes the request in its turn among those of the commit at `commit`.
-    pub(super) async fn hunk_ids(&self, path: &RepoPath, key: &DiffKey, commit: usize) -> Result<Vec<HunkId>, DiffError> {
+    pub(super) async fn hunk_ids(
+        &self,
+        path: &RepoPath,
+        key: &DiffKey,
+        commit: usize,
+    ) -> Result<Vec<HunkId>, DiffError> {
         let diff = match self.caches.diffs.get(key) {
             Some(diff) => diff,
             None => {
@@ -310,7 +316,7 @@ impl Diffs {
         let mut texts = HashMap::new();
         for (_, anchor) in &request.anchors {
             let version = anchor.version();
-            if texts.contains_key(version) {
+            if version == &request.version || texts.contains_key(version) {
                 continue;
             }
 
@@ -496,23 +502,27 @@ impl LocateRequest {
         &self,
         new_text: &Arc<str>,
         old_texts: &HashMap<TextVersion, Option<Arc<str>>>,
-    ) -> Vec<(review::CommentId, Option<Location>)> {
-        let lines = new_text.lines().collect_vec();
+    ) -> Vec<(crate::app::TargetId, Option<Location>)> {
+        let lines = std::cell::OnceCell::new();
         let mut changes: HashMap<&TextVersion, Option<Vec<TextChange>>> = HashMap::new();
 
         self.anchors
             .iter()
             .map(|(id, anchor)| {
                 let from = anchor.version();
+                if from == &self.version {
+                    return (*id, Some(Location::SameVersion));
+                }
                 let changes = changes.entry(from).or_insert_with(|| {
                     let old = old_texts.get(from)?.clone()?;
 
                     Some(FileDiff::new(old, new_text.clone()).ok()?.text_changes())
                 });
 
+                let lines = lines.get_or_init(|| new_text.lines().collect_vec());
                 let location = match changes {
-                    Some(changes) => anchor.locate(from, &self.version, &lines, changes),
-                    None => Some(anchor.locate_without_diff(&self.version, &lines)),
+                    Some(changes) => anchor.locate(from, &self.version, lines, changes),
+                    None => Some(anchor.locate_without_diff(&self.version, lines)),
                 };
                 (*id, location)
             })

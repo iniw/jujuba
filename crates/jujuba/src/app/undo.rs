@@ -1,10 +1,10 @@
 //! The changes that the user's review actions make, and their undo with `u`.
 //!
-//! Every action that changes the review goes through [`Review`]: `r` marks, and deletes the sent comments under what it
+//! Every action that changes the review goes through [`Review`]: `r` marks, and deletes the yanked comments under what it
 //! marks, or unmarks, `d` and `cd` delete, a yank sends, and saving the comment editor adds, edits or reopens a
 //! comment. Each method of `Review` makes one change, writes it to the store, and returns it as a [`ReviewEdit`], a
 //! value that records exactly what changed: the marks that were missing and are set now, but not those that were set
-//! already; the comments that it deleted, whole, with their IDs, targets, anchors, bodies and sent states; the body
+//! already; the comments that it deleted, whole, with their IDs, targets, anchors, bodies and yanked states; the body
 //! before and after an edit. The action then records its changes with [`App::record`], together with the place where
 //! the user took it and the summary of what it did.
 //!
@@ -147,10 +147,10 @@ pub(crate) enum ReviewEdit {
     /// These comments were deleted, as they were then.
     Deleted(Vec<Comment>),
 
-    /// These comments were open and are sent now.
-    Sent(Vec<CommentId>),
+    /// These comments were open and are yanked now.
+    Yanked(Vec<CommentId>),
 
-    /// These comments were sent and are open now.
+    /// These comments were yanked and are open now.
     Reopened(Vec<CommentId>),
 
     /// The body of the comment `id` changed from `before` to `after`.
@@ -170,8 +170,8 @@ impl ReviewEdit {
             },
             Self::Added(comments) => Self::Deleted(comments),
             Self::Deleted(comments) => Self::Added(comments),
-            Self::Sent(ids) => Self::Reopened(ids),
-            Self::Reopened(ids) => Self::Sent(ids),
+            Self::Yanked(ids) => Self::Reopened(ids),
+            Self::Reopened(ids) => Self::Yanked(ids),
             Self::Edited { id, before, after } => Self::Edited {
                 id,
                 before: after,
@@ -306,23 +306,23 @@ impl<'a> Review<'a> {
         self.applied(ReviewEdit::Deleted(comments))
     }
 
-    /// Marks the comments `ids`, which may repeat, as sent, those that weren't.
-    pub(crate) fn send(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
+    /// Marks the comments `ids`, which may repeat, as yanked, those that weren't.
+    pub(crate) fn yank(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
         let open = ids
             .iter()
             .unique()
             .copied()
-            .filter(|&id| self.comments.written(id).is_some_and(|comment| !comment.sent))
+            .filter(|&id| self.comments.written(id).is_some_and(|comment| !comment.yanked))
             .collect();
 
-        self.applied(ReviewEdit::Sent(open))
+        self.applied(ReviewEdit::Yanked(open))
     }
 
-    /// Marks the comment `id` as open again, if it was sent.
+    /// Marks the comment `id` as open again, if it was yanked.
     pub(crate) fn reopen(&mut self, id: CommentId) -> Option<ReviewEdit> {
-        let sent = self.comments.written(id).is_some_and(|comment| comment.sent);
+        let yanked = self.comments.written(id).is_some_and(|comment| comment.yanked);
 
-        self.applied(ReviewEdit::Reopened(if sent { vec![id] } else { Vec::new() }))
+        self.applied(ReviewEdit::Reopened(if yanked { vec![id] } else { Vec::new() }))
     }
 
     /// Adds `comment`, which the user just wrote.
@@ -351,7 +351,7 @@ impl<'a> Review<'a> {
     fn applied(&mut self, edit: ReviewEdit) -> Option<ReviewEdit> {
         let is_empty = match &edit {
             ReviewEdit::Deleted(comments) | ReviewEdit::Added(comments) => comments.is_empty(),
-            ReviewEdit::Sent(ids) | ReviewEdit::Reopened(ids) => ids.is_empty(),
+            ReviewEdit::Yanked(ids) | ReviewEdit::Reopened(ids) => ids.is_empty(),
             ReviewEdit::Marked(_)
             | ReviewEdit::Unmarked(_)
             | ReviewEdit::ReviewedVersion { .. }
@@ -412,14 +412,17 @@ impl<'a> Review<'a> {
 
                 store::Write::DeleteComments(ids)
             }
-            ReviewEdit::Sent(ids) | ReviewEdit::Reopened(ids) => {
-                let sent = matches!(edit, ReviewEdit::Sent(_));
+            ReviewEdit::Yanked(ids) | ReviewEdit::Reopened(ids) => {
+                let yanked = matches!(edit, ReviewEdit::Yanked(_));
 
                 for &id in ids {
-                    self.comments.set_sent(id, sent);
+                    self.comments.set_yanked(id, yanked);
                 }
 
-                store::Write::SetCommentsSent { ids: ids.clone(), sent }
+                store::Write::SetCommentsYanked {
+                    ids: ids.clone(),
+                    yanked,
+                }
             }
             ReviewEdit::Edited { id, after, .. } => {
                 self.comments.set_body(*id, after.clone());

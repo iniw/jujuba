@@ -17,7 +17,8 @@ pub use crate::tests::{Screen, TestApp};
 use crate::{app::Effect, runtime::Runtime};
 pub use crate::{
     app::{
-        App, ChangesReview, EditorError, ErrorChain, Event, LoadFailure, StoredReview, WorkspaceInfo, YankError, models,
+        App, ChangesReview, EditorError, ErrorChain, Event, HeadStatus, LoadFailure, StoredReview, TargetId,
+        WorkspaceInfo, YankError, models,
     },
     app::{
         Emptied, EvolutionPlace, Focused, HighlightedRevset, HunkRef, Info, ListItem, MarkCount, Notice,

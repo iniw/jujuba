@@ -150,11 +150,14 @@ impl<'a, K> Piece<'a, K> {
 pub struct PaneComment<'a> {
     pub comment: &'a Comment,
 
-    /// The index of the line of the comment's text that the pane's line shows. A sent comment shows only its first.
+    /// The index of the line of the comment's text that the pane's line shows. A yanked comment shows only its first.
     pub line: u32,
 
-    /// Whether the lines that the comment is on changed since the user sent it.
+    /// Whether this target is outdated in the review head.
     pub is_outdated: bool,
+
+    /// Whether this row refers to the body displayed at the first target.
+    pub is_reference: bool,
 
     /// Whether the open comments list selects the comment.
     pub is_selected: bool,
@@ -167,10 +170,16 @@ impl<'a> PaneComment<'a> {
     /// The line `line` of the text of the comment `id` of `app`, as a pane shows it, or `None` for a comment that is
     /// gone.
     pub(crate) fn new(app: &'a App, id: CommentId, line: u32) -> Option<Self> {
+        Self::at(app, app.comments().first_target(id)?, line)
+    }
+
+    pub(crate) fn at(app: &'a App, target: crate::app::TargetId, line: u32) -> Option<Self> {
+        let id = target.comment;
         Some(Self {
             comment: app.comments().get(id)?,
             line,
-            is_outdated: app.comments().place(id).is_some_and(|place| place.outdated),
+            is_outdated: app.comment_target_outdated(target),
+            is_reference: app.comments().first_target(id) != Some(target),
             is_selected: app.list().is_some_and(|list| list.selected_comments().contains(&id)),
             is_next_deleted: app.next_deleted() == Some(id),
         })

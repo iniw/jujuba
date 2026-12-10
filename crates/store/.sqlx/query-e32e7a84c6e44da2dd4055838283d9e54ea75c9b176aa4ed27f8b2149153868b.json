@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE comments SET yanked = ?1 WHERE id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e32e7a84c6e44da2dd4055838283d9e54ea75c9b176aa4ed27f8b2149153868b"
+}

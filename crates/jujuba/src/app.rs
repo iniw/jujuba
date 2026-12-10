@@ -26,6 +26,8 @@ use crate::{
 
 pub use self::{
     availability::{Place, Unavailability},
+    comment_head::HeadStatus,
+    comments::TargetId,
     editor::TargetError,
     evolution::EvolutionPlace,
     lists::{HunkRef, ListItem, ReviewTarget},
@@ -37,6 +39,7 @@ pub use self::{
     search::{SearchKind, SearchMatch, SearchQuery},
 };
 pub(crate) use self::{
+    comment_head::{HeadCheck, HeadTarget},
     comments::{CommentedRow, Comments, MAX_INLINE_LINES},
     document::{Document, Window},
     documents::{DocumentKey, FilesRequest, FilesSource, ListedFiles, ListedInterdiff, Loading, TraceRequest},
@@ -65,6 +68,7 @@ use self::{notice::ShownNotice, view_state::DraftSave};
 
 mod anchor;
 mod availability;
+mod comment_head;
 mod comment_levels;
 mod comments;
 mod complete;
@@ -176,6 +180,7 @@ pub struct App {
     mark_requests: HashSet<ChangeId>,
 
     comments: Comments,
+    comment_head: comment_head::CommentHead,
 
     /// The changes that the review names, whose marks or comments count for the commits that jj rewrote them into
     /// when the stack lacks them: those of the comments and those with marks.
@@ -320,6 +325,7 @@ impl App {
             marks: Marks::default(),
             mark_requests: HashSet::new(),
             comments: Comments::default(),
+            comment_head: comment_head::CommentHead::default(),
             named_changes: Arc::default(),
             rewritten: HashMap::new(),
             awaits_rewrites: false,
@@ -519,6 +525,11 @@ impl App {
             }
             Event::StoreFailed(error) => {
                 self.report(&error);
+
+                true
+            }
+            Event::CommentHeadChecked { generation, statuses } => {
+                self.comment_head_checked(generation, statuses);
 
                 true
             }
@@ -1298,7 +1309,10 @@ impl App {
             self.search_again();
         }
 
+        self.comment_head.reset_for(self.generation);
         self.place_comments();
+        self.check_comment_head();
+        self.yank_checked_comments();
         self.find_next_deleted();
         self.update_full_diffs();
         self.update_documents();
@@ -1375,6 +1389,8 @@ pub(crate) enum Effect {
 
     /// Find comments in a new version of their text.
     Locate(Box<LocateRequest>),
+
+    CheckCommentHead(Box<HeadCheck>),
 
     /// Find the changes that jj rewrote into the commits of a stack.
     FindRewrites(Box<RewritesRequest>),
@@ -1454,7 +1470,7 @@ pub(crate) struct DiffRequest {
 pub(crate) struct LocateRequest {
     pub(crate) kind: TextKind,
     pub(crate) version: TextVersion,
-    pub(crate) anchors: Vec<(CommentId, Anchor)>,
+    pub(crate) anchors: Vec<(TargetId, Anchor)>,
 }
 
 /// What a text is, which tells where the text of an anchor's version is.
@@ -1613,10 +1629,16 @@ pub enum Event {
     /// The store failed to apply a write.
     StoreFailed(store::Error),
 
+    /// The locations of comment targets in the diff at the selected review head.
+    CommentHeadChecked {
+        generation: u64,
+        statuses: Vec<(TargetId, HeadStatus)>,
+    },
+
     /// A worker located comments in `version` of their text. A comment without a location is one whose search failed.
     Located {
         version: TextVersion,
-        located: Vec<(CommentId, Option<Location>)>,
+        located: Vec<(TargetId, Option<Location>)>,
     },
 
     /// A worker found the changes that jj rewrote into the commits of the stack of `generation`, each with the change

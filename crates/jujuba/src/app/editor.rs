@@ -7,7 +7,9 @@ use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side, TextPosition
 use outline::{Key, Level, LineKey, Node, Part};
 use ratatui::style::Style;
 use ratatui_textarea::{CursorMove, TextArea};
-use review::{Anchor, AnchorError, Body, ChangeRange, Comment, CommentId, CommentTarget, TextLevel, TextVersion};
+use review::{
+    Anchor, AnchorError, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, TextLevel, TextVersion,
+};
 
 use crate::{
     app::{App, Depth, Document, OverlayState, models::ChangeLabel, notice::Warning},
@@ -30,9 +32,27 @@ impl CommentEditor {
         self.textarea = text_area(text);
     }
 
-    /// Whether saving the comment opens it again, as it was sent.
+    /// Whether saving the comment opens it again, as it was yanked.
     pub(crate) fn reopens(&self) -> bool {
         matches!(self.written, Written::Existing { reopens: true, .. })
+    }
+
+    pub(super) fn draft(&self) -> Option<(CommentId, &CommitId, &CommentTargets)> {
+        match &self.written {
+            Written::New {
+                id,
+                written_on,
+                targets,
+                ..
+            } => Some((*id, written_on, targets)),
+            Written::Existing { .. } => None,
+        }
+    }
+
+    pub(crate) fn outdated_count(&self, app: &App) -> usize {
+        match self.written {
+            Written::New { id, .. } | Written::Existing { id, .. } => app.comment_outdated_count(id),
+        }
     }
 
     /// The editor of the comment `written`, which is on `place`, with `text`.
@@ -47,13 +67,13 @@ impl CommentEditor {
 
 impl App {
     /// Opens the comment editor on the comment that `cc` edits, if there is one: on an open comment to edit it, and on
-    /// a sent one to reopen it, rather than adding a second comment. Otherwise opens the editor on a new comment on the
+    /// a yanked one to reopen it, rather than adding a second comment. Otherwise opens the editor on a new comment on the
     /// selection, in the document of its range.
     pub(super) fn open_editor(&mut self) {
         match self.comment_target() {
             Ok(Commented::Existing(id)) => self.open_existing_comment(id),
-            Ok(Commented::New((commits, target))) => {
-                let place = place(&commits, &target);
+            Ok(Commented::New((commits, targets))) => {
+                let place = place(&commits, &targets);
                 let stack = self.stack.as_ref().expect("a new comment is on commits of the stack");
                 // The selection's newest commit tells which copy of a divergent change the comment is on.
                 let newest = (self.indices_of(&self.selection))
@@ -62,9 +82,10 @@ impl App {
                     .or_else(|| stack.index_of(commits.newest()))
                     .expect("a new comment is on commits of the stack");
                 let written = Written::New {
+                    id: (self.new_comment_id)(),
                     written_on: stack.commit_id(newest).clone(),
                     commits,
-                    target,
+                    targets,
                 };
                 let editor = CommentEditor::new(written, place, "");
                 self.modes.open_input(OverlayState::Editor(Box::new(editor)));
@@ -81,7 +102,7 @@ impl App {
         }
     }
 
-    /// Saves the comment of the editor, and opens a sent one again. A blank text has nothing to save, so it closes the
+    /// Saves the comment of the editor, and opens a yanked one again. A blank text has nothing to save, so it closes the
     /// editor as `esc` does, also on an existing comment, because `d` and `cd` are what delete a comment.
     pub(super) fn save_comment(&mut self) {
         let Some(OverlayState::Editor(editor)) = self.modes.close_overlays() else {
@@ -93,20 +114,20 @@ impl App {
 
         let place = self.user_place();
 
-        let new_comment_id = self.new_comment_id;
         let (summary, changes) = self.change_review(|review| match editor.written {
             Written::New {
+                id,
                 commits,
                 written_on,
-                target,
+                targets,
             } => {
                 let added = review.add(Comment {
-                    id: new_comment_id(),
+                    id,
                     commits,
                     written_on,
-                    target,
+                    targets,
                     body,
-                    sent: false,
+                    yanked: false,
                 });
 
                 ("writing the comment", vec![added])
@@ -137,27 +158,34 @@ impl App {
             return Err(TargetError::Nothing);
         };
         let (document, tree) = (scope.document, &scope.document.tree);
-        let (first, last) = match self.selection.nodes() {
-            _ if self.selection.depth() == Depth::Stack => (scope.bound, scope.bound),
-            Some(nodes) if nodes.is_in(tree) => nodes.ends(tree),
-            _ => return Err(TargetError::Loading),
-        };
-
         let commits = range.to_change_range(stack);
-        let selected_folder = self
-            .selection
-            .nodes()
-            .filter(|nodes| nodes.is_in(tree))
-            .and_then(|nodes| match (nodes.anchor_part(tree), nodes.head_part(tree)) {
-                (Part::Folder(anchor), Part::Folder(head)) if anchor == head => Some(head.key().clone()),
-                _ => None,
-            });
-        let target = match selected_folder {
-            Some(folder) => (commits, CommentTarget::Directory(folder)),
-            None => document.comment_target(commits, first, last)?,
+        if self.selection.depth() == Depth::Stack {
+            return Ok(Commented::New((commits, CommentTargets::one(CommentTarget::Commits))));
+        }
+        let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {
+            return Err(TargetError::Loading);
         };
+        let (commits, targets) = match (nodes.anchor_part(tree), nodes.head_part(tree)) {
+            (Part::Folder(anchor), Part::Folder(head)) if anchor == head => (
+                commits,
+                CommentTargets::one(CommentTarget::Directory(head.key().clone())),
+            ),
+            _ => document.comment_targets(commits, nodes)?,
+        };
+        if targets.len() > 1
+            && let Some(id) = self
+                .comments
+                .on(commits.changes(), nodes.level() != Level::Entry)
+                .into_iter()
+                .find(|&id| {
+                    self.comments.indices(id) == self.indices_of(&self.selection)
+                        && self.comments.get(id).is_some_and(|comment| comment.targets == targets)
+                })
+        {
+            return Ok(Commented::Existing(id));
+        }
 
-        Ok(Commented::New(target))
+        Ok(Commented::New((commits, targets)))
     }
 
     /// Opens the comment editor on the comment `id`, if it exists.
@@ -167,10 +195,10 @@ impl App {
         };
         let written = Written::Existing {
             id,
-            reopens: comment.sent,
+            reopens: comment.yanked,
         };
 
-        let place = place(&comment.commits, &comment.target);
+        let place = place(&comment.commits, &comment.targets);
         let editor = CommentEditor::new(written, place, comment.body.as_ref());
         self.modes.open_input(OverlayState::Editor(Box::new(editor)));
     }
@@ -185,9 +213,6 @@ pub enum TargetError {
     #[error("The selection is still loading")]
     Loading,
 
-    #[error("A comment can't span several files")]
-    SeveralEntries,
-
     #[error("The diff of {0} is updating, so try again in a moment")]
     DiffUpdating(RepoPath),
 
@@ -198,18 +223,19 @@ pub enum TargetError {
 /// The comment that the editor writes.
 enum Written {
     New {
+        id: CommentId,
         commits: ChangeRange,
 
         /// The commit of the newest change of `commits`.
         written_on: CommitId,
 
-        target: CommentTarget,
+        targets: CommentTargets,
     },
 
     Existing {
         id: CommentId,
 
-        /// Whether the comment was sent, so that saving it opens it again, and it goes to the agent with the next
+        /// Whether the comment was yanked, so that saving it opens it again, and it goes to the agent with the next
         /// yank.
         reopens: bool,
     },
@@ -224,7 +250,7 @@ enum Commented {
 }
 
 /// A new comment's commits and target.
-pub(super) type Target = (ChangeRange, CommentTarget);
+type Target = (ChangeRange, CommentTargets);
 
 /// The ends of a selection that a comment refers to, in document order, within one entry.
 struct Ends<'t> {
@@ -240,69 +266,110 @@ struct Ends<'t> {
     tokens: Option<(usize, usize)>,
 }
 
-impl Document {
-    /// What a comment on the nodes from `first` to `last`, in document order, of the document, the document of the
-    /// selected range `commits`, refers to: the commits, the description or a file as a whole, or text on one side of a
-    /// file or of the description, such as lines or tokens. On several commits, text of a file is of the versions that
-    /// their combined diff shows.
-    pub(super) fn comment_target(
-        &self,
-        commits: ChangeRange,
-        first: Node<'_, HunkId>,
-        last: Node<'_, HunkId>,
-    ) -> Result<Target, TargetError> {
-        // The selection's nodes are inside one commit node, which bounds them.
-        let commit = first.ancestor(Level::Commit).ok_or(TargetError::Nothing)?;
-        let model = &self.commits[commit.index_in_parent()];
-        if first.level() == Level::Commit {
-            return Ok(commits_target(commits));
-        }
-
-        let entry = first
-            .ancestor(Level::Entry)
-            .expect("a node below a commit is in an entry");
-        if last.ancestor(Level::Entry).map(Node::id) != Some(entry.id()) {
-            return Err(TargetError::SeveralEntries);
-        }
-
-        let ends = Ends {
-            level: match first.level() {
-                Level::Root | Level::Commit => unreachable!("the ends are below the commit"),
+impl<'t> Ends<'t> {
+    fn new(start: Node<'t, HunkId>, end: Node<'t, HunkId>, level: Level) -> Self {
+        Self {
+            level: match level {
                 Level::Entry => TextLevel::Entry,
                 Level::Hunk => TextLevel::Hunk,
                 Level::Line => TextLevel::Line,
                 Level::Token => TextLevel::Token,
+                Level::Root | Level::Commit => unreachable!("the selection is inside entries"),
             },
-            first_line: first
+            first_line: start
                 .descendants(Level::Line)
                 .next()
-                .or_else(|| first.ancestor(Level::Line)),
-            last_line: last
+                .or_else(|| start.ancestor(Level::Line)),
+            last_line: end
                 .descendants(Level::Line)
                 .next_back()
-                .or_else(|| last.ancestor(Level::Line)),
-            tokens: (first.level() == Level::Token).then(|| (first.index_in_parent(), last.index_in_parent())),
-        };
-
-        match model.entry(entry.index_in_parent()) {
-            Some(Entry::File(file)) => file.comment_target(commits, entry, &ends),
-            Some(Entry::Description(description)) => description.comment_target(&model.change, commits, &ends),
-            None => Err(TargetError::Nothing),
+                .or_else(|| end.ancestor(Level::Line)),
+            tokens: (level == Level::Token).then(|| (start.index_in_parent(), end.index_in_parent())),
         }
+    }
+}
+
+impl Document {
+    /// Anchors a comment to each entry covered by the selection, using only the selected nodes in each entry.
+    fn comment_targets(&self, commits: ChangeRange, selected: &outline::Selection) -> Result<Target, TargetError> {
+        let tree = &self.tree;
+        let entries = selected.at(tree, Level::Entry);
+        let (first, last) = selected.ends(tree);
+        let level = selected.level();
+        let mut targets = Vec::new();
+        let mut commits = commits;
+        for entry in &entries {
+            let commit = entry.ancestor(Level::Commit).expect("an entry belongs to a commit");
+            let model = &self.commits[commit.index_in_parent()];
+            let start = if first.ancestor(Level::Entry).is_some_and(|node| node.id() == entry.id()) {
+                first
+            } else {
+                entry.descendants(level).next().unwrap_or(*entry)
+            };
+            let end = if last.ancestor(Level::Entry).is_some_and(|node| node.id() == entry.id()) {
+                last
+            } else {
+                entry.descendants(level).next_back().unwrap_or(*entry)
+            };
+
+            match model.entry(entry.index_in_parent()) {
+                Some(Entry::File(file)) => {
+                    if selected.covers(*entry) {
+                        targets.push(CommentTarget::File {
+                            path: file.path.clone(),
+                        });
+                        continue;
+                    }
+                    let (Some(first_hunk), Some(last_hunk)) = (start.ancestor(Level::Hunk), end.ancestor(Level::Hunk))
+                    else {
+                        continue;
+                    };
+                    let mut whole_file = false;
+                    for hunk in std::iter::once(first_hunk)
+                        .chain(first_hunk.following(Level::Hunk))
+                        .take_while(|hunk| hunk.cmp_in_document(last_hunk).is_le())
+                        .filter(|&hunk| selected.meets(hunk))
+                    {
+                        let start = if hunk.id() == first_hunk.id() {
+                            Some(start)
+                        } else {
+                            hunk.descendants(level).next()
+                        };
+                        let end = if hunk.id() == last_hunk.id() {
+                            Some(end)
+                        } else {
+                            hunk.descendants(level).next_back()
+                        };
+                        if let Some((start, end)) = start.zip(end) {
+                            let target = file.comment_target(*entry, &Ends::new(start, end, level))?;
+                            if matches!(target, CommentTarget::File { .. }) && std::mem::replace(&mut whole_file, true)
+                            {
+                                continue;
+                            }
+                            targets.push(target);
+                        }
+                    }
+                }
+                Some(Entry::Description(description)) => {
+                    if entries.len() == 1 && description.lines.is_empty() {
+                        commits = ChangeRange::one(model.change.clone());
+                    }
+                    targets.push(description.comment_target(&model.change, &Ends::new(start, end, level))?);
+                }
+                None => return Err(TargetError::Nothing),
+            }
+        }
+
+        Ok((commits, CommentTargets::new(targets).ok_or(TargetError::Nothing)?))
     }
 }
 
 impl FileModel {
     /// A comment on the file, of `commits`, whose entry is `entry`: on the whole file, or on its selected lines or text
     /// on one side.
-    fn comment_target(
-        &self,
-        commits: ChangeRange,
-        entry: Node<'_, HunkId>,
-        ends: &Ends<'_>,
-    ) -> Result<Target, TargetError> {
+    fn comment_target(&self, entry: Node<'_, HunkId>, ends: &Ends<'_>) -> Result<CommentTarget, TargetError> {
         let path = &self.path;
-        let whole_file = || (commits.clone(), CommentTarget::File { path: path.clone() });
+        let whole_file = || CommentTarget::File { path: path.clone() };
         let (Some(first_line), Some(last_line)) = (ends.first_line, ends.last_line) else {
             return Ok(whole_file());
         };
@@ -391,24 +458,21 @@ impl FileModel {
         );
         let anchor = Anchor::new(TextVersion::new(content_id.as_ref()), range, lines.iter().copied())?;
 
-        Ok((
-            commits,
-            CommentTarget::Text {
-                path: path.clone(),
-                side,
-                anchor,
-                level: ends.level,
-            },
-        ))
+        Ok(CommentTarget::Text {
+            path: path.clone(),
+            side,
+            anchor,
+            level: ends.level,
+        })
     }
 }
 
 impl DescriptionModel {
     /// A comment on the description, of one of `commits`: on the whole description, or on its selected lines or text.
     /// An empty description has nothing to anchor to, so the comment is on its commit as a whole.
-    fn comment_target(&self, change: &ChangeId, commits: ChangeRange, ends: &Ends<'_>) -> Result<Target, TargetError> {
+    fn comment_target(&self, change: &ChangeId, ends: &Ends<'_>) -> Result<CommentTarget, TargetError> {
         if self.lines.is_empty() {
-            return Ok(commits_target(ChangeRange::one(change.clone())));
+            return Ok(CommentTarget::Commits);
         }
 
         let index = |line: Option<Node<'_, HunkId>>| line.map_or(0, Node::index_in_parent);
@@ -427,15 +491,19 @@ impl DescriptionModel {
             level: ends.level,
         };
 
-        Ok((commits, target))
+        Ok(target)
     }
 }
 
 /// What a comment on `target` of `commits` is on, as the editor's header says it: the commits, such as `lwrpxmro` or
 /// `lwrpxmro..ypypqrst`, the description of a commit, a folder, a file, or the lines of a file, such as
 /// `src/lib.rs:3-5`.
-fn place(commits: &ChangeRange, target: &CommentTarget) -> String {
-    match target {
+fn place(commits: &ChangeRange, targets: &CommentTargets) -> String {
+    if targets.len() > 1 {
+        return format!("{} locations", targets.len());
+    }
+
+    match targets.first() {
         CommentTarget::Commits if commits.is_one() => change_label(commits.newest()).to_owned(),
         CommentTarget::Commits => format!("{}..{}", change_label(commits.oldest()), change_label(commits.newest())),
         CommentTarget::Description { change, .. } => format!("description of {}", change_label(change)),
@@ -451,11 +519,6 @@ fn place(commits: &ChangeRange, target: &CommentTarget) -> String {
             }
         }
     }
-}
-
-/// A comment on `commits` as a whole.
-fn commits_target(commits: ChangeRange) -> Target {
-    (commits, CommentTarget::Commits)
 }
 
 /// The range of the whole lines from `first` to `last`, whose texts `line` gives, or of the text from the start of the

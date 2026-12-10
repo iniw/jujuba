@@ -20,8 +20,8 @@ use std::{
 use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, TextPosition};
 use review::{
-    Anchor, AnchorError, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, DescriptionHash, FileMarks,
-    InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
+    Anchor, AnchorError, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets,
+    DescriptionHash, FileMarks, InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
 };
 use serde::Serialize;
 use sqlx::{
@@ -207,16 +207,51 @@ impl Store {
     /// The comments of all changes, in the order in which they were written. They are few, and a comment on changes
     /// that left the stack shows again when they come back, so this reads all of them.
     pub async fn comments(&self) -> Result<Vec<Comment>, Error> {
-        let rows = sqlx::query_as!(
+        let mut transaction = self.pool.begin().await?;
+        let comments = sqlx::query_as!(
             CommentRow,
-            "SELECT id, change_ids, commit_id, target, description_change_id, path, side, version, start_line, \
-                start_byte, end_line, end_byte, lines, level, body, sent \
-            FROM comments ORDER BY id"
+            "SELECT id, change_ids, commit_id, body, yanked FROM comments ORDER BY id"
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *transaction)
         .await?;
+        let targets = sqlx::query_as!(
+            CommentTargetRow,
+            "SELECT comment_id, target, description_change_id, path, side, version, start_line, \
+                start_byte, end_line, end_byte, lines, level \
+            FROM comment_targets ORDER BY comment_id, position"
+        )
+        .fetch_all(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
 
-        rows.into_iter().map(CommentRow::into_comment).collect()
+        let mut targets_by_comment = std::collections::HashMap::<_, Vec<_>>::new();
+        for target in targets {
+            let id = CommentId::try_from(Uuid::from_u128(decode_u128(&target.comment_id)))?;
+            targets_by_comment.entry(id).or_default().push(target.into_target(id)?);
+        }
+
+        comments
+            .into_iter()
+            .map(|row| {
+                let id = CommentId::try_from(Uuid::from_u128(decode_u128(&row.id)))?;
+                let changes: Vec<String> = serde_json::from_str(&row.change_ids)
+                    .expect("the schema checks that the change IDs are a JSON array");
+                let changes = changes.into_iter().map(ChangeId::from).collect_vec();
+                let invalid = |source| Error::InvalidComment { id, source };
+
+                Ok(Comment {
+                    id,
+                    commits: ChangeRange::new(changes).expect("the schema checks that a comment has changes"),
+                    written_on: CommitId::from(row.commit_id),
+                    body: Body::new(&row.body).ok_or_else(|| invalid(InvalidComment::BlankBody))?,
+                    yanked: row.yanked != 0,
+                    targets: targets_by_comment
+                        .remove(&id)
+                        .and_then(CommentTargets::new)
+                        .ok_or_else(|| invalid(InvalidComment::NoTargets))?,
+                })
+            })
+            .collect()
     }
 
     /// The changes that have marks of their description or of hunks, which the app looks for among the changes that jj
@@ -303,6 +338,9 @@ pub enum Error {
 /// it.
 #[derive(Debug, thiserror::Error)]
 pub enum InvalidComment {
+    #[error("The comment has no targets")]
+    NoTargets,
+
     #[error("The comment's body is blank")]
     BlankBody,
 
@@ -336,13 +374,12 @@ pub enum Write {
     /// Insert `comments`, which the user just wrote, or which an undo restores.
     InsertComments(Vec<Comment>),
 
-    /// Give the comment `id` a new body. It changes only the body, so that it doesn't undo a change of the sent flag in
+    /// Give the comment `id` a new body. It changes only the body, so that it doesn't undo a change of the yanked flag in
     /// another instance of the app, and it leaves a deleted comment deleted.
     EditComment { id: CommentId, body: Body },
 
-    /// Mark the comments `ids` as sent to the agent if `sent`, and else as open again, so that they go to the agent
-    /// with the next comments that the user sends. IDs of comments that aren't stored are ignored.
-    SetCommentsSent { ids: Vec<CommentId>, sent: bool },
+    /// Mark the stored comments in `ids` as yanked or open.
+    SetCommentsYanked { ids: Vec<CommentId>, yanked: bool },
 
     /// Delete the comments `ids`. IDs of comments that aren't stored are ignored.
     DeleteComments(Vec<CommentId>),
@@ -447,59 +484,70 @@ impl Write {
             }
             Self::InsertComments(comments) => {
                 for comment in comments {
-                    let (target, description_change, side, anchor) = match &comment.target {
-                        CommentTarget::Commits => ("commits", None, None, None),
-                        CommentTarget::Description { change, anchor, level } => (
-                            "description",
-                            Some(AsRef::<str>::as_ref(change)),
-                            None,
-                            Some((anchor, level)),
-                        ),
-                        CommentTarget::Directory(_) => ("directory", None, None, None),
-                        CommentTarget::File { .. } => ("file", None, None, None),
-                        CommentTarget::Text {
-                            side, anchor, level, ..
-                        } => ("text", None, Some(<&str>::from(side)), Some((anchor, level))),
-                    };
-                    let level = anchor.map(|(_, &level)| <&str>::from(level));
-                    let path = match &comment.target {
-                        CommentTarget::File { path }
-                        | CommentTarget::Text { path, .. }
-                        | CommentTarget::Directory(path) => Some(AsRef::<str>::as_ref(path)),
-                        CommentTarget::Commits | CommentTarget::Description { .. } => None,
-                    };
-
                     let id = Uuid::from(comment.id).into_bytes();
                     let id = id.as_slice();
                     let changes = json_strings(comment.commits.changes().iter().map(AsRef::<str>::as_ref));
                     let commit: &str = comment.written_on.as_ref();
-                    let anchor = anchor.map(|(anchor, _)| AnchorColumns::of(anchor));
-                    let anchor = anchor.as_ref();
                     let body: &str = comment.body.as_ref();
-                    let sent = i64::from(comment.sent);
+                    let yanked = i64::from(comment.yanked);
                     sqlx::query!(
-                        "INSERT INTO comments (id, change_ids, commit_id, target, description_change_id, path, side, \
-                            version, start_line, start_byte, end_line, end_byte, lines, level, body, sent) \
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO comments (id, change_ids, commit_id, body, yanked) VALUES (?, ?, ?, ?, ?)",
                         id,
                         changes,
                         commit,
-                        target,
-                        description_change,
-                        path,
-                        side,
-                        anchor.map(|anchor| anchor.version),
-                        anchor.map(|anchor| anchor.start_line),
-                        anchor.map(|anchor| anchor.start_byte),
-                        anchor.map(|anchor| anchor.end_line),
-                        anchor.map(|anchor| anchor.end_byte),
-                        anchor.map(|anchor| anchor.lines),
-                        level,
                         body,
-                        sent,
+                        yanked,
                     )
                     .execute(&mut *connection)
                     .await?;
+
+                    for (position, target) in comment.targets.iter().enumerate() {
+                        let position = i64::try_from(position).expect("the target index fits in an `i64`");
+                        let path = match target {
+                            CommentTarget::File { path }
+                            | CommentTarget::Text { path, .. }
+                            | CommentTarget::Directory(path) => Some(AsRef::<str>::as_ref(path)),
+                            CommentTarget::Commits | CommentTarget::Description { .. } => None,
+                        };
+
+                        let (target, description_change, side, anchor) = match target {
+                            CommentTarget::Commits => ("commits", None, None, None),
+                            CommentTarget::Description { change, anchor, level } => (
+                                "description",
+                                Some(AsRef::<str>::as_ref(change)),
+                                None,
+                                Some((anchor, level)),
+                            ),
+                            CommentTarget::Directory(_) => ("directory", None, None, None),
+                            CommentTarget::File { .. } => ("file", None, None, None),
+                            CommentTarget::Text {
+                                side, anchor, level, ..
+                            } => ("text", None, Some(<&str>::from(side)), Some((anchor, level))),
+                        };
+                        let level = anchor.map(|(_, &level)| <&str>::from(level));
+                        let anchor = anchor.map(|(anchor, _)| AnchorColumns::of(anchor));
+                        let anchor = anchor.as_ref();
+                        sqlx::query!(
+                            "INSERT INTO comment_targets (comment_id, position, target, description_change_id, path, side, \
+                                version, start_line, start_byte, end_line, end_byte, lines, level) \
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            id,
+                            position,
+                            target,
+                            description_change,
+                            path,
+                            side,
+                            anchor.map(|anchor| anchor.version),
+                            anchor.map(|anchor| anchor.start_line),
+                            anchor.map(|anchor| anchor.start_byte),
+                            anchor.map(|anchor| anchor.end_line),
+                            anchor.map(|anchor| anchor.end_byte),
+                            anchor.map(|anchor| anchor.lines),
+                            level,
+                        )
+                        .execute(&mut *connection)
+                        .await?;
+                    }
                 }
             }
             Self::EditComment { id, body } => {
@@ -510,12 +558,12 @@ impl Write {
                     .execute(&mut *connection)
                     .await?;
             }
-            Self::SetCommentsSent { ids, sent } => {
+            Self::SetCommentsYanked { ids, yanked } => {
                 let ids = json_strings(ids.iter().map(|&id| Uuid::from(id).simple().to_string()));
-                let sent = i64::from(*sent);
+                let yanked = i64::from(*yanked);
                 sqlx::query!(
-                    "UPDATE comments SET sent = ?1 WHERE id IN (SELECT unhex(value) FROM json_each(?2))",
-                    sent,
+                    "UPDATE comments SET yanked = ?1 WHERE id IN (SELECT unhex(value) FROM json_each(?2))",
+                    yanked,
                     ids,
                 )
                 .execute(&mut *connection)
@@ -564,7 +612,7 @@ impl Future for PendingWrite {
 /// A write in the queue, with the sender of its result.
 type QueuedWrite = (Write, oneshot::Sender<Result<(), Error>>);
 
-/// The values of an anchor's columns in the `comments` table.
+/// The values of an anchor's columns in the `comment_targets` table.
 struct AnchorColumns<'a> {
     version: &'a [u8],
     start_line: i64,
@@ -590,11 +638,16 @@ impl<'a> AnchorColumns<'a> {
     }
 }
 
-/// A row of the `comments` table.
 struct CommentRow {
     id: Vec<u8>,
     change_ids: String,
     commit_id: String,
+    body: String,
+    yanked: i64,
+}
+
+struct CommentTargetRow {
+    comment_id: Vec<u8>,
     target: String,
     description_change_id: Option<String>,
     path: Option<String>,
@@ -606,18 +659,13 @@ struct CommentRow {
     end_byte: Option<i64>,
     lines: Option<String>,
     level: Option<String>,
-    body: String,
-    sent: i64,
 }
 
-impl CommentRow {
-    /// Converts the row into a comment. The schema's constraints guarantee the shape of the row, so only what they
+impl CommentTargetRow {
+    /// Converts the row into a comment target. The schema's constraints guarantee the shape of the row, so only what they
     /// can't check fails.
-    fn into_comment(self) -> Result<Comment, Error> {
+    fn into_target(self, id: CommentId) -> Result<CommentTarget, Error> {
         let Self {
-            id,
-            change_ids,
-            commit_id,
             target,
             description_change_id,
             path,
@@ -629,11 +677,9 @@ impl CommentRow {
             end_byte,
             lines,
             level,
-            body,
-            sent,
+            ..
         } = self;
 
-        let id = CommentId::try_from(Uuid::from_u128(decode_u128(&id)))?;
         let invalid = |source| Error::InvalidComment { id, source };
 
         let anchor = || -> Result<(Anchor, TextLevel), Error> {
@@ -666,7 +712,7 @@ impl CommentRow {
         };
         let path = || RepoPath::new(path.expect("the schema checks that the target has a path"));
 
-        let target = match target.as_str() {
+        Ok(match target.as_str() {
             "commits" => CommentTarget::Commits,
             "description" => {
                 let (anchor, level) = anchor()?;
@@ -696,19 +742,6 @@ impl CommentRow {
                 }
             }
             target => unreachable!("the schema checks that the target `{target}` is known"),
-        };
-
-        let changes: Vec<String> =
-            serde_json::from_str(&change_ids).expect("the schema checks that the change IDs are a JSON array");
-        let changes = changes.into_iter().map(ChangeId::from).collect::<Vec<_>>();
-
-        Ok(Comment {
-            id,
-            commits: ChangeRange::new(changes).expect("the schema checks that a comment has changes"),
-            written_on: CommitId::from(commit_id),
-            target,
-            body: Body::new(&body).ok_or_else(|| invalid(InvalidComment::BlankBody))?,
-            sent: sent != 0,
         })
     }
 }

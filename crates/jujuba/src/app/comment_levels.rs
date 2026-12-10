@@ -27,8 +27,8 @@ use review::{Comment, CommentId, CommentTarget, TextLevel};
 
 use crate::{
     app::{
-        App, Depth, Document, Selection,
-        comments::{CommentedRow, last_token},
+        App, Depth, Document, Selection, TargetId,
+        comments::{CommentPlace, CommentedRow, last_token},
         layout::Under,
     },
     commits::{CommitModel, Revision},
@@ -45,7 +45,7 @@ struct Here<'a> {
     levels: RangeInclusive<Level>,
 
     /// The comments on folders and files that the files pane shows for the selection's commit, with the row of each.
-    on_rows: HashMap<CommentId, CommentedRow<'a>>,
+    on_rows: HashMap<TargetId, CommentedRow<'a>>,
 
     /// The document of the selected nodes, which a selection of commits in the stack pane doesn't need.
     document: Option<&'a Document>,
@@ -122,8 +122,13 @@ impl App {
 
         (here.candidates())
             .find(|comment| {
-                here.extent(comment)
+                comment.targets.iter().enumerate().any(|(index, _)| {
+                    here.extent(TargetId {
+                        comment: comment.id,
+                        index,
+                    })
                     .is_some_and(|(level, extent)| level == here.level && here.holds(&extent))
+                })
             })
             .map(|comment| comment.id)
     }
@@ -138,9 +143,19 @@ impl App {
 
     /// The comment that `cd` deletes, as the module describes.
     pub(super) fn comment_to_delete(&self) -> Option<CommentId> {
-        (self.here()?.comments_of_selection())
-            .min_by_key(|&(step, _)| step)
-            .map(|(_, comment)| comment.id)
+        let here = self.here()?;
+        let closest = Step::Down(here.level);
+        let mut nearest = None;
+        for (step, comment) in here.comments_of_selection() {
+            if step == closest {
+                return Some(comment.id);
+            }
+            if nearest.is_none_or(|(best, _)| step < best) {
+                nearest = Some((step, comment.id));
+            }
+        }
+
+        nearest.map(|(_, id)| id)
     }
 
     fn here(&self) -> Option<Here<'_>> {
@@ -165,6 +180,12 @@ impl App {
         let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
         let selected = match (nodes.anchor_part(tree), nodes.head_part(tree)) {
             (Part::Folder(anchor), Part::Folder(head)) if anchor == head => Extent::Folder(head.key()),
+            _ if nodes.level() == Level::Entry => {
+                let mut runs = nodes.runs_at(tree, Level::Entry);
+                let [first, last] = runs.next()?;
+
+                Extent::Nodes(first, runs.last().map_or(last, |run| run[1]))
+            }
             _ => {
                 let (first, last) = nodes.ends(tree);
 
@@ -215,18 +236,35 @@ impl<'a> Here<'a> {
             }
         };
         if let (Extent::Nodes(first, last), Some(document)) = (&self.selected, self.document)
-            && let Some((first, last)) = ends_at(*first, *last, Level::Entry)
+            && let Some((first_entry, last_entry)) = ends_at(*first, *last, Level::Entry)
         {
-            let entries = iter::once(first)
-                .chain(first.following(Level::Entry))
-                .take_while(|entry| entry.cmp_in_document(last).is_le());
+            let entries = iter::once(first_entry)
+                .chain(first_entry.following(Level::Entry))
+                .take_while(|entry| entry.cmp_in_document(last_entry).is_le());
+            let first_hunk = first.ancestor(Level::Hunk);
+            let last_hunk = last.ancestor(Level::Hunk);
 
             for entry in entries {
                 let commit = entry
                     .ancestor(Level::Commit)
                     .map_or(0, |commit| commit.index_in_parent());
+                let start = first_hunk
+                    .filter(|_| entry.id() == first_entry.id())
+                    .map_or(0, |hunk| hunk.index_in_parent());
+                let end = last_hunk
+                    .filter(|_| entry.id() == last_entry.id())
+                    .map_or(usize::MAX, |hunk| hunk.index_in_parent());
                 let placed = document.layout.entry_comments(commit, entry.index_in_parent());
-                ids.extend(placed.iter().map(|placed| placed.id));
+                ids.extend(placed.iter().filter_map(|placed| {
+                    if let (Under::Line { hunk: first, .. }, Under::Line { hunk: last, .. }) =
+                        (placed.first, placed.under)
+                        && (last < start || end < first)
+                    {
+                        return None;
+                    }
+
+                    Some(placed.id.comment)
+                }));
             }
         }
 
@@ -240,29 +278,40 @@ impl<'a> Here<'a> {
     /// of the levels at which `cd` reaches it.
     fn comments_of_selection(self) -> impl Iterator<Item = (Step, &'a Comment)> {
         self.candidates().filter_map(move |comment| {
-            let (level, extent) = self.extent(comment)?;
-            if !self.levels.contains(&level) {
-                return None;
-            }
-
-            let step = match level < self.level {
-                true => self.holds(&extent).then_some(Step::Up(Reverse(level))),
-                false => self.touches(&extent).then_some(Step::Down(level)),
-            };
-            Some((step?, comment))
+            let step = comment
+                .targets
+                .iter()
+                .enumerate()
+                .filter_map(|(index, _)| {
+                    let (level, extent) = self.extent(TargetId {
+                        comment: comment.id,
+                        index,
+                    })?;
+                    if !self.levels.contains(&level) {
+                        return None;
+                    }
+                    match level < self.level {
+                        true => self.holds(&extent).then_some(Step::Up(Reverse(level))),
+                        false => self.touches(&extent).then_some(Step::Down(level)),
+                    }
+                })
+                .min()?;
+            Some((step, comment))
         })
     }
 
     /// The level of `comment` and where it is in the selection's document, if the pane with the focus shows it
     /// there.
-    fn extent(&self, comment: &'a Comment) -> Option<(Level, Extent<'a>)> {
+    fn extent(&self, id: TargetId) -> Option<(Level, Extent<'a>)> {
         let app = self.app;
-        let level = level_of(&comment.target);
+        let comment = app.comments.get(id.comment)?;
+        let target = app.comments.target(id)?;
+        let level = level_of(target);
         let first = match self.selected {
             Extent::Commits(_) => {
-                return match comment.target {
+                return match target {
                     CommentTarget::Commits => {
-                        app.comments.place(comment.id)?;
+                        app.comments.place(id)?;
 
                         Some((level, Extent::Commits(app.comments.indices(comment.id)?)))
                     }
@@ -270,7 +319,7 @@ impl<'a> Here<'a> {
                 };
             }
             Extent::Folder(_) => {
-                return match self.on_rows.get(&comment.id)? {
+                return match self.on_rows.get(&id)? {
                     CommentedRow::Folder(directory) => Some((level, Extent::Folder(directory))),
                     CommentedRow::File(_) => None,
                 };
@@ -279,7 +328,7 @@ impl<'a> Here<'a> {
         };
 
         let document = self.document?;
-        let extent = match &comment.target {
+        let extent = match target {
             // A new comment on an empty description is on its commit, since it has no text to anchor to, so the
             // comment on the commit alone counts as the description's, at any level inside it.
             CommentTarget::Commits => {
@@ -299,7 +348,7 @@ impl<'a> Here<'a> {
             // A folder's comment is only on a selection of the folder alone, and not on a range of rows that holds it.
             CommentTarget::Directory(_) => None,
             CommentTarget::File { .. } => {
-                let CommentedRow::File(file) = *self.on_rows.get(&comment.id)? else {
+                let CommentedRow::File(file) = *self.on_rows.get(&id)? else {
                     return None;
                 };
 
@@ -313,7 +362,7 @@ impl<'a> Here<'a> {
                 return Some((level, Extent::Nodes(entry, entry)));
             }
             CommentTarget::Description { .. } | CommentTarget::Text { .. } => {
-                let (commit, placed) = document.layout.placed(comment.id)?;
+                let (commit, placed) = document.layout.placed(id)?;
                 let commit = document.tree.root().child(commit)?;
                 let node_of = |under: Under| match under {
                     Under::Entry(entry) => commit.child(entry),
@@ -325,7 +374,7 @@ impl<'a> Here<'a> {
                     return Some((level, Extent::Nodes(entry, entry)));
                 }
 
-                text_extent(app, comment, level, first, last)
+                text_extent(target, app.comments.place(id)?, level, first, last)
             }
         };
 
@@ -386,15 +435,15 @@ fn ends_at<'t>(
 /// tokens. A comment whose text the layout doesn't show shows at the start or the end of its entry, so it is at the
 /// first or the last node there. A comment on tokens of lines without tokens is on the lines.
 fn text_extent<'d>(
-    app: &App,
-    comment: &Comment,
+    target: &CommentTarget,
+    place: &CommentPlace,
     level: Level,
     first: Node<'d, HunkId>,
     last: Node<'d, HunkId>,
 ) -> Option<Extent<'d>> {
     if last.level() == Level::Entry {
         // A comment without a line shows at the start of its entry, and one whose lines don't show at its end.
-        let at_start = app.comments.place(comment.id)?.line.is_none();
+        let at_start = place.line.is_none();
         let edge = |level| {
             let mut nodes = last.descendants(level);
 
@@ -410,8 +459,8 @@ fn text_extent<'d>(
     match level {
         Level::Hunk => Some(Extent::Nodes(first.ancestor(Level::Hunk)?, last.ancestor(Level::Hunk)?)),
         // The anchor of an outdated comment is in another version of the text, whose tokens the lines don't have.
-        Level::Token if !app.comments.place(comment.id)?.outdated => {
-            let anchor = comment.target.anchor()?;
+        Level::Token if !place.outdated => {
+            let anchor = target.anchor()?;
             let first_line = anchor.lines().split_terminator('\n').next()?;
             let start = anchor.range().start.byte;
             let first_token = diff::words(first_line)

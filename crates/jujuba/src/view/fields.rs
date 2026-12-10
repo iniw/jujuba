@@ -250,7 +250,7 @@ pub(crate) enum Kind {
     /// The name of a pane or a panel.
     Name,
 
-    /// A state, such as the search prompt's kind or a comment's `sent`. [`Field::state`] pads a state to the width of
+    /// A state, such as the search prompt's kind or a comment's `yanked`. [`Field::state`] pads a state to the width of
     /// its widest value.
     State,
 

@@ -1,181 +1,137 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, change_ids, commit_id, target, description_change_id, path, side, version, start_line, start_byte, end_line, end_byte, lines, level, body, sent FROM comments ORDER BY id",
+  "query": "SELECT comment_id, target, description_change_id, path, side, version, start_line, start_byte, end_line, end_byte, lines, level FROM comment_targets ORDER BY comment_id, position",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "comment_id",
         "ordinal": 0,
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "comments",
-            "name": "id"
-          }
-        }
-      },
-      {
-        "name": "change_ids",
-        "ordinal": 1,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "comments",
-            "name": "change_ids"
-          }
-        }
-      },
-      {
-        "name": "commit_id",
-        "ordinal": 2,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "comments",
-            "name": "commit_id"
+            "table": "comment_targets",
+            "name": "comment_id"
           }
         }
       },
       {
         "name": "target",
-        "ordinal": 3,
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "target"
           }
         }
       },
       {
         "name": "description_change_id",
-        "ordinal": 4,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "description_change_id"
           }
         }
       },
       {
         "name": "path",
-        "ordinal": 5,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "path"
           }
         }
       },
       {
         "name": "side",
-        "ordinal": 6,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "side"
           }
         }
       },
       {
         "name": "version",
-        "ordinal": 7,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "version"
           }
         }
       },
       {
         "name": "start_line",
-        "ordinal": 8,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "start_line"
           }
         }
       },
       {
         "name": "start_byte",
-        "ordinal": 9,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "start_byte"
           }
         }
       },
       {
         "name": "end_line",
-        "ordinal": 10,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "end_line"
           }
         }
       },
       {
         "name": "end_byte",
-        "ordinal": 11,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "end_byte"
           }
         }
       },
       {
         "name": "lines",
-        "ordinal": 12,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "lines"
           }
         }
       },
       {
         "name": "level",
-        "ordinal": 13,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "comments",
+            "table": "comment_targets",
             "name": "level"
-          }
-        }
-      },
-      {
-        "name": "body",
-        "ordinal": 14,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "comments",
-            "name": "body"
-          }
-        }
-      },
-      {
-        "name": "sent",
-        "ordinal": 15,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "comments",
-            "name": "sent"
           }
         }
       }
@@ -186,8 +142,6 @@
     "nullable": [
       false,
       false,
-      false,
-      false,
       true,
       true,
       true,
@@ -197,10 +151,8 @@
       true,
       true,
       true,
-      true,
-      false,
-      false
+      true
     ]
   },
-  "hash": "3e19d71b93f0d790d61cc2e1810ca22d384fe5206c24b4078b5d4c8dc6692655"
+  "hash": "cea13b8caeaef32514e65ec765a9076a47b48e8e6bd23fdfb75621f039652cc6"
 }

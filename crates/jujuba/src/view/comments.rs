@@ -31,12 +31,13 @@ pub(super) fn draw_line(
 
     let mut lines = comment.comment.body.as_ref().lines();
     let is_outdated = comment.line == 0 && comment.is_outdated;
-    // A sent comment folds to its first line, dimmed, and says when the lines under it changed, a hint that the agent
+    // A yanked comment folds to its first line, dimmed, and says when the lines under it changed, a hint that the agent
     // addressed it.
-    if comment.comment.sent {
+    if comment.comment.yanked || comment.is_reference {
         let first = lines.next().unwrap_or_default();
         let more = if lines.next().is_some() { " …" } else { "" };
-        let changed = if is_outdated { "lines changed · " } else { "" };
+        let changed = if is_outdated { "outdated · " } else { "" };
+        let state = if comment.comment.yanked { "Yanked · " } else { "" };
         text::write_scrolled_spans(
             buffer,
             viewport.area,
@@ -45,7 +46,7 @@ pub(super) fn draw_line(
             [
                 (indent, theme::DIM),
                 ("┃ ", bar(theme::DIM)),
-                ("Sent · ", theme::DIM),
+                (state, theme::DIM),
                 (changed, theme::PARTIAL),
                 (first, theme::DIM),
                 (more, theme::DIM),
@@ -68,14 +69,14 @@ pub(super) fn draw_line(
         [
             (indent, theme::COMMENT),
             ("┃ ", bar(theme::COMMENT)),
-            (if is_outdated { "Lines changed · " } else { "" }, theme::DIM),
+            (if is_outdated { "Outdated · " } else { "" }, theme::DIM),
             (text, theme::COMMENT),
         ],
     );
 }
 
 /// Draws the comment editor: a panel next to the selected rows of the focused pane, which are what the comment is on.
-/// Its header says what the comment is on, shows `sent` for a sent comment, because saving the comment opens it again,
+/// Its header says what the comment is on, shows `yanked` for a yanked comment, because saving the comment opens it again,
 /// and ends with the editor's keys.
 pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, frame: &mut Frame) {
     let pane = app.focus_pane();
@@ -86,8 +87,17 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
         .map_or(body.y..body.bottom(), |lines| row(lines.start)..row(lines.end));
     let mut header = vec![Field::name("Comment"), Field::text(Kind::Subject, editor.place.clone())];
 
+    let outdated = editor.outdated_count(app);
+    if outdated > 0 {
+        let label = match outdated {
+            1 => "Outdated".to_owned(),
+            count => format!("{count} outdated"),
+        };
+        header.push(Field::text(Kind::State, label));
+    }
+
     if editor.reopens() {
-        header.push(Field::text(Kind::State, "sent"));
+        header.push(Field::text(Kind::State, "yanked"));
     }
 
     header.extend(super::hints(app, keymap::Input::CommentEditor));

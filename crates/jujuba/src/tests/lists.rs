@@ -32,7 +32,10 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 24));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 24)
+    );
     app.press_checking_frames(KeyCode::Char('r'), &mut regressions).await;
     assert_eq!(
         app.selection().head.after_commit(),
@@ -154,7 +157,10 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) 
     app.keys([keys]).await;
 
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len, header.is_open), (kind, None, 0, true));
+    assert_eq!(
+        (header.kind, header.head, header.len, header.is_open),
+        (kind, None, 0, true)
+    );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
 }
 
@@ -189,7 +195,10 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
     app.keys(["r"]).await;
 
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(1), 2));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(1), 2)
+    );
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -206,10 +215,8 @@ async fn k_in_a_list_without_items_that_was_left_on_its_third_item_moves_nothing
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Open the unreviewed list, move to its third item, and leave the list there.
-        "su", "jj", "<enter>",
-        // Review the whole commit from the stack pane, so nothing is left.
-        "H", "r",
-        // Reopen the unreviewed list and move up.
+        "su", "jj", "<enter>", // Review the whole commit from the stack pane, so nothing is left.
+        "H", "r", // Reopen the unreviewed list and move up.
         "su", "k",
     ])
     .await;
@@ -226,16 +233,17 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Open the unreviewed list on the hunk of `a.rs`.
-        "su", "j",
-        // Search for its row by regex.
-        "/", "a\\.rs", "<enter>",
-        // Mark it reviewed and return to the unreviewed list.
+        "su", "j", // Search for its row by regex.
+        "/", "a\\.rs", "<enter>", // Mark it reviewed and return to the unreviewed list.
         "r", "<esc>",
     ])
     .await;
 
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(1), 2));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(1), 2)
+    );
     assert_matches!(
         app.list_panel().line(1).map(|line| line.item),
         Some(ListItem::Unreviewed {
@@ -328,7 +336,10 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
     app.keys(["suvjrur"]).await;
 
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 1));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -363,7 +374,8 @@ async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on
     app.keys(["<enter>"]).await;
     app.write_comment("Say why.").await;
     assert!(app.comments().any(|model| {
-        matches!(model.comment.target, CommentTarget::Description { .. }) && model.comment.body.as_ref() == "Say why."
+        matches!(model.comment.targets.first(), CommentTarget::Description { .. })
+            && model.comment.body.as_ref() == "Say why."
     }));
 
     // `r` marks the description, and the list goes on to the hunk after it.
@@ -377,7 +389,10 @@ async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on
         ]
     );
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 3));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 3)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -401,7 +416,10 @@ async fn a_description_that_the_agent_rewrote_comes_back_into_su() {
     );
     assert_eq!(app.commit_progress("two files, described"), Some(Progress::known(2, 3)));
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 1));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 1)
+    );
 }
 
 /// The wheel does what `j` and `k` do, so with a list open it moves the list's cursor.
@@ -427,11 +445,7 @@ async fn the_wheel_moves_a_list_s_cursor() {
 #[tokio::test(flavor = "multi_thread")]
 async fn r_on_items_in_several_commits_marks_each_of_them() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("f", Some(&numbered_lines(1..=40, &[])))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("f", Some(&numbered_lines(1..=40, &[])))]);
     repo.set_trunk(&trunk);
     // Each commit changes two lines of `f`, far enough apart that each change is a hunk of its own.
     let first = repo.commit(&[&trunk], "first", &[("f", Some(&numbered_lines(1..=40, &[2, 22])))]);

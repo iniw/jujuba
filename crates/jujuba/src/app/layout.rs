@@ -8,12 +8,12 @@ use diff::RowKind;
 use itertools::{Either, Itertools as _};
 use model::{HunkId, LineNumber, Side};
 use outline::{Level, Node};
-use review::{CommentId, CommentTarget};
+use review::CommentTarget;
 
 use crate::{
     app::{
         SplitMode,
-        comments::{Comments, MAX_INLINE_LINES},
+        comments::{Comments, MAX_INLINE_LINES, TargetId},
     },
     commits::{CommitModel, DescriptionModel, DiffState, FileModel, FileStatus, Revision},
     content::{DiffShape, HunkShape, ShapeBody, TextShape},
@@ -34,7 +34,7 @@ pub(crate) struct Layout {
     tops: Vec<u32>,
 
     /// The commit and the slot of each comment that the document shows.
-    comments: HashMap<CommentId, (usize, usize)>,
+    comments: HashMap<TargetId, (usize, usize)>,
 
     /// Layouts that no commit uses anymore, whose memory the next layouts reuse.
     spare: Vec<CommitLayout>,
@@ -251,19 +251,19 @@ impl Layout {
     }
 
     /// The commit of the comment `id` and the node that it shows under, if the document shows it.
-    pub(crate) fn place_of(&self, id: CommentId) -> Option<(usize, Under)> {
+    pub(crate) fn place_of(&self, id: TargetId) -> Option<(usize, Under)> {
         self.placed(id).map(|(commit, placed)| (commit, placed.under))
     }
 
     /// The commit of the comment `id` and how it is placed there, if the document shows it.
-    pub(crate) fn placed(&self, id: CommentId) -> Option<(usize, &PlacedComment)> {
+    pub(crate) fn placed(&self, id: TargetId) -> Option<(usize, &PlacedComment)> {
         let &(commit, slot) = self.comments.get(&id)?;
 
         Some((commit, self.comment(commit, slot)))
     }
 
     /// The rows of the comment `id`, if the document shows it.
-    pub(crate) fn comment_rows(&self, id: CommentId) -> Option<Range<u32>> {
+    pub(crate) fn comment_rows(&self, id: TargetId) -> Option<Range<u32>> {
         let &(commit, slot) = self.comments.get(&id)?;
         let layout = &self.commits[commit];
         let item = layout.comments[slot].item;
@@ -589,7 +589,13 @@ impl CommitLayout {
 
     /// Adds the entry whose items start at `start`, whose hunks start at `hunks_start` and whose comments, `comments`,
     /// start at the slot `comments_start`, once its items are laid out.
-    fn push_entry(&mut self, start: usize, hunks_start: usize, comments_start: usize, comments: Option<&[InlineComment]>) {
+    fn push_entry(
+        &mut self,
+        start: usize,
+        hunks_start: usize,
+        comments_start: usize,
+        comments: Option<&[InlineComment]>,
+    ) {
         let texts_start = self.texts.len();
         self.texts
             .extend(comments.unwrap_or_default().iter().filter_map(|comment| comment.text));
@@ -637,7 +643,7 @@ impl CommitLayout {
 /// A comment that a commit shows, and the nodes where its text starts and that it shows under.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlacedComment {
-    pub(crate) id: CommentId,
+    pub(crate) id: TargetId,
 
     /// The first line of the comment's text that the layout shows, or `under` where it shows none.
     pub(crate) first: Under,
@@ -685,7 +691,12 @@ pub(crate) enum Item {
 
     /// The rows of a hunk from `start` to `end`: its lines inline, or its rows side by side, which show a line on each
     /// side.
-    Rows { file: usize, hunk: usize, start: u32, end: u32 },
+    Rows {
+        file: usize,
+        hunk: usize,
+        start: u32,
+        end: u32,
+    },
 
     /// The one line of a file without hunks of text, which describes the change.
     Whole { file: usize },
@@ -748,7 +759,7 @@ struct HunkSpan {
 /// A comment of a commit, with what its layout needs.
 #[derive(Clone, Copy, Debug)]
 struct InlineComment {
-    id: CommentId,
+    id: TargetId,
 
     /// The number of rows that the comment takes.
     lines: u32,
@@ -933,8 +944,8 @@ impl CommitModel {
         // Only the stack and combined documents show comments. Both can identify exact copies of divergent changes.
         let first = self.combined_first().unwrap_or(index);
 
-        for (comment, place, range) in comments.within(changes, Some(first), true) {
-            let (entry, side) = match &comment.target {
+        for (id, comment, target, place, range) in comments.within(changes, Some(first), true) {
+            let (entry, side) = match target {
                 CommentTarget::Description { change, .. } if self.description().is_some() && self.change == *change => {
                     (0, Side::New)
                 }
@@ -953,14 +964,14 @@ impl CommitModel {
                 }
             };
             on_entries.entry(entry).or_default().push(InlineComment {
-                id: comment.id,
-                // A sent comment folds to one line.
-                lines: match comment.sent {
+                id,
+                // A yanked comment folds to one line.
+                lines: match comment.yanked || comments.first_target(comment.id) != Some(id) {
                     true => 1,
                     false => comment.body.as_ref().lines().count().clamp(1, MAX_INLINE_LINES) as u32,
                 },
                 side,
-                text: (comment.target.anchor()).filter(|_| !place.outdated).map(|anchor| {
+                text: target.anchor().filter(|_| !place.outdated).map(|anchor| {
                     let range = anchor.range();
                     let last = anchor.last_line();
 

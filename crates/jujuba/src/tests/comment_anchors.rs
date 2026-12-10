@@ -4,6 +4,7 @@ use indoc::indoc;
 use itertools::Itertools as _;
 use model::RepoPath;
 use repo_fixture::TestRepo;
+use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
@@ -114,8 +115,14 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
             .comments()
             .any(|model| model.comment.body.as_ref() == "Goes away." && model.is_outdated);
 
-        rows.iter().any(|row| row.contains("open f:5"))
-            && rows.iter().any(|row| row.contains("open f:7"))
+        rows.iter().any(|row| {
+            row.split_whitespace()
+                .collect_vec()
+                .windows(2)
+                .any(|cells| cells == ["open", "f:5"])
+        }) && rows
+            .iter()
+            .any(|row| row.contains("open · outdated") && row.contains("f:7"))
             && outdated
     };
     app.keys(["sc"]).await;
@@ -338,9 +345,10 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys(["sc"]).await;
 
-    assert!(app.comments().any(|model| {
-        model.comment.body.as_ref() == "Why 1?" && model.comment.sent && model.is_outdated
-    }));
+    assert!(
+        app.comments()
+            .any(|model| { model.comment.body.as_ref() == "Why 1?" && model.comment.yanked && model.is_outdated })
+    );
 }
 
 /// A comment on lines of the combined diff anchors to the text that the diff shows, the version of the newest commit
@@ -352,8 +360,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys([
         // Select both commits.
-        "zg", "<esc>", "vj", "<esc>",
-        // Enter the second hunk of their file `f`, which changes `l18`.
+        "zg", "<esc>", "vj", "<esc>", // Enter the second hunk of their file `f`, which changes `l18`.
         "ll", "j",
     ])
     .await;
@@ -407,9 +414,9 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     let shows_in_files = |app: &TestApp| {
-        app.files_pane().lines().any(|line| {
-            matches!(line, FilesLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Why m?")
-        })
+        app.files_pane()
+            .lines()
+            .any(|line| matches!(line, FilesLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Why m?"))
     };
 
     // The newest and the middle commit, then the file `m`.
@@ -453,7 +460,8 @@ async fn an_abandoned_end_of_a_comment_s_range_steps_inward() {
     app.write_comment("Why?").await;
 
     repo.abandon(&repo.find("newest"));
-    app.wait_until_state(|app| app.commit_progress("newest").is_none()).await;
+    app.wait_until_state(|app| app.commit_progress("newest").is_none())
+        .await;
     app.keys(["sc"]).await;
 
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
@@ -462,4 +470,197 @@ async fn an_abandoned_end_of_a_comment_s_range_steps_inward() {
             .any(|row| row.starts_with(&format!("{oldest_short}..{middle_short}"))),
         "{rows:?}"
     );
+}
+
+/// A working-copy fix changes the comment's status while its source commit still shows the original lines.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let source = repo.commit(&[&trunk], "source", &[("f", Some("original\n"))]);
+    let head = repo.commit(&[&source], "working copy", &[]);
+    repo.edit(&head);
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["jljl"]).await;
+    app.write_comment("Replace this value.").await;
+    assert!(!app.comments().next().unwrap().is_outdated);
+
+    repo.write("f", "inserted\noriginal\n");
+    app.wait_until_state(|app| {
+        app.commit_progress("working copy")
+            .is_some_and(|progress| progress.total() > 1)
+    })
+    .await;
+    app.settle().await;
+    assert!(!app.comments().next().unwrap().is_outdated);
+
+    repo.write("f", "replacement\n");
+    let is_head_check = |event: &Event| matches!(event, Event::CommentHeadChecked { .. });
+    let held = app.hold_events(is_head_check, is_head_check).await;
+    assert!(app.diff_texts().iter().any(|line| line.text == "original"));
+    for key in ['s', 'c', 'y'] {
+        app.key_ahead(crate::tests::KeyCode::Char(key));
+    }
+    assert!(app.yanked().is_empty());
+    for event in held {
+        app.handle(event);
+    }
+    app.settle().await;
+    assert!(app.comments().next().unwrap().is_outdated);
+    let yanked = app.yanked().last().unwrap();
+    assert!(yanked.contains("f (outdated, originally line 1)"), "{yanked}");
+    assert!(yanked.contains("> original"), "{yanked}");
+
+    repo.write("f", "original\n");
+    app.wait_until_state(|app| app.comments().any(|comment| !comment.is_outdated))
+        .await;
+    assert!(app.comments().next().unwrap().comment.yanked);
+}
+
+/// The editor warns when a later commit already replaced one of the selected hunks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_comment_can_have_one_target_already_outdated_at_the_head() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let source = repo.commit(&[&trunk], "source", &[("a", Some("first\n")), ("b", Some("second\n"))]);
+    let head = repo.commit(&[&source], "head", &[("b", Some("replacement\n"))]);
+    repo.edit(&head);
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["jljvjlvjjcc"]).await;
+    assert_eq!(
+        app.comment_editor().expect("the comment editor is open").place,
+        "2 locations"
+    );
+    app.wait_until_state(|app| {
+        app.comment_editor()
+            .is_some_and(|editor| editor.outdated_count(&app.session.app) == 1)
+    })
+    .await;
+    app.resize(80, 26);
+    let screen = app.screen().to_string();
+    assert!(
+        screen
+            .lines()
+            .any(|row| row.contains("Comment") && row.contains("Outdated")),
+        "{screen}"
+    );
+    app.type_text("These outputs should agree.").await;
+    app.keys(["<enter>scy"]).await;
+    assert_eq!(
+        app.session
+            .app
+            .comment_outdated_count(app.comments().next().unwrap().comment.id),
+        1
+    );
+    let yanked = app.yanked().last().unwrap();
+    assert!(yanked.contains("- a:1"), "{yanked}");
+    assert!(yanked.contains("- b (outdated, originally line 1)"), "{yanked}");
+    assert_eq!(yanked.matches("These outputs should agree.").count(), 1);
+}
+
+/// Rename tracking uses the source tree when the base's file differs too much to recognize the move.
+#[rstest]
+#[case::similar(ten_lines("f"))]
+#[case::different("an unrelated file\n".to_owned())]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_rename_at_the_head_keeps_the_comment_current(#[case] before: String) {
+    let mut repo = TestRepo::init();
+    let after = ten_lines("f").replace("line 1 of f", "edited line 1");
+    let trunk = repo.commit(&[], "trunk", &[("f", Some(&before))]);
+    repo.set_trunk(&trunk);
+    let source = repo.commit(&[&trunk], "source", &[("f", Some(&after))]);
+    let head = repo.commit(&[&source], "head", &[]);
+    repo.edit(&head);
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["jljl"]).await;
+    app.write_comment("Keep this wording.").await;
+    std::fs::rename(repo.root().join("f"), repo.root().join("g")).unwrap();
+    app.wait_for_event(|event| matches!(event, Event::CommentHeadChecked { .. }))
+        .await;
+    app.settle().await;
+    app.keys(["scy"]).await;
+    let yanked = app.yanked().last().unwrap();
+    assert!(yanked.contains("## g:1"), "{yanked}");
+    assert!(!app.comments().next().unwrap().is_outdated);
+}
+
+/// The stored comment anchors survive a squash and visiting both sides of a fix through jj's operation graph.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_comment_is_reconciled_after_undo_redo_squash_and_restart() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let source = repo.commit(&[&trunk], "source", &[("a", Some("first\n")), ("b", Some("second\n"))]);
+    let head = repo.commit(&[&source], "head", &[]);
+    repo.edit(&head);
+    let state = TempDir::new().unwrap();
+    let mut app = TestApp::launch_in(repo.root(), state.path()).await;
+
+    app.keys(["jljvjlvjj"]).await;
+    app.write_comment("These outputs should agree.").await;
+    app.keys(["scy<esc>"]).await;
+    let id = app.comments().next().unwrap().comment.id;
+    let count = |app: &TestApp| app.state().comment_outdated_count(id);
+    assert_eq!(count(&app), 0);
+    let written = TestApp::saved_comments(state.path()).await;
+
+    repo.rewrite(&head, &[("b", Some("first\n"))]);
+    app.wait_until_state(|app| count(app) == 1).await;
+
+    repo.undo();
+    app.wait_until_state(|app| count(app) == 0).await;
+    app = app.restart(repo.root(), state.path()).await;
+    assert_eq!(count(&app), 0);
+    assert_eq!(app.comments().next().unwrap().comment.id, id);
+
+    // Undoing the previous undo restores the operation that fixed the file.
+    repo.undo();
+    app.wait_until_state(|app| count(app) == 1).await;
+    repo.squash(&[&repo.find("head")], &repo.find("source"));
+    app.wait_until_state(|app| app.commit_progress("head").is_none() && count(app) == 1)
+        .await;
+
+    app = app.restart(repo.root(), state.path()).await;
+    assert_eq!(count(&app), 1);
+    assert!(
+        app.comments()
+            .any(|model| model.comment.id == id && model.comment.yanked)
+    );
+    assert_eq!(TestApp::saved_comments(state.path()).await, written);
+}
+
+/// Moving a file's edits into another commit leaves the comment available even without its original inline row.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_comment_stays_in_the_list_when_its_file_moves_to_another_commit() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let source = repo.commit(&[&trunk], "source", &[("f", Some("first\n")), ("g", Some("second\n"))]);
+    let head = repo.commit(&[&source], "head", &[]);
+    repo.edit(&head);
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["jljl"]).await;
+    app.write_comment("Explain this value.").await;
+    let id = app.comments().next().unwrap().comment.id;
+
+    // Move the file's addition from the source commit to its child, keeping both changes.
+    repo.rewrite(&source, &[("f", None)]);
+    repo.rewrite(&repo.find("head"), &[("f", Some("first\n"))]);
+    app.wait_until_state(|app| {
+        app.commit_progress("head")
+            .is_some_and(|progress| progress.total() == 2)
+    })
+    .await;
+    app.settle().await;
+
+    assert_eq!(app.comments().next().unwrap().comment.id, id);
+    assert!(!app.comments().next().unwrap().is_outdated);
+    app.keys(["scy"]).await;
+    assert!(app.yanked().last().unwrap().contains("## f:1"));
 }

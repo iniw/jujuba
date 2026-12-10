@@ -21,24 +21,24 @@ CREATE TABLE reviewed_versions (
     version BLOB NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- The comments, as the user wrote them, which the app never changes but for the user's edits of the body and the sent
--- flag. A comment is on the range of commits whose change IDs `change_ids` holds as a JSON array, newest first, one for
--- a comment on one commit, and `commit_id` is the commit that the comment was written on: the newest commit of the
--- range, as it was then. A comment on a description names its commit in `description_change_id`. A comment on a
--- directory of the files pane has the target `directory`, with the directory in `path`.
---
--- A comment on text of a description or of a file has an anchor, in the columns from `version` to `lines`, and the
--- level of the review tree that it was written at, in `level`: `entry` for a description as a whole, `hunk`, `line` or
--- `token`. The other comments leave those columns NULL. `version` holds the version of the text that the anchor refers
--- to, as the app identifies it. The anchored text runs from the byte `start_byte` of the line `start_line` up to the
--- byte `end_byte` of the line `end_line`, so whole lines end at the start of the line after them. `lines` holds the
--- lines from the start's line to the line of the text's last character, each followed by a line feed. `sent` says
--- whether the user sent the comment to the agent.
+-- The range of commits that the user commented on. The change IDs are ordered newest first.
+-- The commit ID names the version of the newest commit when the user wrote the comment.
+-- The yanked flag records whether the user copied the current body to the clipboard.
 CREATE TABLE comments (
     id BLOB PRIMARY KEY CHECK (length(id) = 16),
     change_ids TEXT NOT NULL
         CHECK (json_valid(change_ids) AND json_type(change_ids) = 'array' AND json_array_length(change_ids) > 0),
     commit_id TEXT NOT NULL CHECK (length(commit_id) = 40),
+    body TEXT NOT NULL,
+    yanked INTEGER NOT NULL DEFAULT 0 CHECK (yanked IN (0, 1))
+) STRICT;
+
+-- Each target's position records its order in the selection. A text target stores the version and range
+-- of its original anchor. Byte offsets are within each line, and the end position is exclusive.
+-- The lines column stores the full lines touched by the range, each ending in a line feed.
+CREATE TABLE comment_targets (
+    comment_id BLOB NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position >= 0),
     target TEXT NOT NULL
         CHECK (target IN ('commits', 'description', 'directory', 'file', 'text')),
     description_change_id TEXT CHECK ((description_change_id IS NOT NULL) = (target = 'description')),
@@ -61,9 +61,8 @@ CREATE TABLE comments (
         CHECK (level IN ('entry', 'hunk', 'line', 'token'))
         CHECK ((level IS NOT NULL) = (version IS NOT NULL))
         CHECK (level IS NOT 'entry' OR target = 'description'),
-    body TEXT NOT NULL,
-    sent INTEGER NOT NULL DEFAULT 0 CHECK (sent IN (0, 1))
-) STRICT;
+    PRIMARY KEY (comment_id, position)
+) STRICT, WITHOUT ROWID;
 
 -- State of the app's interface that outlasts a run, such as the open modes or the history of the search, by a key
 -- that the app chooses, in an encoding that the app chooses.

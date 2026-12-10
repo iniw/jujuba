@@ -11,9 +11,11 @@ mod mark;
 mod markdown;
 
 pub use anchor::{Anchor, AnchorError, Location, TextVersion};
-pub use comment::{Body, ChangeRange, Comment, CommentId, CommentTarget, InvalidCommentId, TextLevel, in_stack_order};
+pub use comment::{
+    Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, InvalidCommentId, TextLevel, in_stack_order,
+};
 pub use mark::{
     CarriedFile, ChangeMarks, DescriptionHash, FileMarks, FoldStep, Marks, Progress, ReviewedInChange, ReviewedVersion,
     Unmarking, file_mode_hunk, whole_file_hunk,
 };
-pub use markdown::Markdown;
+pub use markdown::{Markdown, MarkdownTarget};

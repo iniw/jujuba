@@ -100,11 +100,17 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
         })
     );
     app.keys(["l", "j"]).await;
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("a"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("a"))]
+    );
     // The one selection stays on `a`, which the full commit shows.
     app.keys(["<esc>"]).await;
     assert_eq!(app.selection().version, None);
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("a"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("a"))]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -417,8 +423,7 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Enter the hunk of `a.rs` and mark it reviewed.
-        "l", "j", "l", "r",
-        // Return to the reviewed file so the evolution diff opens on a file.
+        "l", "j", "l", "r", // Return to the reviewed file so the evolution diff opens on a file.
         "h", "j", "l",
     ])
     .await;
@@ -439,7 +444,10 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
         .filter(|line| matches!(line.kind, RowKind::Added { .. }))
         .map(|line| line.text)
         .collect_vec();
-    assert!(added.contains(&"fn b() {}") && !added.contains(&"fn a() {}"), "{added:?}");
+    assert!(
+        added.contains(&"fn b() {}") && !added.contains(&"fn a() {}"),
+        "{added:?}"
+    );
 
     app.keys(["jj"]).await;
     assert_eq!(
@@ -540,7 +548,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.keys(["<enter>", "j"]).await;
     assert!(
         app.comments()
-            .any(|model| model.comment.body.as_ref() == "Spell out the number." && model.comment.sent)
+            .any(|model| model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked)
     );
 
     // The agent edits the older commit and changes the hunk under the comment, and jj rebases the newer commit onto it.
@@ -569,10 +577,10 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
         "{texts:?}"
     );
 
-    // The sent comment says that the code under it changed, and `d` deletes it, and `r` marks the new hunk.
+    // The yanked comment says that the code under it changed, and `d` deletes it, and `r` marks the new hunk.
     app.keys(["<esc>", "<esc>", "sc"]).await;
     assert!(app.comments().any(|model| {
-        model.comment.body.as_ref() == "Spell out the number." && model.comment.sent && model.is_outdated
+        model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated
     }));
     app.keys(["d", "<enter>"]).await;
     let header = app.list_panel().header();
@@ -625,8 +633,7 @@ async fn rewritten_after_the_review_of_two_commits(state_dir: &Path) -> (TestRep
     let fresh = repo.commit(&[&newer], "fresh", &[("d.rs", Some("fn d() {}\n"))]);
     let fresh = repo.rewrite(&fresh, &[("e.rs", Some("fn e() {}\n"))]);
     repo.edit(&fresh);
-    app.wait_until_state(|app| app.commit_progress("fresh").is_some())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("fresh").is_some()).await;
     app.settle().await;
     app.keys(["zg", "<esc>", "jj"]).await;
     assert_eq!(app.selection().head.commit(), Some(&older_id));
@@ -793,12 +800,18 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
         "l", "ze", "<esc>",
     ])
     .await;
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("z.rs"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("z.rs"))]
+    );
 
     app.keys(["["]).await;
 
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("z.rs"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("z.rs"))]
+    );
 }
 
 /// The unreviewed list's cursor keeps showing the change since the review of each item's commit, and the full commit
@@ -844,7 +857,10 @@ async fn r_in_the_unreviewed_list_marks_the_item_while_a_version_shows() {
     app.keys(["r"]).await;
 
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 5));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 5)
+    );
     assert_eq!(
         app.selection().head.after_commit(),
         [

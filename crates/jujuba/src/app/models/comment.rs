@@ -20,14 +20,10 @@ pub struct CommentModel<'a> {
 impl<'a> CommentModel<'a> {
     /// The comments of `app`, in the order of the comments list.
     pub fn all(app: &'a App) -> impl Iterator<Item = Self> {
-        app.comments().in_order().map(|comment| {
-            let place = app.comments().place(comment.id);
-
-            Self {
-                comment,
-                is_shown: place.is_some(),
-                is_outdated: place.is_some_and(|place| place.outdated),
-            }
+        app.comments().in_order().map(|comment| Self {
+            comment,
+            is_shown: true,
+            is_outdated: app.comment_outdated_count(comment.id) != 0,
         })
     }
 }

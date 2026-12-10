@@ -32,7 +32,7 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
 #[case::undo_on_a_version(&["j", "se", "<enter>"], "u", None)]
 #[case::list(&["su"], "enter", Some("Go to items"))]
 #[case::settings_in_a_list(&["su"], "space", None)]
-#[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "y", Some("Yank and mark sent"))]
+#[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "y", Some("Yank comments"))]
 #[case::mark_in_the_comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "r", None)]
 #[case::search_in_the_search_list(&["s/"], "/", None)]
 #[tokio::test(flavor = "multi_thread")]
