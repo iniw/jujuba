@@ -165,10 +165,6 @@ impl Unreviewed {
         self.starts.last().copied().unwrap_or(0)
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// The item at `index`, in review order, with the index of its commit in the stack.
     pub(crate) fn get(&self, index: usize) -> Option<(usize, &ReviewTarget)> {
         let order = self.starts.partition_point(|&start| start <= index).checked_sub(1)?;

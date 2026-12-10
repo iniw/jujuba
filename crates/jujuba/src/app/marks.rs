@@ -9,18 +9,17 @@ use std::{
 
 use itertools::{Either, Itertools as _, MinMaxResult};
 use keymap::ListKind;
-use model::{ChangeId, DiffMode, HunkId, RepoPath};
-use outline::{Key, Level, Node, NodeId, Part, Tree, Within};
-use review::{ChangeMarks, CommentId, CommentTarget, FileMarks, Marks, ReviewedVersion};
+use model::{ChangeId, DiffMode, HunkId};
+use outline::{Key, Level, Node, Part, Tree, Within};
+use review::{ChangeMarks, FileMarks, Marks, ReviewedVersion};
 
 use crate::{
     app::{
-        App, ChangesReview, CommentedRow, CommitRange, Depth, Effect, ListItem, ReviewProgress, RewritesRequest,
-        StoreState, StoredReview,
+        App, ChangesReview, CommitRange, Depth, Effect, ListItem, ReviewProgress, RewritesRequest, StoreState,
+        StoredReview,
         availability::{Place, Unavailability},
         notice::{Emptied, Info, Notice, Warning},
         text::plural,
-        undo::NotLoaded,
     },
     commits::{CommitModel, DiffState, Entry, file_of},
     content::ShapeBody,
@@ -235,50 +234,27 @@ impl App {
             return self.notify(Warning::NothingToReview);
         }
 
-        let sent = self.sent_comments_under(&units, scope);
-
         let place = self.user_place();
-        let Ok((toggled, deleted)) = self.change_review(|review| {
-            let toggled = review.toggle(marks, versions)?;
-            let deleted = toggled.marked.then(|| review.delete(&sent)).flatten();
-
-            Ok::<_, NotLoaded>((toggled, deleted))
-        }) else {
+        let Ok(toggled) = self.change_review(|review| review.toggle(marks, versions)) else {
             return self.notify(Warning::ReviewLoading);
         };
         let marks = toggled.count;
-        let summary = match (toggled.marked, &deleted) {
-            (true, None) => format!("marking {marks} reviewed"),
-            (true, Some(_)) => format!(
-                "marking {marks} reviewed and deleting {}",
-                plural(sent.len(), "sent comment")
-            ),
-            (false, _) => format!("unmarking {marks}"),
+        let summary = match toggled.marked {
+            true => format!("marking {marks} reviewed"),
+            false => format!("unmarking {marks}"),
         };
-        self.record(summary, toggled.edits.into_iter().chain(deleted).collect(), place);
+        self.record(summary, toggled.edits, place);
         self.refresh();
 
-        // A list moved its cursor to its next item in the refresh, as the marked item left it, and said if it emptied.
-        let emptied = match self.list() {
-            Some(_) => self.unreviewed.is_empty(),
-            None if toggled.marked => {
-                let found = match is_combined {
-                    true => self.go_to_next_unreviewed_in_combined(),
-                    false => self.go_to_next_unreviewed(),
-                };
-                if !found {
-                    self.notify(Info::Emptied(Emptied::Review));
-                }
-
-                !found
+        // The list already moved to the next item during refresh.
+        if self.list().is_none() && toggled.marked {
+            let found = match is_combined {
+                true => self.go_to_next_unreviewed_in_combined(),
+                false => self.go_to_next_unreviewed(),
+            };
+            if !found {
+                self.notify(Info::Emptied(Emptied::Review));
             }
-            None => false,
-        };
-        if toggled.marked && !sent.is_empty() {
-            self.notify(Info::DeletedSent {
-                count: sent.len(),
-                emptied,
-            });
         }
 
         self.modes.stop_extending();
@@ -469,124 +445,8 @@ impl App {
         Some(ToMark { marks, versions })
     }
 
-    /// The sent comments that `r` deletes when it marks `units`, the nodes of the stack's document that stand for what
-    /// `scope` names: those that show under what `r` marks, where a unit below a hunk stands for its hunk. A comment on
-    /// commits shows under the row of the oldest commit of its range in the stack pane, a comment on a folder under the
-    /// folder's row, which counts when `r` marks all of the folder, and another comment on one commit under the node of
-    /// the stack's document that it is on. Another comment on several commits shows in the document of its range: it
-    /// counts when `r` marks all of its commits, or in the files pane of a range of several commits, when it shows
-    /// under the selected entries or folder there.
-    fn sent_comments_under(&self, units: &[Node<'_, HunkId>], scope: MarkScope) -> Vec<CommentId> {
-        let Some(stack) = &self.stack else {
-            return Vec::new();
-        };
-
-        let root = self.stack_document.tree.root();
-        let marked_nodes: HashSet<NodeId> = units
-            .iter()
-            .map(|&unit| unit.ancestor(Level::Hunk).unwrap_or(unit).id())
-            .collect();
-        let is_marked = |node: Node<'_, HunkId>| node.path().any(|node| marked_nodes.contains(&node.id()));
-        let is_folder_marked = |commit: Node<'_, HunkId>, directory: &RepoPath| {
-            (commit.folders())
-                .find(|folder| folder.key() == directory)
-                .is_some_and(|folder| folder.entries().all(is_marked))
-        };
-        let in_selected_rows = match scope {
-            MarkScope::EntriesInCommits => self.comments_in_selected_rows(),
-            MarkScope::ListItems | MarkScope::Selection => HashSet::new(),
-        };
-
-        // A comment under a marked unit is on the unit's commit.
-        let changes = units
-            .iter()
-            .filter_map(|unit| unit.ancestor(Level::Commit))
-            .map(|commit| stack.change(commit.index_in_parent()))
-            .unique()
-            .collect_vec();
-        let (on_text, whole) = (
-            self.comments.on(changes.iter().copied(), true),
-            self.comments.on(changes, false),
-        );
-        let candidates = on_text
-            .into_iter()
-            .chain(whole)
-            .filter_map(|id| Some((self.comments.rank(id)?, self.comments.get(id)?)))
-            .sorted_unstable_by_key(|&(rank, _)| rank)
-            .map(|(_, comment)| comment);
-
-        candidates
-            .filter(|comment| comment.sent)
-            .filter(|comment| {
-                let Some(mut indices) = self.comments.indices(comment.id) else {
-                    return false;
-                };
-                match &comment.target {
-                    CommentTarget::Commits => root.child(*indices.end()).is_some_and(is_marked),
-                    _ if !comment.commits.is_one() => {
-                        in_selected_rows.contains(&comment.id)
-                            || indices.all(|index| {
-                                root.child(index)
-                                    .is_some_and(|commit| marked_nodes.contains(&commit.id()))
-                            })
-                    }
-                    CommentTarget::Directory(directory) => root
-                        .child(*indices.start())
-                        .is_some_and(|commit| is_folder_marked(commit, directory)),
-                    CommentTarget::Description { .. } | CommentTarget::File { .. } | CommentTarget::Text { .. } => {
-                        self.comment_node(comment.id).is_some_and(is_marked)
-                    }
-                }
-            })
-            .map(|comment| comment.id)
-            .collect()
-    }
-
-    /// The comments that show under the selected rows of the files pane in the document of the selection: under a
-    /// selected file, or under a folder whose entries are all selected.
-    fn comments_in_selected_rows(&self) -> HashSet<CommentId> {
-        let Some(scope) = self.scope(&self.selection) else {
-            return HashSet::new();
-        };
-        let (document, tree) = (scope.document, &scope.document.tree);
-        let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {
-            return HashSet::new();
-        };
-        let selected: HashSet<NodeId> = nodes.nodes(tree).map(Node::id).collect();
-        let is_selected = |node: Node<'_, HunkId>| selected.contains(&node.id());
-        let Some(model) = document.commits.get(scope.bound.index_in_parent()) else {
-            return HashSet::new();
-        };
-
-        let first = scope.listed.is_none().then(|| scope.bound.index_in_parent());
-        let on_rows = self
-            .files_pane_comments(model, first)
-            .into_iter()
-            .filter_map(|(row, id)| {
-                let is_under = match row {
-                    CommentedRow::Folder(directory) => (scope.bound.folders())
-                        .find(|folder| folder.key() == directory)
-                        .is_some_and(|folder| folder.entries().all(is_selected)),
-                    CommentedRow::File(file) => scope.bound.child(model.file_entry(file)).is_some_and(is_selected),
-                };
-                is_under.then_some(id)
-            });
-        let on_text = (self.comments.on(model.changes(), true).into_iter())
-            .filter_map(|id| self.comments.get(id))
-            .filter(|comment| {
-                (self.comment_node_in(document, comment.id))
-                    .and_then(|node| node.ancestor(Level::Entry))
-                    .is_some_and(is_selected)
-            })
-            .map(|comment| comment.id);
-
-        on_rows.chain(on_text).collect()
-    }
-
-    /// The nodes of the stack's document that `r` marks for the selected items of the open list: the node of each, the
-    /// entries of a folder, and for a comment on a range of several commits, its target in each commit of the range.
-    /// The matches of a search of a range of several commits or of a version belong to no one commit, so they mark
-    /// nothing.
+    /// The stack nodes that the selected unreviewed items or search matches refer to, including the entries of folders.
+    /// Matches in a combined diff or a historical version have no node in the current stack.
     fn list_units(&self) -> Vec<Node<'_, HunkId>> {
         let Some(list) = self.list() else {
             return Vec::new();
@@ -597,54 +457,13 @@ impl App {
 
         list.selected()
             .flat_map(|item| match self.searched_item(&item) {
-                ListItem::Comment(id) => self.comment_units(*id),
                 ListItem::Unreviewed { .. } => self.item_part(&item).map(part_nodes).unwrap_or_default(),
                 ListItem::Match(found) if self.searches_stack() => {
                     self.match_part(found).map(part_nodes).unwrap_or_default()
                 }
-                ListItem::Match(_) | ListItem::Evolution { .. } => Vec::new(),
+                ListItem::Comment(_) | ListItem::Match(_) | ListItem::Evolution { .. } => Vec::new(),
             })
             .collect()
-    }
-
-    /// The nodes of the stack's document that the comment `id` is on: the node or the folder that it is on, or for a
-    /// comment on a range of several commits, its commits, its description, or its file or folder in each commit of the
-    /// range that has it.
-    fn comment_units(&self, id: CommentId) -> Vec<Node<'_, HunkId>> {
-        let tree = &self.stack_document.tree;
-        let Some(comment) = self.comments.get(id) else {
-            return Vec::new();
-        };
-        if comment.commits.is_one() {
-            return self
-                .comment_item_part(id)
-                .map(|part| outline::Selection::part(part).nodes(tree).collect_vec())
-                .unwrap_or_default();
-        }
-        let (Some(stack), Some(mut indices)) = (&self.stack, self.comments.indices(id)) else {
-            return Vec::new();
-        };
-        let commits = (indices.clone()).filter_map(|index| Some((tree.root().child(index)?, &self.commits()[index])));
-
-        match &comment.target {
-            CommentTarget::Commits => commits.map(|(commit, _)| commit).collect(),
-            CommentTarget::Description { change, .. } => indices
-                .find(|&index| stack.change(index) == change)
-                .and_then(|index| self.description_node(index))
-                .into_iter()
-                .collect(),
-            CommentTarget::Directory(key) => commits
-                .filter_map(|(commit, _)| commit.folders().find(|folder| folder.key() == key))
-                .flat_map(|folder| outline::Selection::part(Part::Folder(folder)).nodes(tree).collect_vec())
-                .collect(),
-            CommentTarget::File { path, .. } | CommentTarget::Text { path, .. } => commits
-                .filter_map(|(commit, model)| {
-                    let file = model.files().binary_search_by(|file| file.path.cmp(path)).ok()?;
-
-                    commit.child(model.file_entry(file))
-                })
-                .collect(),
-        }
     }
 
     /// Moves the selection to the first node at its level after the selection, in review order, that isn't reviewed,

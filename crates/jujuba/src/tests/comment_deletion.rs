@@ -14,35 +14,29 @@ use crate::{
     models::{DiffItem, PaneModel, PathStep, RowSides, SideLine},
 };
 
-/// `r` deletes the sent comments under what it marks, also on a line of the hunk that it marks from another node of the
-/// hunk, and leaves the open ones. `u` brings back the marks and the comments in one step, and `U` takes them again.
+/// Marking and undoing a mark leave open and yanked comments in place.
 #[rstest]
-#[case::line_in_the_tree("", Focused::Pane(Pane::Diff), "1 hunk", Progress::known(1, 3), false)]
-#[case::hunk_in_the_tree("h", Focused::Pane(Pane::Diff), "1 hunk", Progress::known(1, 3), false)]
-#[case::file_in_the_tree("hh", Focused::Pane(Pane::Files), "1 hunk", Progress::known(1, 3), false)]
-#[case::commit_in_the_tree("hhh", Focused::Pane(Pane::Stack), "1 description and 2 hunks", Progress::known(3, 3), true)]
-#[case::unreviewed_list("suj", Focused::Pane(Pane::List), "1 hunk", Progress::known(1, 3), false)]
+#[case::line_in_the_tree("", Focused::Pane(Pane::Diff), "1 hunk", Progress::known(1, 3))]
+#[case::hunk_in_the_tree("h", Focused::Pane(Pane::Diff), "1 hunk", Progress::known(1, 3))]
+#[case::file_in_the_tree("hh", Focused::Pane(Pane::Files), "1 hunk", Progress::known(1, 3))]
+#[case::commit_in_the_tree("hhh", Focused::Pane(Pane::Stack), "1 description and 2 hunks", Progress::known(3, 3))]
+#[case::unreviewed_list("suj", Focused::Pane(Pane::List), "1 hunk", Progress::known(1, 3))]
 #[tokio::test(flavor = "multi_thread")]
-async fn r_deletes_the_sent_comments_under_what_it_marks(
+async fn r_keeps_the_comments_under_what_it_marks(
     #[case] select: &str,
     #[case] focus: Focused,
     #[case] marked: &str,
     #[case] progress: Progress,
-    #[case] emptied: bool,
 ) {
     let repo = two_files();
     let mut app = open_and_sent_comments(&repo).await;
-    let summary = format!("marking {marked} reviewed and deleting 1 sent comment");
+    let summary = format!("marking {marked} reviewed");
     let bodies = |app: &TestApp| app.comments().map(|model| model.comment.body.as_ref().to_owned()).collect_vec();
 
     app.keys([select, "r"]).await;
     assert_eq!(app.review_progress(), progress);
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Info(Info::DeletedSent { count: 1, emptied: got })) if *got == emptied
-    );
     assert_eq!(app.selection().focused, focus);
-    assert_eq!(bodies(&app), ["On the file."]);
+    assert_eq!(bodies(&app), ["On the file.", "On the line."]);
 
     app.keys(["u"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Undid(text))) if *text == summary);
@@ -52,67 +46,7 @@ async fn r_deletes_the_sent_comments_under_what_it_marks(
     app.keys(["U"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Redid(text))) if *text == summary);
     assert_eq!(app.review_progress(), progress);
-    assert_eq!(bodies(&app), ["On the file."]);
-}
-
-/// On a hunk that a fold keeps reviewed, `r` unmarks the hunk and keeps the sent comment on its line, and `r` again
-/// marks the hunk and deletes the comment. `u` brings the comment back.
-#[tokio::test(flavor = "multi_thread")]
-async fn r_on_a_hunk_that_a_fold_keeps_reviewed_deletes_the_sent_comments_when_it_marks() {
-    let mut repo = series();
-    let mut app = TestApp::launch(repo.root()).await;
-    app.review_the_series().await;
-    repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
-    app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
-    // From the first commit to the first line of the first hunk of `lib.rs`, past its description and `a.rs`.
-    app.keys(["jljjll"]).await;
-    app.write_comment("On the fold.").await;
-    app.keys(["scy<esc>hr"]).await;
-    assert_eq!(app.review_progress(), Progress::known(4, 5));
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "On the fold." && model.comment.sent));
-
-    app.keys(["r"]).await;
-    assert_eq!(app.review_progress(), Progress::known(5, 5));
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Info(Info::DeletedSent { count: 1, emptied: true }))
-    );
-    assert_eq!(app.comments().count(), 0);
-
-    app.keys(["u"]).await;
-    assert_eq!(app.review_progress(), Progress::known(4, 5));
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "On the fold." && model.comment.sent));
-}
-
-/// In the files pane of a range of several commits, `r` deletes the sent comments on the range that show under the
-/// files that it marks.
-#[tokio::test(flavor = "multi_thread")]
-async fn r_in_a_range_deletes_the_sent_comments_on_the_range_under_what_it_marks() {
-    let repo = stack();
-    let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["zg<esc>vze<esc>l"]).await;
-    app.write_comment("On the file.").await;
-    app.keys(["scy<esc>r"]).await;
-
-    assert_matches!(app.notice(), Some(Notice::Info(Info::DeletedSent { count: 1, .. })));
-    assert_eq!(app.comments().count(), 0);
-}
-
-/// `r` deletes no comment when it unmarks.
-#[tokio::test(flavor = "multi_thread")]
-async fn r_keeps_the_sent_comments_under_what_it_unmarks() {
-    let repo = two_files();
-    let mut app = TestApp::launch(repo.root()).await;
-    // Marks `a.rs`, then comments on its line and sends the comment.
-    app.keys(["ljrkll"]).await;
-    app.write_comment("On the line.").await;
-    app.keys(["scy<esc>"]).await;
-    assert_eq!(app.review_progress(), Progress::known(1, 3));
-
-    app.keys(["r"]).await;
-
-    assert_eq!(app.review_progress(), Progress::known(0, 3));
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "On the line." && model.comment.sent));
+    assert_eq!(bodies(&app), ["On the file.", "On the line."]);
 }
 
 /// Opens `two_files` with an open comment on the file `a.rs` and a sent one on its line, and the selection on the line.

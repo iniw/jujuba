@@ -321,11 +321,11 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
     let repo = two_files();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    // Sends a comment on the line of `a.rs`, then marks its hunk, which deletes the comment, and the hunk of `b.rs`.
+    // Yanks a comment on the line of `a.rs`, then marks its hunk and the hunk of `b.rs`.
     app.keys(["ljll"]).await;
     app.write_comment("Sent.").await;
     app.keys(["scy<enter>hrr"]).await;
-    // The counts of the files and of the commit, and whether the comment is deleted.
+    // The review progress and the number of comments.
     let reviewed = |app: &TestApp| {
         (
             app.file_progress("a.rs"),
@@ -341,7 +341,7 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
             Some(Progress::known(1, 1)),
             Some(Progress::known(1, 1)),
             Some(Progress::known(2, 3)),
-            0,
+            1,
         )
     );
 

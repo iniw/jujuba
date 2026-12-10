@@ -83,8 +83,7 @@ pub enum Action {
 
     /// Toggles whether everything under the selection is reviewed, and after marking it, selects the next unreviewed
     /// node at the same level in review order: from the oldest commit to the newest, and from top to bottom within a
-    /// commit, or in a list, the next item. Marking also deletes the comments under what it marks that were sent to the
-    /// agent, but not the open ones, and on a line or a token, it marks the whole hunk. It closes extend mode after a
+    /// commit, or in a list, the next item. On a line or a token, it marks the whole hunk. It closes extend mode after a
     /// mark, because the next unreviewed node becomes the whole selection, and also after an unmark, so that `r` leaves
     /// the same mode either way.
     #[strum(message = "Toggle reviewed")]

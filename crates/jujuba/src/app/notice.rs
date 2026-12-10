@@ -63,13 +63,6 @@ pub enum Info {
 
     Deleted(usize),
 
-    /// `r` marked what it marks reviewed and deleted this many sent comments under it, after which nothing is left to
-    /// review if `emptied`.
-    DeletedSent {
-        count: usize,
-        emptied: bool,
-    },
-
     /// An undo reverted the action of this summary, such as "marking 2 hunks reviewed".
     Undid(String),
 
@@ -100,15 +93,6 @@ impl fmt::Display for Info {
                 }
             }
             Self::Deleted(count) => write!(f, "Deleted {}", plural(*count, "comment")),
-            Self::DeletedSent { count, emptied } => {
-                let reviewed = if *emptied {
-                    Emptied::Review.to_string()
-                } else {
-                    "Reviewed".to_owned()
-                };
-
-                write!(f, "{reviewed} · deleted {}", plural(*count, "sent comment"))
-            }
             Self::Undid(summary) => write!(f, "Undid {summary}"),
             Self::Redid(summary) => write!(f, "Redid {summary}"),
             Self::DiffMode(mode) => write!(f, "Diff mode: {mode}"),
