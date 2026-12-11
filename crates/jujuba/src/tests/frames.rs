@@ -9,9 +9,39 @@ use rstest::rstest;
 
 use super::{TIMEOUT, TestApp, parse_keys, support::*};
 use crate::{
-    Event,
+    Event, Options,
     models::{DiffBody, PathStep},
 };
+
+#[tokio::test(flavor = "multi_thread")]
+async fn startup_selects_the_first_unreviewed_description_before_its_files_are_diffed() {
+    let repo = stack();
+    let oldest = repo.find("first: add b").change_id();
+    let state_dir = tempfile::tempdir().expect("the temporary directory can be created");
+    let mut app = TestApp::start(Options {
+        unreviewed_at_first_start: true,
+        ..TestApp::options(repo.root(), state_dir.path())
+    });
+    let deadline = Instant::now() + TIMEOUT;
+    let mut diffs = Vec::new();
+    while app.selection().head.commit() != Some(&oldest) {
+        let event = app
+            .next_event(deadline)
+            .await
+            .expect("startup selects the oldest commit");
+        if matches!(event, Event::Diffed(_)) {
+            diffs.push(event);
+        } else {
+            app.handle(event);
+        }
+    }
+
+    for event in diffs {
+        app.handle(event);
+    }
+    app.settle().await;
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_pane_draws_at_any_size_down_to_one_cell() {

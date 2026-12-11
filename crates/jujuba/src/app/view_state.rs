@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{
     App, Effect, OverlayState, Panes, SavedScope, SavedSelection, SearchQuery, SearchScope, Selection, StoreState,
     ViewOptions,
-    lists::{HunkRef, ItemKey, ListPlace, ListPlaces},
+    lists::{HunkRef, ItemKey, ListPlace, ListPlaces, ReviewTarget},
     reviewing::{Reviewing, SavedReviewing},
 };
 
@@ -282,7 +282,15 @@ impl App {
                 return false;
             };
             if !progress.total.is_known() {
-                return false;
+                // The description comes before the files. With no saved review to reconcile, its commit can be
+                // selected once the earlier commits and the description's review state are known.
+                return matches!(self.view_state.startup, Startup::SelectingUnreviewedCommit)
+                    && item.is_none()
+                    && self.named_changes.is_empty()
+                    && progress
+                        .description
+                        .is_some_and(|description| description.is_known() && !description.is_complete())
+                    && matches!(self.unreviewed.get(0), Some((first, ReviewTarget::Description(_))) if first == index);
             }
 
             let is_place = match item {
