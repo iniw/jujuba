@@ -7,7 +7,7 @@ use std::{
 use model::RepoPath;
 use notify_debouncer_mini::{
     DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
-    notify::{self, RecommendedWatcher, RecursiveMode},
+    notify::{self, EventKindMask, RecommendedWatcher, RecursiveMode},
 };
 
 use crate::{ChangedPaths, Notification, Workspace};
@@ -23,9 +23,9 @@ impl Workspace {
     /// formatter rewriting many files, causes one snapshot.
     ///
     /// On Linux, notify watches each directory of the workspace with inotify, also the ignored ones, such as a build's
-    /// output, and jj's and Git's stores. notify has no way to leave directories out of a recursive watch, so a large
-    /// workspace can reach the limit of inotify watches (`fs.inotify.max_user_watches`), and the call takes as long as
-    /// a walk of the whole workspace.
+    /// output, and jj's and Git's stores. notify skips the targets of symlinks, because jj tracks the links
+    /// themselves. The call still takes as long as a walk of the workspace's directories, and a large workspace can
+    /// reach the inotify limit (`fs.inotify.max_user_watches`).
     pub fn watch(
         &self,
         mut on_notification: impl FnMut(Result<Notification, WatchError>) + Send + 'static,
@@ -40,7 +40,13 @@ impl Workspace {
 
         let config = notify_debouncer_mini::Config::default()
             .with_timeout(Duration::from_millis(50))
-            .with_batch_mode(true);
+            .with_batch_mode(true)
+            .with_notify_config(
+                notify::Config::default()
+                    // Keep the debouncer's default event mask, which excludes file access.
+                    .with_event_kinds(EventKindMask::CORE)
+                    .with_follow_symlinks(false),
+            );
 
         let mut debouncer = new_debouncer_opt(config, move |result: DebounceEventResult| {
             let notification = match result {
@@ -67,10 +73,12 @@ impl Workspace {
 
         debouncer.watcher().watch(self.root(), RecursiveMode::Recursive)?;
 
-        // The repository of a workspace that `jj workspace add` created is in the directory of another workspace.
-        if !op_heads.starts_with(self.root()) {
-            debouncer.watcher().watch(&op_heads, RecursiveMode::NonRecursive)?;
-        }
+        // A linked workspace stores its operation heads in another workspace. Either metadata directory can also
+        // be reached through a symlink, which the recursive watch skips.
+        debouncer.watcher().watch(&op_heads, RecursiveMode::NonRecursive)?;
+        debouncer
+            .watcher()
+            .watch(self.state_path(), RecursiveMode::NonRecursive)?;
 
         Ok(Watcher { _debouncer: debouncer })
     }

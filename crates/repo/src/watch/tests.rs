@@ -62,11 +62,36 @@ fn reports(notification: &Notification, path: &str) -> bool {
 #[tokio::test]
 async fn the_watcher_reports_a_file_written_in_the_working_copy() {
     let repo = TestRepo::init();
+    // inotify can report a new directory before it starts watching the files inside it.
+    repo.write("dir/a", "");
     let (_watcher, receiver) = watch(repo.root()).await;
 
     repo.write("dir/a", "a\n");
 
     notifications_until(&receiver, |notification| reports(notification, "dir/a"));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_watcher_reports_changes_to_a_symlink_but_skips_its_target() {
+    use std::os::unix::fs::symlink;
+
+    let repo = TestRepo::init();
+    let outside = tempfile::tempdir().expect("the directory can be created");
+    let link = repo.root().join("link");
+    symlink(outside.path(), &link).expect("the symlink can be created");
+    let (_watcher, receiver) = watch(repo.root()).await;
+
+    fs::write(outside.path().join("file"), "").expect("the file can be written");
+    fs::remove_file(&link).expect("the symlink can be removed");
+
+    let notifications = notifications_until(&receiver, |notification| reports(notification, "link"));
+    assert!(
+        notifications
+            .iter()
+            .all(|notification| !reports(notification, "link/file")),
+        "{notifications:?}"
+    );
 }
 
 #[tokio::test]
@@ -77,6 +102,32 @@ async fn the_watcher_reports_an_operation_as_a_change_of_the_repository() {
     let root_commit = repo.root_commit().await;
     repo.commit(&[&root_commit], "commit", &[("a", Some("a\n"))]);
 
+    notifications_until(&receiver, |notification| notification.repository_changed);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_watcher_reports_repository_changes_through_symlinked_metadata_directories() {
+    use std::os::unix::fs::symlink;
+
+    let mut repo = TestRepo::init();
+    let outside = tempfile::tempdir().expect("the directory can be created");
+    let jj = repo.root().join(".jj");
+    for (name, directory) in [("working_copy", "working_copy"), ("heads", "repo/op_heads/heads")] {
+        let link = jj.join(directory);
+        let target = outside.path().join(name);
+        fs::rename(&link, &target).expect("the metadata can be moved");
+        symlink(&target, &link).expect("the symlink can be created");
+    }
+    let (_watcher, receiver) = watch(repo.root()).await;
+
+    let checkout = outside.path().join("working_copy/checkout");
+    let contents = fs::read(&checkout).expect("the checkout state can be read");
+    fs::write(&checkout, contents).expect("the checkout state can be written");
+    notifications_until(&receiver, |notification| notification.repository_changed);
+
+    let root_commit = repo.root_commit().await;
+    repo.commit(&[&root_commit], "commit", &[]);
     notifications_until(&receiver, |notification| notification.repository_changed);
 }
 
