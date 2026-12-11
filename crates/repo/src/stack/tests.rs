@@ -340,12 +340,20 @@ async fn copied_files(repo: &TestRepo, commit: &repo_fixture::Commit) -> Vec<(St
 }
 
 #[rstest]
-#[case::unchanged(lines("a"), false)]
-#[case::changed(lines("a").replace("line 5 of a", "line 5, changed"), true)]
+#[case::unchanged(lines("a"), lines("a"), false)]
+#[case::changed(lines("a"), lines("a").replace("line 5 of a", "line 5, changed"), true)]
+#[case::source_half_the_size("same\r\n".to_owned(), "same\r\nmore\r\n".to_owned(), true)]
+#[case::destination_half_the_size("same\r\nmore\r\n".to_owned(), "same\r\n".to_owned(), true)]
+#[case::large_file_at_threshold("same\r\n".repeat(64), "same\r\n".repeat(64) + &"more\r\n".repeat(64), true)]
+#[case::repeated_lines("same\nsame\nleft\n".to_owned(), "same\nsame\nrght\n".to_owned(), true)]
 #[tokio::test]
-async fn a_renamed_file_comes_from_its_old_path(#[case] renamed: String, #[case] changes: bool) {
+async fn a_renamed_file_comes_from_its_old_path(
+    #[case] source: String,
+    #[case] renamed: String,
+    #[case] changes: bool,
+) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(&[], "trunk", &[("old", Some(&lines("a")))]);
+    let trunk = repo.commit(&[], "trunk", &[("old", Some(&source))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "rename", &[("old", None), ("new", Some(&renamed))]);
     repo.edit(&commit);

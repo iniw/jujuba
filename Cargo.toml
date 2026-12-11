@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -69,8 +68,8 @@ strum = { version = "0.28", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
-tree-house = { path = "vendor/tree-house/highlighter", default-features = false }
-tree-house-bindings = { path = "vendor/tree-house/bindings", features = ["tree-sitter-language"] }
+tree-house = { git = "https://github.com/iniw/tree-house", rev = "0ea0a19ac9c981a9b1602d95c1bc04a01596292a", default-features = false }
+tree-house-bindings = { git = "https://github.com/iniw/tree-house", rev = "0ea0a19ac9c981a9b1602d95c1bc04a01596292a", features = ["tree-sitter-language"] }
 tree-sitter-bash = "0.25"
 tree-sitter-batch = { git = "https://github.com/wharflab/tree-sitter-batch", rev = "2aa22f00d7f5bbe58556b8eef0b1fc1629508603" }
 tree-sitter-c = "0.24"
@@ -287,3 +286,7 @@ debug = false
 
 [profile.dev.package.tree-sitter-yaml]
 debug = false
+
+[patch.crates-io]
+# Use the same Gitoxide sources in Jujuba and jj, including the copy detection patch in gix-diff.
+gix = { git = "https://github.com/iniw/gitoxide", rev = "5d268b056c13bf01fef1f3861197333647935245" }
