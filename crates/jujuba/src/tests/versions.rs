@@ -461,7 +461,7 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
 
     app.keys([
         // Move back to the change since the review, close evolution, and open evolution over the unreviewed list.
-        "kk", "<esc>", "<esc>", "su", "se",
+        "kk", "<esc>", "<esc>", "sr", "se",
     ])
     .await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
@@ -494,7 +494,7 @@ async fn since_your_review_shows_a_new_description() {
     let reviewed = repo.commit(&[&trunk], "first draft\n", &[("a.rs", Some("fn a() {}\n"))]);
     repo.edit(&reviewed);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["su", "rr"]).await;
+    app.keys(["sr", "rr"]).await;
 
     let described = repo.describe(&reviewed, "final words\n");
     repo.edit(&described);
@@ -564,7 +564,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.settle().await;
 
     // The unreviewed hunk shows what changed since the review.
-    app.keys(["su", "se"]).await;
+    app.keys(["sr", "se"]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let texts = app.diff_texts();
     assert!(
@@ -587,7 +587,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
 
     // `r` on the list's last hunk leaves the list without items.
-    app.keys(["su", "r"]).await;
+    app.keys(["sr", "r"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
     app.keys(["<esc>", "h"]).await;
     assert_eq!(app.review_progress(), Progress::known(4, 4));
@@ -598,7 +598,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))))
         .await;
     app.settle().await;
-    app.keys(["su", "se"]).await;
+    app.keys(["sr", "se"]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let texts = app.diff_texts();
     assert!(
@@ -820,7 +820,7 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
 async fn the_unreviewed_list_keeps_the_change_since_the_review_across_its_items() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["su", "["]).await;
+    app.keys(["sr", "["]).await;
 
     let step = |app: &TestApp| {
         let selection = app.selection();
@@ -851,7 +851,7 @@ async fn the_unreviewed_list_keeps_the_change_since_the_review_across_its_items(
 async fn r_in_the_unreviewed_list_marks_the_item_while_a_version_shows() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["su", "["]).await;
+    app.keys(["sr", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 
     app.keys(["r"]).await;
@@ -876,7 +876,7 @@ async fn r_in_the_unreviewed_list_marks_the_item_while_a_version_shows() {
 async fn enter_in_the_unreviewed_list_goes_to_the_item_in_the_full_commit() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["su", "["]).await;
+    app.keys(["sr", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 
     app.keys(["<enter>"]).await;

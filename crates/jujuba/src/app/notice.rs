@@ -79,7 +79,7 @@ impl fmt::Display for Info {
             Self::Unreviewed(count) => {
                 let them = if count.total() == 1 { "it" } else { "them" };
 
-                write!(f, "{count} changed since your review · press `su` to review {them}")
+                write!(f, "{count} changed since your review · press `sr` to review {them}")
             }
             Self::Yanked { copied, yanked } => {
                 write!(f, "Yanked {}", plural(*copied, "comment"))?;

@@ -170,7 +170,7 @@ async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 4));
 
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.selection().head.commit(), Some(&oldest));
     assert_eq!(
@@ -186,7 +186,7 @@ async fn a_restart_reopens_the_unreviewed_list_on_its_item_once_the_item_is_know
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys([
         // Open the unreviewed list and move past 15 items (each commit has its description and its hunk).
-        "su",
+        "sr",
         &"j".repeat(15),
     ])
     .await;

@@ -196,8 +196,8 @@ impl App {
                 }
 
                 self.view_state.startup = Startup::Done;
-                // The stack pane has the focus, so that the review starts from the commit, and `su` opens the list on
-                // the item. A review with nothing left to review stays on the first commit.
+                // Start in the stack pane on the commit that contains the first unreviewed item. Opening the list
+                // selects that item. If nothing is left to review, keep the first commit selected.
                 let Some((index, first)) = self.unreviewed.get(0) else {
                     return;
                 };

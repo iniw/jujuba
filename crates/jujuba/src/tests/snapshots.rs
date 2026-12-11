@@ -40,7 +40,7 @@ async fn the_lists() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
 
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     insta::assert_snapshot!("unreviewed_list", app.screen());
 
     app.keys(["<esc>", "l", "j", "l"]).await;

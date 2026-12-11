@@ -368,7 +368,7 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
 #[rstest]
 #[case::at_the_hunk_level("lrl")]
 #[case::at_the_entry_level("lr")]
-#[case::in_the_unreviewed_list("surrr")]
+#[case::in_the_unreviewed_list("srrrr")]
 #[tokio::test(flavor = "multi_thread")]
 async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {
     let repo = stack();

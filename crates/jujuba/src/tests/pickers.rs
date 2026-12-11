@@ -124,7 +124,7 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
     assert_eq!(range_label(&app), "trunk()..@-");
 
     // The picker is closed, so the keys reach the tree rather than a query.
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
 }

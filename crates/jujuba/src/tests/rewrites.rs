@@ -213,7 +213,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
         matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
     }));
 
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert_eq!(rows.iter().filter(|shown| shown.contains("description")).count(), 3, "{rows:?}");
 

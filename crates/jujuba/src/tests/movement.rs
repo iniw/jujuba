@@ -109,8 +109,8 @@ async fn movements_walk_the_review_tree() {
 #[case::diff_pane_extending_hunks("jljjlvj", StartingState::Extend)]
 #[case::diff_pane_extending_lines("jljjllvj", StartingState::Extend)]
 #[case::diff_pane_several_commits("%lljj", StartingState::Normal)]
-#[case::unreviewed_list_on_its_first_item("su", StartingState::List)]
-#[case::unreviewed_list("jljjlsuj", StartingState::List)]
+#[case::unreviewed_list_on_its_first_item("sr", StartingState::List)]
+#[case::unreviewed_list("jljjlsrj", StartingState::List)]
 #[case::comments_list("jljjllccNote<enter>sc", StartingState::List)]
 #[case::evolution_list("jse", StartingState::List)]
 #[case::version("jse<enter>", StartingState::Version)]
@@ -163,7 +163,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         .filter(|_| matches!(state, StartingState::Extend));
     // Opening a list over another open list and pressing `esc` returns to the outer list. From the tree, `esc` keeps
     // the opened list shown in the list panel.
-    let nested_lists = [("", "su", "<esc>"), ("", "sc", "<esc>"), ("", "se", "<esc>"), ("", "s/", "<esc>")]
+    let nested_lists = [("", "sr", "<esc>"), ("", "sc", "<esc>"), ("", "se", "<esc>"), ("", "s/", "<esc>")]
         .into_iter()
         .filter(|_| matches!(state, StartingState::List));
     // `enter` in a list goes to its items rather than opening a folder.
@@ -327,7 +327,7 @@ impl RoundTrip {
 #[case::files_pane_to_stack_pane("jljjvj", "h", Focused::Pane(Pane::Stack), &[Mode::Tree])]
 #[case::back_to_the_files_pane("jljjvj", "hl", Focused::Pane(Pane::Files), &[Mode::Tree])]
 #[case::diff_pane_lines_to_hunks("jljjllvj", "h", Focused::Pane(Pane::Diff), &[Mode::Tree, Mode::Extend])]
-#[case::stack_pane_to_a_list_and_back("vj", "su<esc>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
+#[case::stack_pane_to_a_list_and_back("vj", "sr<esc>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
 #[case::undo_in_another_pane("jljjvjrhvj", "u", Focused::Pane(Pane::Files), &[Mode::Tree, Mode::Extend])]
 #[case::pick("v", " h<enter>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
 #[tokio::test(flavor = "multi_thread")]
@@ -445,7 +445,7 @@ async fn a_click_selects_the_node_that_its_pane_shows_under_it() {
 /// A click in the panes selects what it hits and gives it the keys, so it closes view mode, every list and extend mode,
 /// whose keys would otherwise act on another range than the one that the panes then show.
 #[rstest]
-#[case::view_mode_over_a_list("suz")]
+#[case::view_mode_over_a_list("srz")]
 #[case::view_mode_over_extend_mode("vz")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_click_in_the_panes_closes_the_modes_over_the_tree(#[case] keys: &str) {
@@ -620,7 +620,7 @@ fn files_pane_row(app: &TestApp, expected: &str) -> Option<u16> {
 #[rstest]
 #[case::stack("", "Stack", 4, "title-tail", Some("0/2"))]
 #[case::files("l tj", "Files", 4, "tail.rs", Some("0/1"))]
-#[case::list("su", "Unreviewed", 2, "path-tail.rs", None)]
+#[case::list("sr", "Unreviewed", 2, "path-tail.rs", None)]
 #[tokio::test(flavor = "multi_thread")]
 async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     #[case] keys: &str,
@@ -676,7 +676,7 @@ async fn changing_the_active_list_resets_its_horizontal_scroll() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     let before = app.screen().pane("Unreviewed").rows;
 
     app.keys(["zLL<esc>"]).await;
@@ -887,7 +887,7 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     assert_eq!(folder_closed(&app, "src"), Some(true));
 
     // The unreviewed list's items are the description and the hunks of `Cargo.toml` and `x.rs`.
-    app.keys(["sujj"]).await;
+    app.keys(["srjj"]).await;
 
     assert_eq!(
         app.selection().head.after_commit(),

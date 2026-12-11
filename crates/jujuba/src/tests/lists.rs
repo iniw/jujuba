@@ -23,7 +23,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
 
     // The first items are the description and the hunk of the oldest commit, far below the newest, which the tree
     // selects.
-    for code in [KeyCode::Char('s'), KeyCode::Char('u')] {
+    for code in [KeyCode::Char('s'), KeyCode::Char('r')] {
         app.press_checking_frames(code, &mut regressions).await;
     }
 
@@ -104,7 +104,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
     let repo = rust_stack();
     let mut app = TestApp::launch(repo.root()).await;
     // The hunk of the second commit, after the description and the hunk of the first and its own description.
-    app.keys(["sujjj"]).await;
+    app.keys(["srjjj"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -172,7 +172,7 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The hunks of `a.rs` and `b.rs`, after the commit's description.
-    app.keys(["sujvj"]).await;
+    app.keys(["srjvj"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -215,9 +215,9 @@ async fn k_in_a_list_without_items_that_was_left_on_its_third_item_moves_nothing
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Open the unreviewed list, move to its third item, and leave the list there.
-        "su", "jj", "<enter>", // Review the whole commit from the stack pane, so nothing is left.
+        "sr", "jj", "<enter>", // Review the whole commit from the stack pane, so nothing is left.
         "H", "r", // Reopen the unreviewed list and move up.
-        "su", "k",
+        "sr", "k",
     ])
     .await;
 
@@ -233,7 +233,7 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Open the unreviewed list on the hunk of `a.rs`.
-        "su", "j", // Search for its row by regex.
+        "sr", "j", // Search for its row by regex.
         "/", "a\\.rs", "<enter>", // Mark it reviewed and return to the unreviewed list.
         "r", "<esc>",
     ])
@@ -265,7 +265,7 @@ async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_
     app.keys(["Hjljl"]).await;
     app.write_comment("On b.").await;
     // The list's cursor is on its second comment, and the agent abandons the commit of the first.
-    app.keys(["scjsu"]).await;
+    app.keys(["scjsr"]).await;
     repo.abandon(&second);
     app.wait_until_state(|app| app.commit_progress("second: add c").is_none())
         .await;
@@ -320,7 +320,7 @@ async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll"]).await;
     app.write_comment("Keep me.").await;
-    app.keys(["suscduj"]).await;
+    app.keys(["srscduj"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
@@ -333,7 +333,7 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     // The commit's description and the hunk of `a.rs`.
-    app.keys(["suvjrur"]).await;
+    app.keys(["srvjrur"]).await;
 
     let header = app.list_panel().header();
     assert_eq!(
@@ -343,12 +343,12 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on_it() {
+async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
     // Review order: the oldest commit's description and hunk, then the newer commit's.
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     let places = app
         .list_panel()
         .lines()
@@ -379,7 +379,7 @@ async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on
     }));
 
     // `r` marks the description, and the list goes on to the hunk after it.
-    app.keys(["sur"]).await;
+    app.keys(["srr"]).await;
     assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(1, 2)));
     assert_eq!(
         app.selection().head.after_commit(),
@@ -396,20 +396,22 @@ async fn su_lists_each_commit_s_description_before_its_hunks_and_r_and_cc_act_on
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_description_that_the_agent_rewrote_comes_back_into_su() {
+async fn a_rewritten_description_returns_to_the_unreviewed_list() {
     let mut repo = two_files();
     let commit = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["surrr"]).await;
+    app.keys(["srrrr"]).await;
     assert_eq!(app.commit_progress("two files"), Some(Progress::known(3, 3)));
 
     let described = repo.describe(&commit, "two files, described");
     repo.edit(&described);
     app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))))
         .await;
+    let notice = app.notice().unwrap().to_string();
+    assert!(notice.contains("`sr`"), "{notice}");
     app.settle().await;
 
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
@@ -427,7 +429,7 @@ async fn a_description_that_the_agent_rewrote_comes_back_into_su() {
 async fn the_wheel_moves_a_list_s_cursor() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     let first = app.list_panel().header().head;
     let body = app.diff_pane().frame().body;
     let pane = Position::new(body.x, body.y + 2);
@@ -460,7 +462,7 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
     // In review order, the items are the description of the first commit, its hunks of `line 2` and `line 22`, and
     // then the description of the second commit and its hunks of `line 12` and `line 32`. These are the hunk of
     // `line 22`, the second description and the hunk of `line 12`.
-    app.keys(["suzg<esc>jjvjjr"]).await;
+    app.keys(["srzg<esc>jjvjjr"]).await;
 
     assert_eq!(app.commit_progress("first"), Some(Progress::known(1, 3)));
     assert_eq!(app.commit_progress("second"), Some(Progress::known(2, 3)));
@@ -474,7 +476,7 @@ async fn esc_in_a_list_keeps_that_list_shown_in_the_list_panel() {
     let mut app = TestApp::launch(repo.root()).await;
     let before = app.selection();
 
-    app.keys(["su"]).await;
+    app.keys(["sr"]).await;
     assert_ne!(app.selection(), before);
     app.keys(["<esc>"]).await;
 

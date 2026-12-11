@@ -324,7 +324,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // The hunk of `a.rs` in the oldest commit, which comes first in review order after the commit's description.
-    app.keys(["suj<enter>"]).await;
+    app.keys(["srj<enter>"]).await;
     app.write_comment("Why 1?").await;
     // Send the comment, then move to the middle commit so the next start restores it instead of the oldest commit.
     app.keys(["sc%y<enter>hhhzg<esc>jj"]).await;

@@ -389,7 +389,7 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Open the unreviewed list and mark both the description and the hunk reviewed.
-        "su", "rr",
+        "sr", "rr",
     ])
     .await;
 

@@ -25,7 +25,7 @@ use crate::{
     "1 description and 2 hunks",
     Progress::known(3, 3)
 )]
-#[case::unreviewed_list("suj", Focused::Pane(Pane::List), "1 hunk", Progress::known(1, 3))]
+#[case::unreviewed_list("srj", Focused::Pane(Pane::List), "1 hunk", Progress::known(1, 3))]
 #[tokio::test(flavor = "multi_thread")]
 async fn r_keeps_the_comments_under_what_it_marks(
     #[case] select: &str,
