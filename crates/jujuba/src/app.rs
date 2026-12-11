@@ -24,6 +24,7 @@ use crate::{
     content::{PreparedDiff, SizeLimits},
 };
 
+use self::notice::ShownNotice;
 pub use self::{
     availability::{Place, Unavailability},
     comment_head::HeadStatus,
@@ -54,17 +55,15 @@ pub(crate) use self::{
     progress::ReviewProgress,
     reviewing::Reviewing,
     search::{
-        MAX_MATCHES, MatchText, NodeRef, SEARCH_HISTORY_KEY, SavedScope, SearchHistory, SearchPattern, SearchPrompt,
-        SearchRequest, SearchResults, SearchScope, Source, TextMatch, fuzzy_pattern,
+        MAX_MATCHES, MatchText, NodeRef, SearchHistory, SearchPattern, SearchPrompt, SearchRequest, SearchResults,
+        Source, TextMatch, fuzzy_pattern,
     },
     selection::{CommitRange, Depth, Inside, Keys, Nodes, SavedSelection, Selection},
     syntax::{
         CHUNK_ROWS, ChunkKey, ChunkRef, ChunkSpans, FileKey, FileTrees, HighlightRequest, NoSemantic, ParseRequest,
         PlainReason, SemanticRequest, SemanticStatus,
     },
-    view_state::view_state_key,
 };
-use self::{notice::ShownNotice, view_state::DraftSave};
 
 mod anchor;
 mod availability;
@@ -95,10 +94,10 @@ mod revset;
 mod search;
 mod selection;
 mod stack;
+mod startup;
 mod syntax;
 pub(crate) mod text;
 mod undo;
-mod view_state;
 
 /// The app's state.
 pub struct App {
@@ -169,8 +168,9 @@ pub struct App {
     /// showed, so that a search of the same rows, such as of each query that the user types, doesn't format them again.
     list_sources: Option<(u64, Arc<[search::Source]>)>,
 
-    /// The restore of the view state of the last run, and its saves.
-    view_state: view_state::ViewStateSync,
+    /// Whether the start still selects the commit of the first unreviewed item, as the [startup](startup) module
+    /// describes.
+    selects_first_unreviewed: bool,
 
     store: StoreState,
     marks: Marks,
@@ -276,32 +276,26 @@ pub struct App {
 
 impl App {
     /// Returns the app, started at `now`, and the effects that start loading the stack of `review_range`.
-    /// `new_comment_id` generates the IDs of new comments, `truecolor` says whether the terminal draws 24-bit colours,
-    /// and `unreviewed_at_first_start` whether the app selects the commit of the first unreviewed item when it has no
-    /// view state to restore.
+    /// `new_comment_id` generates the IDs of new comments, and `truecolor` says whether the terminal draws 24-bit
+    /// colours.
     pub(crate) fn new(
         review_range: ReviewRange,
         limits: SizeLimits,
         truecolor: bool,
-        unreviewed_at_first_start: bool,
         state_dir: PathBuf,
         new_comment_id: fn() -> CommentId,
         now: Now,
     ) -> (Self, Vec<Effect>) {
-        let (reviewing, restores_reviewing) = match review_range {
-            ReviewRange::Range { base, head } => {
-                let restores = base.is_none() && head.is_none();
-
-                (Reviewing::new(base, head), restores)
-            }
-            ReviewRange::Branch(name) => (Reviewing::branch(&name), false),
+        let reviewing = match review_range {
+            ReviewRange::Range { base, head } => Reviewing::new(base, head),
+            ReviewRange::Branch(name) => Reviewing::branch(&name),
         };
         let range = reviewing.range();
         let app = Self {
             workspace: WorkspaceState::Opening,
             reviewing,
             shown_stack_review: None,
-            view_state: view_state::ViewStateSync::new(restores_reviewing, unreviewed_at_first_start),
+            selects_first_unreviewed: true,
             limits,
             truecolor,
             pulses: pulse::Pulses::default(),
@@ -403,7 +397,7 @@ impl App {
             Event::Terminal(TerminalEvent::Resize(..)) => true,
             Event::Terminal(TerminalEvent::FocusGained | TerminalEvent::FocusLost) => false,
             Event::Terminate => {
-                self.quit();
+                self.effects.push(Effect::Quit);
 
                 true
             }
@@ -417,10 +411,7 @@ impl App {
                     .join("repos")
                     .join(workspace.config_id.to_string())
                     .join("review.db");
-                self.effects.push(Effect::OpenStore {
-                    database,
-                    workspace: workspace.name.clone(),
-                });
+                self.effects.push(Effect::OpenStore(database));
                 self.workspace = WorkspaceState::Open {
                     workspace: workspace.name,
                 };
@@ -490,7 +481,6 @@ impl App {
             }
             Event::Switched(Ok(workspace)) => {
                 self.notify(Info::Switched(workspace.name.clone()));
-                self.switch_view_state(&workspace.name);
                 self.workspace = WorkspaceState::Open {
                     workspace: workspace.name,
                 };
@@ -505,16 +495,6 @@ impl App {
 
             Event::ReviewLoaded(result) => {
                 self.review_loaded(*result);
-
-                true
-            }
-            Event::ViewStateRead(result) => {
-                let encoded = (*result).unwrap_or_else(|error| {
-                    self.report(&error);
-
-                    None
-                });
-                self.view_state_loaded(encoded.as_deref());
 
                 true
             }
@@ -660,9 +640,6 @@ impl App {
         if !self.panes().body(Pane::List).is_empty() {
             self.measure_list_panel_columns();
         }
-
-        // The view state is saved once for each frame rather than after each event of a burst.
-        self.save_view_state(DraftSave::Debounced);
     }
 
     /// The effects that preparing the frame asked for, such as the highlights of the rows that came into view.
@@ -997,7 +974,7 @@ impl App {
     fn begin_input(&mut self) {
         // A new interaction can close or change the input while the host still has the text.
         self.pending_text_edit = None;
-        self.end_startup();
+        self.selects_first_unreviewed = false;
         self.refresh();
     }
 
@@ -1129,13 +1106,8 @@ impl App {
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
 
-            Action::OpenList(ListKind::Comments) => {
-                self.open_list(ListKind::Comments);
-            }
+            Action::OpenList(kind @ (ListKind::Comments | ListKind::Unreviewed)) => self.open_list(kind),
             Action::GoToItems => self.modes.close_lists(),
-            Action::OpenList(ListKind::Unreviewed) => {
-                self.open_list(ListKind::Unreviewed);
-            }
 
             Action::CycleSplitMode => {
                 self.view_options.split = match self.view_options.split {
@@ -1179,7 +1151,7 @@ impl App {
             Action::FullCommit => self.show_full_commit(),
 
             Action::Suspend => self.effects.push(Effect::Suspend),
-            Action::Quit => self.quit(),
+            Action::Quit => self.effects.push(Effect::Quit),
 
             Action::OpenInEditor => self.open_in_editor(),
         }
@@ -1230,18 +1202,10 @@ impl App {
     /// the last frame: a pulse faded, a notice expired, or a search or the listing of an evolution started to take long
     /// enough that the statusline says so.
     fn woken(&mut self) -> bool {
-        // The view state is saved with each frame, so a draft that waited for a pause is saved here.
-        self.save_view_state(DraftSave::Debounced);
         let notice_expired = self.drop_expired_notice();
         let since = self.drawn_at;
 
         notice_expired || self.pulses_fade() || self.search_turned_slow(since) || self.evolution_turned_loading(since)
-    }
-
-    /// Saves the view state, and asks the host to quit.
-    fn quit(&mut self) {
-        self.save_view_state(DraftSave::Now);
-        self.effects.push(Effect::Quit);
     }
 
     /// Brings the trees, the layouts of the documents, the selection and the progress up to date with the stack, the
@@ -1356,8 +1320,8 @@ pub(crate) enum Effect {
     /// Review the commits of this range: load its stack, and keep it up to date.
     Review(repo::Range),
 
-    /// Send [`Event::Wake`] after this long, so that the app does what waits for the time, such as saving a draft after
-    /// a pause, or saying that a search is still running. The app isn't idle until the timer fires.
+    /// Send [`Event::Wake`] after this long, so that the app does what waits for the time, such as saying that a search is
+    /// still running. The app isn't idle until the timer fires.
     WakeAfter(Duration),
 
     /// Send [`Event::Wake`] after this long, as [`WakeAfter`](Self::WakeAfter) does, but the app counts as idle while
@@ -1410,14 +1374,8 @@ pub(crate) enum Effect {
     /// Drop these trees on a worker, because dropping a large tree takes milliseconds.
     DropTrees(Vec<Arc<FileTrees>>),
 
-    /// Open the database at `database`, and read the review of the repository and the view state of `workspace`.
-    OpenStore {
-        database: PathBuf,
-        workspace: String,
-    },
-
-    /// Read the view state of this workspace.
-    ReadViewState(String),
+    /// Open the database at this path, and read the review of the repository.
+    OpenStore(PathBuf),
 
     /// Read the marks of these changes.
     LoadChanges(Vec<ChangeId>),
@@ -1605,12 +1563,8 @@ pub enum Event {
         result: Result<Vec<repo::CommitMetadata>, repo::ResolveError>,
     },
 
-    /// The store opened and read the review of the repository and the view state of the workspace, or failed to.
+    /// The store opened and read the review of the repository, or failed to.
     ReviewLoaded(Box<Result<StoredReview, store::Error>>),
-
-    /// The store read the view state of the workspace that the app switched to, as the app encoded it, if it saved
-    /// one.
-    ViewStateRead(Box<Result<Option<Vec<u8>>, store::Error>>),
 
     /// The store read the marks of the changes that the app asked for.
     ChangesLoaded(Box<Result<ChangesReview, store::Error>>),
@@ -1692,12 +1646,6 @@ pub struct StoredReview {
 
     /// The changes that have marks.
     pub marked: Vec<ChangeId>,
-
-    /// The history of the search, as the app encoded it, if it saved one.
-    pub search_history: Option<Vec<u8>>,
-
-    /// The view state of the workspace at the end of the last run, as the app encoded it, if it saved one.
-    pub view_state: Option<Vec<u8>>,
 }
 
 /// The review that the store holds for some changes.
@@ -1793,7 +1741,7 @@ impl keymap::TextInput for OverlayState {
 }
 
 /// How the user arranged the panes.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewOptions {
     /// Whether the stack pane shows, with the list panel under it.
     pub stack_pane: PaneVisibility,
@@ -1812,10 +1760,9 @@ pub struct ViewOptions {
 }
 
 /// Whether a pane takes up space on the screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 pub enum PaneVisibility {
-    // The order keeps the Postcard bytes of the saved booleans that controlled pane visibility.
     Hidden,
     Shown,
 }
@@ -1830,10 +1777,9 @@ impl PaneVisibility {
 }
 
 /// How the diff pane arranges the old and new lines.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 pub enum SplitMode {
-    // Postcard encodes Inline and Auto as 0 and 1, the same bytes as the saved false and true settings.
     #[default]
     Inline,
     Auto,

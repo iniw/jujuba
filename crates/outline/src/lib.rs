@@ -13,7 +13,6 @@
 //! The commits are in the order that the caller gives, which should be the order of `jj log`: topological, newest
 //! first. The history may have merges, so the tree assumes nothing about how the commits relate.
 
-use serde::{Deserialize, Serialize};
 use strum::{EnumCount, EnumIter, FromRepr};
 
 pub use rows::{FileLayout, Folds, Part, PartId};
@@ -31,9 +30,7 @@ mod tree;
 mod fixture;
 
 /// A level of the tree, ordered from the root down, so that a deeper level compares greater.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, EnumCount, EnumIter, FromRepr, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, EnumCount, EnumIter, FromRepr)]
 pub enum Level {
     /// The stack, which is the root of the tree. It holds the commits, but a selection never selects it.
     Root,

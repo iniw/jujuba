@@ -2,7 +2,6 @@ use std::{collections::HashSet, hash::Hash, mem, ops::Range};
 
 use itertools::{Either, Itertools};
 use model::{ChangeId, RepoPath};
-use serde::{Deserialize, Serialize};
 use strum::IntoEnumIterator;
 
 use crate::{EntryKey, Folder, Folds, Key, Level, LineKey, Node, Part, Tree};
@@ -936,7 +935,7 @@ impl Moved {
 /// of a comment. A path may leave out a level, such as the hunk of a comment's line: [`Selection::restore`] then looks
 /// for the next step's key among all the descendants of the last node that it found. When no line has the key of a
 /// line step without an index, it takes the line with the nearest number on the same side.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectionKeys<H> {
     /// The path from the root to the anchor's position, without the root.
     pub anchor: Vec<Step<H>>,
@@ -954,7 +953,7 @@ pub struct SelectionKeys<H> {
 }
 
 /// One step of a path from the root to a node or a folder.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step<H> {
     pub key: OwnedKey<H>,
 
@@ -1010,7 +1009,7 @@ impl<H: Clone> Step<H> {
 
 /// A key that owns its data, so that it can outlive the tree. The root has no such key, because a path starts below
 /// the root.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum OwnedKey<H> {
     Commit(ChangeId),
     Entry(EntryKey),

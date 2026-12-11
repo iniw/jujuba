@@ -9,7 +9,7 @@ use store::Store;
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    app::{ChangesReview, Event, SEARCH_HISTORY_KEY, StoredReview, view_state_key},
+    app::{ChangesReview, Event, StoredReview},
     runtime::Job,
 };
 
@@ -23,14 +23,12 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
         let mut store = None;
         while let Some((command, job)) = received.recv().await {
             match command {
-                StoreCommand::Open { database, workspace } => match Store::open(&database, BUSY_TIMEOUT_MS).await {
+                StoreCommand::Open(database) => match Store::open(&database, BUSY_TIMEOUT_MS).await {
                     Ok(opened) => {
                         let review = async {
                             Ok(StoredReview {
                                 comments: opened.comments().await?,
                                 marked: opened.marked_changes().await?,
-                                search_history: opened.ui_state(SEARCH_HISTORY_KEY).await?,
-                                view_state: opened.ui_state(&view_state_key(&workspace)).await?,
                             })
                         }
                         .await;
@@ -39,15 +37,6 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
                     }
                     Err(error) => job.send(Event::ReviewLoaded(Box::new(Err(error)))),
                 },
-
-                StoreCommand::ReadViewState(workspace) => {
-                    // A store that failed to open has no view state, and the app already showed why.
-                    let view_state = match &store {
-                        Some(store) => store.ui_state(&view_state_key(&workspace)).await,
-                        None => Ok(None),
-                    };
-                    job.send(Event::ViewStateRead(Box::new(view_state)));
-                }
 
                 StoreCommand::LoadChanges(changes) => {
                     // Without a store, which failed to open, the review only lives in memory, and the app already
@@ -64,7 +53,7 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
                 }
 
                 StoreCommand::Write(write) => {
-                    // As for reads, a store that failed to open saves nothing.
+                    // As for the marks, a store that failed to open saves nothing.
                     let Some(store) = &store else { continue };
                     let pending = store.write(write);
                     // The write counts as running until the store applied it, so that a test that waits until the app
@@ -88,15 +77,8 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
 
 /// What the app asks of the store.
 pub(super) enum StoreCommand {
-    /// Open the database at `database`, and read the comments, the changes with marks, the search history and the view
-    /// state of `workspace`.
-    Open {
-        database: PathBuf,
-        workspace: String,
-    },
-
-    /// Read the view state of this workspace.
-    ReadViewState(String),
+    /// Open the database at this path, and read the comments and the changes with marks.
+    Open(PathBuf),
 
     /// Read the marks of these changes.
     LoadChanges(Vec<ChangeId>),

@@ -221,7 +221,7 @@ impl App {
             };
 
             // The marks hold the version that the user reviewed, which decides the entries, so an evolution listed
-            // before them would lack the change since the review, and a selection on that entry would leave it.
+            // before them would lack the change since the review.
             let Some(marks) = self.marks.of(&change) else {
                 continue;
             };

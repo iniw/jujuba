@@ -847,38 +847,6 @@ fn a_token_key_past_the_end_of_its_line_without_an_index_selects_the_last_token(
     assert_eq!(restored.head_found, found);
 }
 
-/// The app stores the keys of the selection with postcard in its view state and restores them in the tree of a later
-/// run, so the stored form of the keys must stay the same: postcard writes each step's key and the level by the
-/// index of its variant, so the order of the variants is part of it, which this test pins down.
-#[test]
-fn stored_selection_keys_keep_their_form_and_restore_the_same_selection() {
-    let mut outline = outline_at(STACK, "top › a.rs › a2 › +10");
-    // The fixture's hunk keys are `&'static str`, which deserialize by borrowing from the stored bytes.
-    let stored = Vec::leak(postcard::to_allocvec(&outline.keys()).expect("the keys serialize"));
-    // Each path holds four steps: the commit, the file, the hunk and the line, each with its key's variant, the key,
-    // and the index in the parent. The commit's key is its change ID. The level follows, then the ranges of a selection
-    // of nodes at several levels, none here.
-    let top = change_id("top").to_string();
-    let path = [
-        &[4, 0, 32][..],
-        top.as_bytes(),
-        &[1, 0, 1, 1, 4],
-        b"a.rs",
-        &[1, 1, 2, 2],
-        b"a2",
-        &[1, 1, 3, 1, 10, 1, 0],
-    ]
-    .concat();
-    assert_eq!(*stored, [path.as_slice(), &path, &[4, 0]].concat());
-    outline.go(Movement::Parent, false);
-
-    let keys: SelectionKeys<&'static str> = postcard::from_bytes(stored).expect("a stored keys deserializes");
-    let restored = outline.restore(&keys);
-
-    assert_eq!(outline.selected(), ["top › a.rs › a2 › +10"]);
-    assert!(restored.anchor_found && restored.head_found);
-}
-
 /// `h` forgets a position that `l` selects anyway, such as `+10`, the first line of its hunk, and `l` comes back to it
 /// all the same. It keeps a later line, such as `+2`, which `L` comes back to.
 #[rstest]

@@ -254,7 +254,7 @@ async fn cc_on_lines_that_a_comment_holds_in_part_writes_a_comment_on_them() {
 /// on three commits, `cc` edits it and `cd` deletes it. `keys` go to the first of the three.
 #[rstest]
 #[case::on_lines(one_file("f", &ten_lines("f")), "ljlljj")]
-#[case::on_commits(three_commits().0, "")]
+#[case::on_commits(three_commits().0, "kk")]
 #[tokio::test(flavor = "multi_thread")]
 async fn cc_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: TestRepo, #[case] keys: &str) {
     let mut app = TestApp::launch(repo.root()).await;

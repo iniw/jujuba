@@ -2,7 +2,7 @@
 name = "store"
 version.workspace = true
 edition.workspace = true
-description = "Persists jujuba's review in SQLite: marks, comments, the version of each change that the user last reviewed, and the state of the interface."
+description = "Persists jujuba's review in SQLite: marks, comments, and the version of each change that the user last reviewed."
 publish.workspace = true
 
 [dependencies]

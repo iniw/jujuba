@@ -152,7 +152,7 @@ impl App {
     /// that grew since the last notice, once the app knows what reviews the stack's hunks. A fold of reviewed commits
     /// thus shows no notice for the hunks that their carried files keep reviewed.
     pub(super) fn notify_unreviewed(&mut self) {
-        if self.awaits_rewrites || self.awaits_folds() {
+        if self.awaits_review() {
             return;
         }
 

@@ -4,15 +4,14 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use model::RepoPath;
-use serde::{Deserialize, Serialize};
 
 use crate::{Folder, Level, Node, NodeId, Tree};
 
 /// Which folders the files pane shows as rows, and which of those are closed. A folder is closed by its directory, so
 /// the same folder is closed in every commit.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folds {
-    /// The pane caches and saved view state retain snapshots of these paths across frames.
+    /// The pane caches retain snapshots of these paths across frames.
     closed: Arc<BTreeSet<RepoPath>>,
 
     layout: FileLayout,
@@ -175,9 +174,8 @@ impl Default for Folds {
 }
 
 /// How the files pane lists the paths of a commit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
 pub enum FileLayout {
-    // The order keeps the Postcard bytes of the saved boolean that controlled directory rows.
     #[strum(serialize = "flat list")]
     Flat,
 

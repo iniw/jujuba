@@ -25,14 +25,13 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent};
 use itertools::Either;
 use keymap::ListKind;
-use model::{ChangeId, HunkId, RepoPath};
+use model::{HunkId, RepoPath};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use outline::{Folds, Level, Node, Part, SelectionKeys, Step};
 use ratatui_textarea::TextArea;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::ast::{self, Ast};
 use repo::EntryId;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     app::{
@@ -46,7 +45,7 @@ use crate::{
 };
 
 /// How a search matches its query.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 pub enum SearchKind {
     #[default]
@@ -56,8 +55,8 @@ pub enum SearchKind {
     Fuzzy,
 }
 
-/// A query, and how it matches, as the history and the view state keep it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A query, and how it matches, as the history keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchQuery {
     pub text: String,
     pub kind: SearchKind,
@@ -107,24 +106,12 @@ pub(crate) struct SearchHistory {
 }
 
 impl SearchHistory {
-    /// Takes the history that the store kept, as [`encoded`](Self::encoded) encoded it. A history that doesn't decode,
-    /// such as one that another version wrote, is dropped.
-    pub(crate) fn restore(&mut self, encoded: Option<&[u8]>) {
-        self.queries = encoded
-            .and_then(|encoded| postcard::from_bytes(encoded).ok())
-            .unwrap_or_default();
-    }
-
     /// Adds `query` as the newest query, and drops an earlier copy of it and the oldest beyond [`MAX_HISTORY`].
     fn add(&mut self, query: &SearchQuery) {
         self.queries.retain(|earlier| earlier != query);
         self.queries.push(query.clone());
         let excess = self.queries.len().saturating_sub(MAX_HISTORY);
         self.queries.drain(..excess);
-    }
-
-    fn encoded(&self) -> Vec<u8> {
-        postcard::to_allocvec(&self.queries).expect("a list of queries encodes")
     }
 
     /// The rest of the newest query of the kind `kind` that starts with `text` and is longer.
@@ -176,37 +163,6 @@ impl SearchScope {
         }
     }
 
-    /// The scope by the change IDs of its range's ends.
-    pub(crate) fn saved(&self) -> SavedScope {
-        match self {
-            Self::Stack => SavedScope::Stack,
-            Self::Files { range, version } => {
-                let (anchor, head) = range.ends();
-
-                SavedScope::Files {
-                    anchor: anchor.clone(),
-                    head: head.clone(),
-                    version: version.clone(),
-                }
-            }
-            Self::Diff {
-                range,
-                version,
-                entries,
-            } => {
-                let (anchor, head) = range.ends();
-
-                SavedScope::Diff {
-                    anchor: anchor.clone(),
-                    head: head.clone(),
-                    version: version.clone(),
-                    entries: entries.clone(),
-                }
-            }
-            Self::List(kind) => SavedScope::List(*kind),
-        }
-    }
-
     /// The selection of the commits of the range that the search looks through, in its version, if it looks through
     /// a range's document.
     fn range_selection(&self) -> Option<Selection> {
@@ -216,48 +172,6 @@ impl SearchScope {
             }
             Self::Stack | Self::List(_) => None,
         }
-    }
-}
-
-/// A [`SearchScope`] by the change IDs of its range's ends, as the view state keeps it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum SavedScope {
-    Stack,
-    Files {
-        anchor: ChangeId,
-        head: ChangeId,
-        version: Option<EntryId>,
-    },
-    Diff {
-        anchor: ChangeId,
-        head: ChangeId,
-        version: Option<EntryId>,
-        entries: Option<SelectionKeys<HunkId>>,
-    },
-    List(ListKind),
-}
-
-impl SavedScope {
-    /// The scope in `stack`, or `None` when the stack lacks an end of its range.
-    pub(super) fn restored(&self, stack: &StackModel) -> Option<SearchScope> {
-        Some(match self {
-            Self::Stack => SearchScope::Stack,
-            Self::Files { anchor, head, version } => SearchScope::Files {
-                range: CommitRange::find(stack, anchor, head)?,
-                version: version.clone(),
-            },
-            Self::Diff {
-                anchor,
-                head,
-                version,
-                entries,
-            } => SearchScope::Diff {
-                range: CommitRange::find(stack, anchor, head)?,
-                version: version.clone(),
-                entries: entries.clone(),
-            },
-            Self::List(kind) => SearchScope::List(*kind),
-        })
     }
 }
 
@@ -382,7 +296,7 @@ impl Drop for Search {
 
 /// The place of a match, or of a node such as the focus: the path to its node, whose keys outlast a reload, and the
 /// byte where the match starts in the node's text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MatchPlace {
     path: Vec<Step<HunkId>>,
     start: u32,
@@ -697,10 +611,6 @@ impl App {
         self.modes.close();
 
         self.search_history.add(&query);
-        self.effects.push(Effect::Write(store::Write::SaveUiState {
-            key: SEARCH_HISTORY_KEY.to_owned(),
-            value: self.search_history.encoded(),
-        }));
         let destination = match (query.kind, &scope) {
             (SearchKind::Fuzzy, _) => Destination::Best,
             (SearchKind::Regex, SearchScope::List(_)) => {
@@ -750,17 +660,6 @@ impl App {
     /// The query of the last search, if there is one.
     pub(crate) fn search_query(&self) -> Option<&SearchQuery> {
         self.search.as_ref().map(|search| &search.query)
-    }
-
-    /// Makes `query` the last search, in `scope`, as the view state restores it. The open search list goes back to the
-    /// place of its item once the matches arrive.
-    pub(super) fn search_for(&mut self, query: SearchQuery, scope: SearchScope) {
-        // A query that ran before compiled then, and only a regex can fail.
-        let Ok(Some(pattern)) = SearchPattern::new(&query) else {
-            return;
-        };
-
-        self.search = Some(self.start_search(query, pattern, scope, None));
     }
 
     /// Resolves the range of the commits that the last search and the prompt look through in the new stack, which
@@ -1095,11 +994,6 @@ impl App {
     /// The revision of the matches of the search, while there is one.
     pub(super) fn search_revision(&self) -> Option<Revision> {
         self.search.as_ref().map(|search| search.revision)
-    }
-
-    /// What the last search looks through, while there is one.
-    pub(crate) fn search_scope(&self) -> Option<&SearchScope> {
-        self.search.as_ref().map(|search| &search.scope)
     }
 
     /// What the focused pane shows: the pane at the selection's depth.
@@ -1465,9 +1359,6 @@ impl App {
 
 /// The most matches that a search finds, so that a query such as `e` can't fill the memory.
 pub(crate) const MAX_MATCHES: usize = 10_000;
-
-/// The key of the history of the search in the store's state of the interface.
-pub(crate) const SEARCH_HISTORY_KEY: &str = "search history";
 
 /// The texts that a search looks through, in the order of the rows, and the document whose nodes their matches lead
 /// to, or `None` for the rows of a list.

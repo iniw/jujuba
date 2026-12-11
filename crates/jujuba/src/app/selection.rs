@@ -29,7 +29,6 @@ use model::{ChangeId, HunkId};
 use outline::{Folder, Folds, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within};
 use repo::{EntryId, Parent};
 use review::ChangeRange;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     app::{App, Document, DocumentKey, Loading, document::Window, documents::ListedDocument, stack::StackModel},
@@ -205,7 +204,7 @@ pub(crate) struct CommitsSelection {
 }
 
 /// The pane of the tree whose part of the selection the keys move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Depth {
     /// The stack pane, whose part is the range of commits.
     Stack,
@@ -366,7 +365,7 @@ impl Nodes {
 }
 
 /// The positions of a part of a selection by their keys.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Keys {
     /// Keys of the range's document, which it finds once it has listed its files.
     Document(SelectionKeys<HunkId>),
@@ -376,14 +375,14 @@ pub(crate) enum Keys {
     FirstEntry,
 }
 
-/// A selection by the keys of its nodes, which outlasts the stack, so that undo and the view state can go back to it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A selection by the keys of its nodes, which outlasts the stack, so that undo can go back to it. It names no
+/// evolution entry, because no action that undo records is available while the panes show one.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SavedSelection {
     Empty,
     Commits {
         anchor: ChangeId,
         head: ChangeId,
-        entry: Option<EntryId>,
 
         /// The keys of the files pane's part, and of the diff pane's part under it.
         inside: Option<Box<(Keys, Option<Keys>)>>,
@@ -911,10 +910,7 @@ impl App {
     /// The selection by the keys of its nodes.
     pub(super) fn saved(&self, selection: &Selection) -> SavedSelection {
         let Selection::Commits(CommitsSelection {
-            commits,
-            entry,
-            inside,
-            depth,
+            commits, inside, depth, ..
         }) = selection
         else {
             return SavedSelection::Empty;
@@ -933,15 +929,13 @@ impl App {
         SavedSelection::Commits {
             anchor: commits.anchor.clone(),
             head: commits.head.clone(),
-            entry: entry.clone(),
             inside,
             depth: *depth,
         }
     }
 
     /// The selection that `saved` names in the current stack: its ends, or else the newest commit if the stack lacks
-    /// one of them. Then its evolution entry, or the newest one if the listed evolution lacks it. Then its parts
-    /// inside, once its document can find them.
+    /// one of them, and then its parts inside, once its document can find them.
     pub(super) fn restored(&self, saved: &SavedSelection) -> Selection {
         let Some(stack) = self.stack.as_ref().filter(|stack| !stack.stack.commits().is_empty()) else {
             return Selection::Empty;
@@ -949,7 +943,6 @@ impl App {
         let SavedSelection::Commits {
             anchor,
             head,
-            entry,
             inside,
             depth,
         } = saved
@@ -960,25 +953,12 @@ impl App {
             return Selection::commit(stack, 0);
         };
 
-        let entry = entry.clone().filter(|_| commits.is_one()).and_then(|entry| {
-            match self
-                .evolutions
-                .get(commits.head())
-                .and_then(|evolution| evolution.entries.as_ref())
-            {
-                Some(entries) if !entries.iter().any(|listed| *listed.id() == entry) => {
-                    entries.first().map(|newest| newest.id().clone())
-                }
-                _ => Some(entry),
-            }
-        });
-
         let inside = inside.as_deref().cloned().map(|(entries, nodes)| Inside {
             files: Nodes::Awaiting(entries),
             diff: nodes.map(Nodes::Awaiting),
         });
 
-        Selection::new(commits, entry, inside, *depth)
+        Selection::new(commits, None, inside, *depth)
     }
 
     /// The nodes of `nodes` in the tree of `scope`'s document: carried from the tree that they were made in, or found

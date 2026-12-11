@@ -124,9 +124,9 @@ async fn a_merge_commit_shows_its_diff_against_its_merged_parents() {
     let merge = repo.commit(&[&left, &right], "merge", &[("shared", Some("2\n"))]);
     repo.edit(&merge);
 
-    let app = TestApp::launch(repo.root()).await;
-
-    // The merge is the selected commit, and only the file that it changes against the merge of its parents is in it.
+    let mut app = TestApp::launch(repo.root()).await;
+    // The merge, the newest commit, shows only the file that it changes against the merge of its parents.
+    app.keys(["zg<esc>"]).await;
     let titles = app
         .stack_pane()
         .lines()

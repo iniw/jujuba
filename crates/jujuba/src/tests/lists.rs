@@ -291,7 +291,7 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     repo.edit(&second);
     let mut app = TestApp::launch(repo.root()).await;
     // A comment on the hunk of each commit, and one on the second commit.
-    app.keys(["ljl"]).await;
+    app.keys(["kljl"]).await;
     app.write_comment("On b.").await;
     app.keys(["H"]).await;
     app.write_comment("On the second.").await;

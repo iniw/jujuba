@@ -4,7 +4,6 @@
 use std::{cmp::Ordering, num::NonZeroU32, ops::Range, sync::Arc};
 
 use derive_more::{AsRef, Display, From, Into};
-use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod tests;
@@ -27,9 +26,8 @@ pub type CommitId = Arc<str>;
 ///
 /// Paths sort component by component, as jj and the files pane list them, so `a/b` comes before `a.txt`. Cloning a
 /// path only counts a reference, for the same reason as for [`ChangeId`].
-#[derive(Clone, Debug, PartialEq, Eq, Hash, AsRef, Display, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, AsRef, Display)]
 #[as_ref(forward)]
-#[serde(transparent)]
 pub struct RepoPath(Arc<str>);
 
 impl RepoPath {
@@ -87,8 +85,7 @@ pub type HunkId = u128;
 /// The number of a line in a file, starting at 1.
 ///
 /// It is 32 bits wide, because the line diff can't handle more lines than that anyway.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Display, From, Into, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Display, From, Into)]
 pub struct LineNumber(NonZeroU32);
 
 impl LineNumber {
@@ -168,9 +165,9 @@ pub struct TextChange {
 }
 
 /// A side of a diff. The store keeps the names `old` and `new`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[derive(strum::Display, strum::EnumString, strum::IntoStaticStr)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::Display, strum::EnumString, strum::IntoStaticStr,
+)]
 #[strum(serialize_all = "lowercase")]
 pub enum Side {
     /// The parent's version of the file, which holds the removed lines.
@@ -180,11 +177,9 @@ pub enum Side {
     New,
 }
 
-/// How the diffs highlight what changed within their hunks. The user picks one for all files, which the app keeps in
-/// the state of its interface.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display, Serialize, Deserialize)]
+/// How the diffs highlight what changed within their hunks. The user picks one for all files.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display)]
 #[strum(serialize_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
 pub enum DiffMode {
     /// The tokens that changed in the syntax tree, as difftastic finds them.
     #[default]

@@ -21,8 +21,7 @@ impl App {
         if self.stack.is_none()
             || self.selection.is_awaiting()
             || self.highlights_stale_matches()
-            || self.awaits_rewrites
-            || self.awaits_folds()
+            || self.awaits_review()
             || self.comments.awaits_workers()
             || self.comment_head.awaits_workers()
         {

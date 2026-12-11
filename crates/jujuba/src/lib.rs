@@ -57,7 +57,6 @@ impl<B: Backend> Session<B> {
             options.review_range,
             options.limits,
             options.truecolor,
-            options.unreviewed_at_first_start,
             options.state_dir,
             CommentId::generate,
             runtime.now(),
@@ -248,10 +247,6 @@ pub struct Options {
     /// Whether the terminal draws 24-bit colours, as `COLORTERM` says, rather than 256.
     pub truecolor: bool,
 
-    /// Whether the app selects the commit of the first unreviewed item at its first start in a repository, without a
-    /// view state to restore, rather than starting on the newest commit.
-    pub unreviewed_at_first_start: bool,
-
     /// The directory of the user's application state, such as `~/.local/state`. The database of each repository's
     /// review is in its `jujuba` directory.
     pub state_dir: PathBuf,
@@ -263,7 +258,7 @@ pub struct Options {
 #[derive(Debug)]
 pub enum ReviewRange {
     /// The commits of the range from `base` to `head`, which default to `trunk()` and the tips of the working-copy
-    /// commit's branch. Without either, the app goes back to what the user reviewed in the last run.
+    /// commit's branch.
     Range {
         base: Option<repo::Revset>,
         head: Option<repo::Revset>,

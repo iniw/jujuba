@@ -9,8 +9,8 @@
 //! can arrive later, so [`TestApp::wait_for`] waits until the screen shows a text.
 //!
 //! The app runs on a virtual clock, which stands still while the app works, so that no test depends on how fast the
-//! machine runs. The harness doesn't wait for the app's timers, such as the delay before the app saves a draft: once
-//! no work is running, it moves the clock ahead to the next timer, as if the time had passed. The app then sees the
+//! machine runs. The harness doesn't wait for the app's timers, such as the delay before the app says that a search is
+//! still running: once no work is running, it moves the clock ahead to the next timer, as if the time had passed. The app then sees the
 //! same times as on a machine that does all its work at once.
 //!
 //! Each test must run on a Tokio runtime with several threads, such as `#[tokio::test(flavor = "multi_thread")]`,
@@ -124,17 +124,15 @@ impl TestApp {
         harness
     }
 
-    /// The options of [`launch`](Self::launch): the workspace at `path`, reviewing the range of the last run or else
-    /// the default range, `trunk()..heads(@::)`, with jj's configuration from the environment but without the user's
-    /// config files, the default size limits, 256 colours, the first start on the newest commit rather than on the
-    /// commit of the first unreviewed item, the database under `state_dir`, and a virtual clock.
+    /// The options of [`launch`](Self::launch): the workspace at `path`, reviewing the default range,
+    /// `trunk()..heads(@::)`, with jj's configuration from the environment but without the user's config files, the
+    /// default size limits, 256 colours, the database under `state_dir`, and a virtual clock.
     pub fn options(path: &Path, state_dir: &Path) -> Options {
         Options {
             path: path.to_owned(),
             review_range: ReviewRange::Range { base: None, head: None },
             jj_config: repo::Config::from_environment().with_user_config([]),
             limits: SizeLimits::default(),
-            unreviewed_at_first_start: false,
             truecolor: false,
             state_dir: state_dir.to_owned(),
             clock: Clock::Virtual,
@@ -539,39 +537,25 @@ impl TestApp {
         app
     }
 
-    /// Marks every commit of `series` as reviewed, from the stack pane, which leaves the selection on the third commit.
+    /// Marks every commit of `series` as reviewed, from the oldest commit, where the start is, which leaves the selection
+    /// on the working-copy commit.
     pub async fn review_the_series(&mut self) {
         self.keys(["rrrr"]).await;
         assert_eq!(self.review_progress(), Progress::known(10, 10));
     }
 
-    /// The view state that the app saved in the store for the default workspace, if it saved one.
-    pub async fn saved_view_state(&self) -> Option<Vec<u8>> {
-        let state_dir = self._state_dir.as_ref().expect("the test app made the state directory");
-        let store = Self::saved_store(state_dir.path()).await?;
-        let state = store.ui_state("view default").await.expect("the store reads");
-        store.close().await;
-
-        state
-    }
-
     /// The comments that the store holds for the app with the state directory `state_dir`.
     pub async fn saved_comments(state_dir: &Path) -> Vec<review::Comment> {
-        let store = Self::saved_store(state_dir).await.expect("the app made the store");
-        let comments = store.comments().await.expect("the store reads");
-        store.close().await;
-
-        comments
-    }
-
-    async fn saved_store(state_dir: &Path) -> Option<store::Store> {
-        let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).ok()?;
+        let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).expect("the app made the store");
         let Ok(repo) = repos.exactly_one() else {
             panic!("the app reviews one repository");
         };
         let database = repo.expect("the directory can be read").path().join("review.db");
+        let store = store::Store::open(&database, 1000).await.expect("the store opens");
+        let comments = store.comments().await.expect("the store reads");
+        store.close().await;
 
-        Some(store::Store::open(&database, 1000).await.expect("the store opens"))
+        comments
     }
 
     /// The progress of the commit with `title` in the stack pane.
@@ -648,7 +632,7 @@ impl TestApp {
     }
 
     /// Closes this session and starts a new one in the workspace at `root`, with the state directory `state_dir` where
-    /// the closed app saved its review and its view.
+    /// the closed app saved its review.
     pub async fn restart(self, root: &Path, state_dir: &Path) -> Self {
         self.close().await;
 

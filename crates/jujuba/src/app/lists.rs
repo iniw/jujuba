@@ -31,7 +31,6 @@ use keymap::{Action, ListKind};
 use model::{ChangeId, HunkId, RepoPath};
 use outline::{EntryKey, Key, Level, Moved, Movement, Node, Part, Tree};
 use review::CommentId;
-use serde::{Deserialize, Serialize};
 use strum::{EnumCount as _, IntoEnumIterator as _};
 
 use crate::{
@@ -49,7 +48,7 @@ use crate::{
 /// list mode. A list that closes loses its anchor, but its place stays here, so it opens again on the same item.
 #[derive(Default)]
 pub(crate) struct Lists {
-    places: ListPlaces,
+    places: [ListPlace; ListKind::COUNT],
 
     /// The kind of the last list that was open, which the list panel shows while no list is open.
     shown_kind: ListKind,
@@ -60,7 +59,7 @@ pub(crate) struct Lists {
 }
 
 /// An open list, which the mode stack holds with its kind. The head of its cursor is the place of its kind in
-/// [`ListPlaces`].
+/// [`Lists`].
 pub(crate) struct OpenList {
     /// The item at the other end of the cursor from the head.
     anchor: ListPlace,
@@ -155,18 +154,15 @@ impl Unreviewed {
             .flat_map(|(commit, (_, items))| items.iter().map(move |item| (commit, item)))
     }
 
-    /// The index of the item with the key `key`, looked for among the items of the commits of its change alone.
-    fn index_of(&self, key: &ItemKey) -> Option<usize> {
-        let change = match key {
-            ItemKey::Description(change) | ItemKey::Hunk(HunkRef { change, .. }) => change,
-            ItemKey::Comment(_) | ItemKey::Match(_) => return None,
-        };
+    /// The index of `target`, looked for among the items of the commits of its change alone.
+    fn index_of(&self, target: &ReviewTarget) -> Option<usize> {
+        let change = target.change();
 
         (0..)
             .zip(self.commits.iter().rev())
             .filter(|(_, (_, items))| items.first().is_some_and(|item| item.change() == change))
             .find_map(|(order, (_, items))| {
-                let index = items.iter().position(|item| item.has_key(key))?;
+                let index = items.iter().position(|item| item == target)?;
 
                 Some(self.starts[order] + index)
             })
@@ -325,14 +321,6 @@ impl ReviewTarget {
         }
     }
 
-    /// The key that finds the target among the items of a later tree.
-    pub(super) fn key(&self) -> ItemKey {
-        match self {
-            Self::Description(change) => ItemKey::Description(change.clone()),
-            Self::Hunk(hunk) => ItemKey::Hunk(hunk.clone()),
-        }
-    }
-
     /// What `node`, the hunk of a description or of a file, is, or `None` for another node.
     fn of(node: Node<'_, HunkId>) -> Option<Self> {
         let Key::Commit(change) = node.ancestor(Level::Commit)?.key() else {
@@ -349,20 +337,11 @@ impl ReviewTarget {
             _ => None,
         }
     }
-
-    /// Whether `key` is the key of the target, which [`key`](Self::key) gives, without building that key.
-    fn has_key(&self, key: &ItemKey) -> bool {
-        match (self, key) {
-            (Self::Description(change), ItemKey::Description(other)) => change == other,
-            (Self::Hunk(hunk), ItemKey::Hunk(other)) => hunk == other,
-            _ => false,
-        }
-    }
 }
 
 /// Where a list is: the key of the item at its head, and its index, which the list goes to when the item is gone. It
-/// outlasts the list's closing, a reload and a restart, and the list opens at it again.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// outlasts the list's closing and a reload, and the list opens at it again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ListPlace {
     pub(crate) item: Option<ItemKey>,
     pub(crate) index: usize,
@@ -370,40 +349,11 @@ pub(crate) struct ListPlace {
 
 /// The key of an item, which finds it among the items of a later tree. A match is kept by its place, because a reload
 /// changes the indices of the nodes that a match names.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ItemKey {
-    Comment(#[serde(with = "comment_id")] CommentId),
-    Hunk(HunkRef),
+    Comment(CommentId),
+    Unreviewed(ReviewTarget),
     Match(MatchPlace),
-
-    /// The description of the commit of the change.
-    Description(ChangeId),
-}
-
-/// The place of each kind of list.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ListPlaces {
-    comments: ListPlace,
-    unreviewed: ListPlace,
-    search: ListPlace,
-}
-
-impl ListPlaces {
-    pub(super) fn get(&self, kind: ListKind) -> &ListPlace {
-        match kind {
-            ListKind::Comments => &self.comments,
-            ListKind::Unreviewed => &self.unreviewed,
-            ListKind::Search => &self.search,
-        }
-    }
-
-    pub(super) fn get_mut(&mut self, kind: ListKind) -> &mut ListPlace {
-        match kind {
-            ListKind::Comments => &mut self.comments,
-            ListKind::Unreviewed => &mut self.unreviewed,
-            ListKind::Search => &mut self.search,
-        }
-    }
 }
 
 /// What the list panel shows: the items of a list, the item that the list is on or was left on, and the selected items
@@ -420,7 +370,7 @@ pub(crate) struct PanelList<'a> {
 }
 
 /// A hunk, by the keys that find it in a tree.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HunkRef {
     pub change: ChangeId,
     pub path: RepoPath,
@@ -436,7 +386,7 @@ impl App {
             kind,
             items: self.list_items(kind),
             anchor: list.anchor.index,
-            head: self.lists.places.get(kind).index,
+            head: self.lists.places[kind as usize].index,
         })
     }
 
@@ -507,7 +457,7 @@ impl App {
     pub(super) fn item_key(&self, item: &ListItem) -> Option<ItemKey> {
         match item {
             ListItem::Comment(id) => Some(ItemKey::Comment(*id)),
-            ListItem::Unreviewed { target, .. } => Some(target.key()),
+            ListItem::Unreviewed { target, .. } => Some(ItemKey::Unreviewed(target.clone())),
             ListItem::Match(found) => self.match_key(found),
         }
     }
@@ -529,7 +479,7 @@ impl App {
             let items = self.list_items(kind);
             let (len, old_len) = (items.len(), self.lists.carried[kind as usize].1);
 
-            let place = self.lists.places.get(kind);
+            let place = &self.lists.places[kind as usize];
             let innermost = self.list().filter(|list| list.kind == kind);
             // The items keep their order, so the first item after the selected ones that stays takes the index of the
             // first selected one.
@@ -562,7 +512,7 @@ impl App {
             let emptied = innermost.is_some() && len == 0 && old_len > 0;
 
             self.lists.carried[kind as usize] = (revision, len);
-            *self.lists.places.get_mut(kind) = head;
+            self.lists.places[kind as usize] = head;
 
             for ((_, list), anchor) in iter::zip(self.modes.lists_mut(), anchors) {
                 if let Some(anchor) = anchor {
@@ -595,14 +545,14 @@ impl App {
     /// the open list, and selects the item's node. An open list of the same kind on top is replaced.
     pub(super) fn open_list(&mut self, kind: ListKind) {
         let items = self.list_items(kind);
-        let place = self.lists.places.get(kind);
+        let place = &self.lists.places[kind as usize];
         let mut place = self.carried(items, place, place.index);
 
         if !items.is_empty() {
             place.item = items.get(place.index).and_then(|item| self.item_key(&item));
         }
 
-        *self.lists.places.get_mut(kind) = place.clone();
+        self.lists.places[kind as usize] = place.clone();
 
         self.modes.open_list(kind, OpenList { anchor: place });
         self.lists.shown_kind = kind;
@@ -624,7 +574,7 @@ impl App {
 
         // The list that was left may have moved the place that it shares with the open lists of its kind under it,
         // whose anchors would otherwise select every item between where they were and the new place.
-        let place = self.lists.places.get(left);
+        let place = &self.lists.places[left as usize];
         for (_, list) in self.modes.lists_mut().filter(|&(kind, _)| kind == left) {
             list.anchor = place.clone();
         }
@@ -665,11 +615,11 @@ impl App {
     pub(super) fn go_to_search_place(&mut self, place: ListPlace) {
         let item = self.list_items(ListKind::Search).get(place.index);
         let Some((ListKind::Search, list)) = self.modes.list_mut() else {
-            *self.lists.places.get_mut(ListKind::Search) = place;
+            self.lists.places[ListKind::Search as usize] = place;
             return;
         };
         list.anchor = place.clone();
-        *self.lists.places.get_mut(ListKind::Search) = place;
+        self.lists.places[ListKind::Search as usize] = place;
 
         if let Some(selection) = item.and_then(|item| self.item_selection(&item)) {
             self.selection = selection;
@@ -785,22 +735,14 @@ impl App {
         self.list().map_or(self.lists.shown_kind, |list| list.kind())
     }
 
-    /// The place of each kind of list.
-    pub(super) fn list_places(&self) -> &ListPlaces {
-        &self.lists.places
-    }
-
-    /// Restores the places of the lists, and the list that the list panel shows, from the saved view.
-    pub(super) fn restore_list_places(&mut self, places: ListPlaces, shown_kind: ListKind) {
-        self.lists.places = places;
-        self.lists.shown_kind = shown_kind;
-        // The places were left among the items of another time, so the next refresh finds their items by their keys.
-        self.lists.carried = Default::default();
+    /// The place of the list of `kind`, which it opens at next.
+    pub(super) fn list_place(&self, kind: ListKind) -> &ListPlace {
+        &self.lists.places[kind as usize]
     }
 
     /// Makes `place` the place of the list of `kind`, which it opens at next.
     pub(super) fn set_list_place(&mut self, kind: ListKind, place: ListPlace) {
-        *self.lists.places.get_mut(kind) = place;
+        self.lists.places[kind as usize] = place;
     }
 
     /// The list that the list panel shows: the open list, or else the last list that was open, on the item that it was
@@ -817,7 +759,7 @@ impl App {
 
         let kind = self.lists.shown_kind;
         let items = self.list_items(kind);
-        let head = self.lists.places.get(kind).index;
+        let head = self.lists.places[kind as usize].index;
 
         PanelList {
             kind,
@@ -900,7 +842,7 @@ impl App {
         let kind = self.list()?.kind;
         let len = self.list_items(kind).len();
         let (_, list) = self.modes.list_mut()?;
-        let head = self.lists.places.get_mut(kind);
+        let head = &mut self.lists.places[kind as usize];
         let result = change(len, &mut list.anchor.index, &mut head.index);
         let (anchor, head) = (list.anchor.index, head.index);
 
@@ -914,7 +856,7 @@ impl App {
                 list.anchor.item = anchor;
             }
 
-            self.lists.places.get_mut(kind).item = head;
+            self.lists.places[kind as usize].item = head;
         }
 
         self.select_list_head();
@@ -934,7 +876,7 @@ impl App {
     fn has_key(&self, item: &ListItem, key: &ItemKey) -> bool {
         match (item, key) {
             (ListItem::Comment(id), ItemKey::Comment(other)) => id == other,
-            (ListItem::Unreviewed { target, .. }, key) => target.has_key(key),
+            (ListItem::Unreviewed { target, .. }, ItemKey::Unreviewed(other)) => target == other,
             (ListItem::Match(_), _) => self.item_key(item).as_ref() == Some(key),
             _ => false,
         }
@@ -946,7 +888,7 @@ impl App {
     fn index_of(&self, items: ListItems<'_>, key: &ItemKey) -> Option<usize> {
         match (items, key) {
             (ListItems::Comments(ids), ItemKey::Comment(id)) => ids.iter().position(|other| other == id),
-            (ListItems::Unreviewed(unreviewed), key) => unreviewed.index_of(key),
+            (ListItems::Unreviewed(unreviewed), ItemKey::Unreviewed(target)) => unreviewed.index_of(target),
             (ListItems::Search(matches), ItemKey::Match(place)) => {
                 self.search_document()?;
 
@@ -1042,21 +984,4 @@ fn go(
         (false, true) => Moved::Changed,
         (false, false) => Moved::Unchanged,
     })
-}
-
-/// A comment's ID as its UUID's number, since the ID itself has no encoding.
-mod comment_id {
-    use review::CommentId;
-    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
-    use uuid::Uuid;
-
-    pub(super) fn serialize<S: Serializer>(id: &CommentId, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u128(Uuid::from(*id).as_u128())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<CommentId, D::Error> {
-        let uuid = Uuid::from_u128(u128::deserialize(deserializer)?);
-
-        CommentId::try_from(uuid).map_err(D::Error::custom)
-    }
 }

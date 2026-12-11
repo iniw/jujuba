@@ -5,7 +5,6 @@
 //! Every change of what is under review is a method of [`Reviewing`].
 
 use repo::{LoadError, Range, RangeEnd, Revset};
-use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Effect};
 
@@ -89,28 +88,6 @@ impl Reviewing {
     pub(crate) fn pick_branch(&mut self, name: &str) {
         *self = Self::branch(name);
     }
-
-    pub(super) fn saved(&self) -> SavedReviewing {
-        SavedReviewing {
-            base: self.base.to_string(),
-            head: match &self.head {
-                Head::WorkingCopy => SavedHead::WorkingCopy,
-                Head::Picked(head) => SavedHead::Picked(head.to_string()),
-            },
-            branch: self.branch.clone(),
-        }
-    }
-
-    pub(super) fn restore(saved: &SavedReviewing) -> Self {
-        Self {
-            base: saved.base.as_str().into(),
-            head: match &saved.head {
-                SavedHead::WorkingCopy => Head::WorkingCopy,
-                SavedHead::Picked(head) => Head::Picked(head.as_str().into()),
-            },
-            branch: saved.branch.clone(),
-        }
-    }
 }
 
 impl Default for Reviewing {
@@ -123,33 +100,23 @@ impl Default for Reviewing {
     }
 }
 
-/// What is under review, as the view state keeps it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct SavedReviewing {
-    base: String,
-    head: SavedHead,
-    branch: Option<String>,
-}
-
 impl App {
-    /// Takes the failure of a load, whose error lasts until a load succeeds. What is under review goes back to the
-    /// shown stack's, or to the default range while no stack shows, as when the view state names a range that no
-    /// longer resolves, rather than show the error until the user picks another range.
+    /// Takes the failure of a load, whose error lasts until a load succeeds. While a stack shows, what is under review
+    /// goes back to the shown stack's, and the error shows as a notice, since that stack clears it. While no stack
+    /// shows, as when the command line names a range that doesn't resolve, the error blocks the panes.
     ///
-    /// The app asks the jj task for that range, unless the app shows its stack and the jj task still reviews it, which
-    /// `still_under_review` names: the jj task may review a range whose stack the app dropped as stale, such as the
-    /// default range at a start that restores another range. The error then shows as a notice, since the range's stack
-    /// clears it.
+    /// The app asks the jj task for the shown stack's range, unless the jj task still reviews it, which
+    /// `still_under_review` names: the jj task may review a range whose stack the app dropped as stale.
     pub(super) fn load_failed(&mut self, error: LoadError, still_under_review: Option<&Range>) {
-        let fallback = self.shown_stack_review.clone().unwrap_or_default();
-
-        if self.reviewing != fallback {
-            if self.shown_stack_review.is_none() || still_under_review != Some(&fallback.range()) {
+        if let Some(shown) = self.shown_stack_review.clone()
+            && self.reviewing != shown
+        {
+            if still_under_review != Some(&shown.range()) {
                 self.report(&error);
-                self.effects.push(Effect::Review(fallback.range()));
+                self.effects.push(Effect::Review(shown.range()));
             }
 
-            self.reviewing = fallback;
+            self.reviewing = shown;
         }
 
         self.load_error = Some(error);
@@ -169,10 +136,4 @@ enum Head {
 
     /// A revset that the user gave on the command line or picked.
     Picked(Revset),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum SavedHead {
-    WorkingCopy,
-    Picked(String),
 }

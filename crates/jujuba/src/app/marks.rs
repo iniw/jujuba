@@ -36,7 +36,7 @@ impl App {
     }
 
     pub(super) fn review_loaded(&mut self, result: Result<StoredReview, store::Error>) {
-        let view_state = match result {
+        match result {
             Ok(review) => {
                 self.named_changes = Arc::new(
                     review
@@ -48,19 +48,14 @@ impl App {
                         .collect(),
                 );
                 self.comments.replace(review.comments);
-                self.search_history.restore(review.search_history.as_deref());
                 self.store = StoreState::Open;
-
-                review.view_state
             }
             Err(error) => {
                 self.store = StoreState::Unavailable;
                 self.report(&error);
-
-                None
             }
-        };
-        self.view_state_loaded(view_state.as_deref());
+        }
+
         // The stack may have arrived while the store was opening, which asked for no marks and no rewrites.
         self.load_changes();
         self.find_rewrites();

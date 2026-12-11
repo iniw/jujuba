@@ -8,9 +8,8 @@ use super::{TestApp, support::*};
 async fn the_panes_of_a_commit() {
     let repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-
-    // The working-copy commit is empty, and the commit under it changes two files.
-    app.keys(["j"]).await;
+    // The third commit, under the empty working-copy commit, changes two files.
+    app.keys(["kk"]).await;
     insta::assert_snapshot!("commit", app.screen());
 
     // In a hunk, the diff pane shows the file alone, and the statusline shows the path to the hunk.
@@ -23,7 +22,7 @@ async fn the_panes_of_a_commit() {
 async fn the_panes_at_other_sizes() {
     let repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["jljl"]).await;
+    app.keys(["kkljl"]).await;
 
     app.resize(200, 30);
     insta::assert_snapshot!("side_by_side", app.screen());
@@ -67,6 +66,6 @@ async fn the_overlays() {
     app.keys(["<esc>", " b"]).await;
     insta::assert_snapshot!("branch_picker", app.screen());
 
-    app.keys(["<esc>", "j", "l", "j", "l", "cc", "A comment"]).await;
+    app.keys(["<esc>", "kk", "l", "j", "l", "cc", "A comment"]).await;
     insta::assert_snapshot!("comment_editor", app.screen());
 }

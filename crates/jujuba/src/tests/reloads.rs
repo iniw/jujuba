@@ -40,8 +40,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     repo.edit(&commits[6]);
     let mut app = TestApp::launch(repo.root()).await;
 
-    // Move to the oldest of the six commits.
-    app.keys(["jjjjj"]).await;
+    // The start selects the oldest of the six commits, where the review starts.
     assert!(
         app.files_pane()
             .lines()

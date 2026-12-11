@@ -5,12 +5,11 @@ use itertools::Itertools as _;
 use keymap::ListKind;
 use repo_fixture::TestRepo;
 use review::Progress;
-use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Focused, Info, Notice, Options, Pane, ReviewRange,
+    Focused, Options, Pane, ReviewRange,
     app::{PickerRow, PickerState},
     models::{FilesLine, PaneModel, RangeLabel, StackLine},
 };
@@ -61,50 +60,6 @@ async fn a_picked_base_changes_no_stored_comment() {
     assert_eq!(TestApp::saved_comments(state_dir.path()).await, written);
 }
 
-/// Two instances at once, in two workspaces of a repository, keep their own views: a restart of the first restores its
-/// range and selection, though the second picked another base after the first saved its view.
-#[tokio::test(flavor = "multi_thread")]
-async fn each_workspace_keeps_its_own_view_across_restarts() {
-    let (mut repo, _) = three_commits();
-    let second = repo.add_workspace("second", &repo.working_copy());
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut first = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    first.keys(["jj"]).await;
-    let selected = first.selection();
-
-    let mut other = TestApp::launch_in(&second, state_dir.path()).await;
-    other.keys([" b", "@--", "<enter>", "q"]).await;
-    other.close().await;
-    first.keys(["q"]).await;
-    first.close().await;
-
-    let first = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    assert!(range_label(&first).starts_with("trunk()"), "{}", range_label(&first));
-    assert_eq!(first.selection(), selected);
-}
-
-/// A switch to another workspace and back restores the view of the first workspace, which the other workspace's view
-/// doesn't replace.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_switch_to_another_workspace_and_back_restores_the_view() {
-    let (mut repo, _) = three_commits();
-    repo.add_workspace("second", &repo.working_copy());
-    let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["jj"]).await;
-    let selected = app.selection();
-
-    app.keys([" w", "second", "<enter>"]).await;
-    app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Switched(name))) if name == "second"))
-        .await;
-    app.keys([
-        // Move in the second workspace, then switch back to `default`.
-        "k", " w", "default", "<enter>",
-    ])
-    .await;
-
-    assert_eq!(app.selection(), selected);
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_resolves() {
     let repo = stack();
@@ -132,8 +87,7 @@ async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack()
     let (repo, _other) = long_stack_and_a_short_one();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // Move to the oldest of the six commits.
-    app.keys(["jjjjj"]).await;
+    // The start selects the oldest of the six commits, where the review starts.
     assert!(
         app.files_pane()
             .lines()
@@ -257,60 +211,22 @@ async fn the_command_line_names_the_branch_to_review() {
     assert_eq!(stack_titles(&app), ["lower 2", "lower 1", "trunk"]);
 }
 
+/// A range on the command line that doesn't resolve shows its error in place of the panes, rather than another range.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_changed_base_shows_the_range_also_after_a_restart() {
-    let (repo, _) = stacked_branches();
+async fn a_command_line_range_that_doesn_t_resolve_shows_its_error() {
+    let repo = stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys([
-        // Pick the `upper` branch, then change the base to `trunk()`.
-        " B", "upper", "<enter>", " b", "trunk()", "<enter>",
-    ])
+    let mut app = TestApp::launch_with(Options {
+        review_range: ReviewRange::Range {
+            base: Some("missing".into()),
+            head: None,
+        },
+        ..TestApp::options(repo.root(), state_dir.path())
+    })
     .await;
-    assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
-    assert!(
-        range_label(&app).starts_with("trunk()..bookmarks("),
-        "{}",
-        range_label(&app)
-    );
 
-    // The selection on a commit of the branch comes back too, once the branch's stack replaced the default one.
-    app.click_on("upper 1").await;
-    let selected = app.selection();
-    let mut app = app.restart(repo.root(), state_dir.path()).await;
-    assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
-    assert!(
-        range_label(&app).starts_with("trunk()..bookmarks("),
-        "{}",
-        range_label(&app)
-    );
-    assert_eq!(app.selection(), selected);
-
-    // A picked branch survives a restart too.
-    app.keys([" B", "lower", "<enter>"]).await;
-    let app = app.restart(repo.root(), state_dir.path()).await;
-    assert_eq!(stack_titles(&app), ["lower 2", "lower 1", "trunk"]);
-    assert_eq!(range_label(&app), "lower");
-}
-
-#[rstest]
-#[case::stack_first(true)]
-#[case::review_first(false)]
-#[tokio::test(flavor = "multi_thread")]
-async fn a_saved_range_that_no_longer_resolves_gives_way_to_the_default_range(#[case] stack_first: bool) {
-    let mut repo = stack();
-    let base = repo.working_copy();
-    repo.set_bookmark("base", &base);
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys([" b", "base", "<enter>"]).await;
-    assert_eq!(range_label(&app), "base..heads(@::)");
-    app.close().await;
-    repo.delete_bookmark("base");
-
-    // The default range of the command line loads first, and then the saved range, which fails.
-    let app = TestApp::launch_in_order(TestApp::options(repo.root(), state_dir.path()), stack_first).await;
-
-    assert_eq!(range_label(&app), "trunk()..heads(@::)");
-    assert_eq!(stack_titles(&app), ["second: add c", "first: add b"]);
+    let error = app.state().blocking_error().map(|error| error.to_string());
+    assert_eq!(error.as_deref(), Some("Invalid base revset"));
+    assert!(stack_titles(&app).is_empty(), "{:?}", stack_titles(&app));
+    assert!(app.screen().contains("missing"), "{}", app.screen());
 }

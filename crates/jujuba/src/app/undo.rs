@@ -510,7 +510,7 @@ impl App {
             .zip(self.list_anchor().cloned())
             .map(|(kind, anchor)| OpenListPlace {
                 kind,
-                head: self.list_places().get(kind).clone(),
+                head: self.list_place(kind).clone(),
                 anchor,
             });
 

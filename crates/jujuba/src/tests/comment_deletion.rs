@@ -98,8 +98,6 @@ async fn u_after_d_brings_the_comment_back_into_the_list_and_the_store() {
         Some(Notice::Info(Info::Undid(summary))) if summary == "deleting 1 comment"
     );
     let app = app.restart(repo.root(), state_dir.path()).await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.len), (ListKind::Comments, 1));
     assert!(
         app.comments()
             .any(|model| model.comment.body.as_ref() == "Keep me." && model.comment.yanked)

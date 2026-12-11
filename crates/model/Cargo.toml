@@ -7,11 +7,9 @@ publish.workspace = true
 
 [dependencies]
 derive_more.workspace = true
-serde.workspace = true
 strum.workspace = true
 
 [dev-dependencies]
-postcard.workspace = true
 rstest.workspace = true
 
 [lints]

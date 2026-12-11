@@ -3110,7 +3110,6 @@ dependencies = [
  "rstest",
  "rustix",
  "semantic",
- "serde",
  "shlex",
  "store",
  "strum",
@@ -3120,7 +3119,6 @@ dependencies = [
  "tokio",
  "unicode-segmentation",
  "unicode-width 0.2.3",
- "uuid",
 ]
 
 [[package]]
@@ -3141,7 +3139,6 @@ dependencies = [
  "crossterm",
  "itertools 0.15.0",
  "rstest",
- "serde",
  "strum",
 ]
 
@@ -3455,9 +3452,7 @@ name = "model"
 version = "0.1.0"
 dependencies = [
  "derive_more",
- "postcard",
  "rstest",
- "serde",
  "strum",
 ]
 
@@ -3756,9 +3751,7 @@ dependencies = [
  "divan",
  "itertools 0.15.0",
  "model",
- "postcard",
  "rstest",
- "serde",
  "strum",
 ]
 

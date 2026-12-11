@@ -1,4 +1,4 @@
-use std::{assert_matches, path::Path};
+use std::assert_matches;
 
 use crossterm::event::KeyCode;
 use diff::RowKind;
@@ -11,7 +11,7 @@ use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TIMEOUT, TestApp, support::*};
+use super::{TestApp, support::*};
 use crate::{
     Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, Place, ReviewRange, Unavailability, Warning,
     models::{FilesLine, PaneModel, PathStep},
@@ -140,10 +140,9 @@ async fn the_version_that_the_panes_show_survives_a_write_to_the_working_copy() 
     let top = repo.commit(&[&rewritten], "top", &[("c", Some("c\n"))]);
     repo.edit(&top);
     let mut app = TestApp::launch(repo.root()).await;
-
     app.keys([
-        // Select the older commit and show its older version.
-        "j", "[[",
+        // Show the older version of the older commit.
+        "[[",
     ])
     .await;
     assert_eq!(
@@ -206,8 +205,8 @@ async fn the_evolution_skips_the_entries_that_leave_the_diff_alone() {
     let rebased = repo.rebase(&rewritten, &other);
     repo.edit(&rebased);
     let mut app = TestApp::launch(repo.root()).await;
-
-    app.keys(["["]).await;
+    // Up from `other`, where the start is, to the rebased commit, and its newest version.
+    app.keys(["k["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -266,8 +265,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn after_r_reviews_the_rewritten_commit_its_evolution_has_no_change_since_the_review() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review().await;
 
     app.keys([
         // Review the rewritten commit too, then show its newest version.
@@ -286,10 +284,10 @@ async fn after_r_reviews_the_rewritten_commit_its_evolution_has_no_change_since_
 }
 
 /// A repository whose one commit the user reviewed, then the agent added `b.rs` to, with the app open on it.
-async fn rewritten_after_the_review(state_dir: &Path) -> (TestRepo, TestApp) {
+async fn rewritten_after_the_review() -> (TestRepo, TestApp) {
     let mut repo = one_file("a.rs", "fn a() {}\n");
     let reviewed = repo.working_copy();
-    let mut app = TestApp::launch_in(repo.root(), state_dir).await;
+    let mut app = TestApp::launch(repo.root()).await;
     app.keys(["r"]).await;
 
     let rewritten = repo.rewrite(&reviewed, &[("b.rs", Some("fn b() {}\n"))]);
@@ -329,64 +327,6 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
             reviewed: false,
         })
     );
-}
-
-/// The version that the panes show survives a restart, also the change since the review, which is no recorded version.
-#[rstest]
-#[case::since_the_review("[", EvolutionPlace::SinceReview)]
-#[case::older_version("[[", EvolutionPlace::Version { number: 1, recorded: 2, reviewed: true })]
-#[tokio::test(flavor = "multi_thread")]
-async fn the_shown_version_survives_a_restart(#[case] keys: &str, #[case] place: EvolutionPlace) {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
-    app.keys([keys]).await;
-    assert_eq!(app.selection().version, Some(place));
-    let app = app.restart(repo.root(), state_dir.path()).await;
-
-    assert_eq!(app.selection().version, Some(place));
-}
-
-/// A restart restores the change since the review also when the marks of its commit, which hold the reviewed
-/// version, arrive after the rest of the start.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_change_since_the_review_survives_a_restart_whose_marks_arrive_last() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
-    app.keys(["["]).await;
-    app.close().await;
-
-    let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
-    let mut held = Vec::new();
-    loop {
-        let event = if !app.session.is_idle() {
-            match tokio::time::timeout(TIMEOUT, app.session.next_event_or_idle())
-                .await
-                .expect("the app is idle in time")
-            {
-                Some(event) => event,
-                None => continue,
-            }
-        } else if app.session.awaits_timer() {
-            app.session.skip_to_next_timer().expect("the app waits for a timer")
-        } else {
-            break;
-        };
-        if matches!(event, Event::ChangesLoaded(_)) {
-            held.push(event);
-        } else {
-            app.handle(event);
-        }
-    }
-
-    assert!(!held.is_empty(), "the app loads the marks of the stack's changes");
-
-    for event in held {
-        app.handle(event);
-    }
-
-    app.settle().await;
-
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -494,9 +434,8 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     let newer = repo.commit(&[&older], "newer", &[("b.rs", Some("fn b() {}\n"))]);
     repo.edit(&newer);
     let mut app = TestApp::launch(repo.root()).await;
-
     // The reviewer writes a comment on the older commit's hunk, marks every commit, and sends the comment.
-    app.keys(["j", "l", "j", "l"]).await;
+    app.keys(["l", "j", "l"]).await;
     app.write_comment("Spell out the number.").await;
     app.keys(["H", "%", "r"]).await;
     assert_eq!(app.review_progress(), Progress::known(4, 4));
@@ -578,14 +517,14 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
 /// A stack of three commits, newest first: `fresh`, which the user never reviewed, and `newer` and `older`, which the
 /// user reviewed. Then the agent rewrote each commit: `older` twice, which changed `a.rs` and then added `z.rs`, and
 /// `newer` and `fresh` once, which added `c.rs` and `e.rs`. The app is open with the selection on `older`.
-async fn rewritten_after_the_review_of_two_commits(state_dir: &Path) -> (TestRepo, TestApp) {
+async fn rewritten_after_the_review_of_two_commits() -> (TestRepo, TestApp) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[("a.rs", Some(&lines(&[])))]);
     repo.set_trunk(&trunk);
     let older = repo.commit(&[&trunk], "older", &[("a.rs", Some(&lines(&[(2, "two")])))]);
     let newer = repo.commit(&[&older], "newer", &[("b.rs", Some("fn b() {}\n"))]);
     repo.edit(&newer);
-    let mut app = TestApp::launch_in(repo.root(), state_dir).await;
+    let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
     app.keys(["H", "%", "r"]).await;
 
@@ -596,7 +535,9 @@ async fn rewritten_after_the_review_of_two_commits(state_dir: &Path) -> (TestRep
     let fresh = repo.commit(&[&newer], "fresh", &[("d.rs", Some("fn d() {}\n"))]);
     let fresh = repo.rewrite(&fresh, &[("e.rs", Some("fn e() {}\n"))]);
     repo.edit(&fresh);
-    app.wait_until_state(|app| app.commit_progress("fresh").is_some()).await;
+    // The second version of `fresh` adds `e.rs`, so its description and two hunks show that the app loaded it.
+    app.wait_until_state(|app| app.commit_progress("fresh") == Some(Progress::known(0, 3)))
+        .await;
     app.settle().await;
     app.keys(["zg", "<esc>", "jj"]).await;
     assert_eq!(app.selection().head.commit(), Some(&older_id));
@@ -637,8 +578,7 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
     #[case] keys: &str,
     #[case] places: &[EvolutionPlace],
 ) {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys([keys]).await;
 
     let mut walked = Vec::new();
@@ -703,8 +643,7 @@ async fn braces_go_to_the_reviewed_version_and_back_to_the_full_commit(
     #[case] base: EvolutionPlace,
     #[case] newer: EvolutionPlace,
 ) {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys([keys, "{"]).await;
 
     assert_eq!(app.selection().version, Some(base));
@@ -740,8 +679,7 @@ async fn a_version_stays_the_same_kind_of_version_on_another_commit(
     #[case] keys: &str,
     #[case] places: [Option<EvolutionPlace>; 2],
 ) {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys([keys]).await;
 
     let mut shown = Vec::new();
@@ -756,8 +694,7 @@ async fn a_version_stays_the_same_kind_of_version_on_another_commit(
 /// The files pane keeps its selected file in the version, by its path.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_keeps_the_file_that_the_files_pane_selects() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys([
         // Enter the files pane and move to its last file (`z.rs`).
         "l", "ze", "<esc>",
@@ -781,8 +718,7 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
 /// opens while the panes show a version, and the keys that show a version work only in the panes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_list_shows_its_item_in_the_full_commit_and_the_version_keys_work_only_in_the_panes() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 
@@ -811,8 +747,7 @@ async fn a_list_shows_its_item_in_the_full_commit_and_the_version_keys_work_only
 /// evolution arrives keeps showing its item in the full commit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_awaited_before_a_list_opens_doesn_t_show_in_the_list() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
 
     // Leave the commit and come back, so that the app drops its evolution, then press `[` and open the unreviewed list
     // before a worker lists the evolution.

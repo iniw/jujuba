@@ -9,7 +9,7 @@ use rstest::rstest;
 
 use super::{TIMEOUT, TestApp, parse_keys, support::*};
 use crate::{
-    Event, Options,
+    Event,
     models::{DiffBody, PathStep},
 };
 
@@ -18,10 +18,7 @@ async fn startup_selects_the_first_unreviewed_description_before_its_files_are_d
     let repo = stack();
     let oldest = repo.find("first: add b").change_id();
     let state_dir = tempfile::tempdir().expect("the temporary directory can be created");
-    let mut app = TestApp::start(Options {
-        unreviewed_at_first_start: true,
-        ..TestApp::options(repo.root(), state_dir.path())
-    });
+    let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
     let deadline = Instant::now() + TIMEOUT;
     let mut diffs = Vec::new();
     while app.selection().head.commit() != Some(&oldest) {
@@ -140,9 +137,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
         frames.join("\n")
     );
 
-    // Down the newest commit's description, folder and files to its last file, back up three files, and then between
-    // the commits.
-    for key in "ljjjjjjkkkhjk".chars() {
+    // Up to the newest commit, down its description, folder and files to its last file, back up three files, and then
+    // between the commits.
+    for key in "kljjjjjjkkkhjk".chars() {
         app.key_ahead(KeyCode::Char(key));
         app.record_frame_without_syntax(&mut frames);
         app.settle_checking(|app| app.record_frame_without_syntax(&mut frames))
@@ -188,11 +185,11 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 /// - `[` and `]` show the newest version, the one before, and the newest again, and then the full commit comes back.
 ///   Then the diff pane shows the descriptions of the older commit and the newer one.
 #[rstest]
-#[case::selecting_several_commits(three_commits().0, "", &[("vjj", "Files · 3 commits")], None)]
+#[case::selecting_several_commits(three_commits().0, "kk", &[("vjj", "Files · 3 commits")], None)]
 #[case::far_jumps(many_rust_files(), "ljj", &[("zeg<esc>jze<esc>", "› src/f11.rs")], Some("f11.rs"))]
 #[case::switching_views(
     rewritten_rust_files(),
-    "",
+    "k",
     &[
         ("[", "Diff · Version 3 of 3"),
         ("[", "Diff · Version 2 of 3"),

@@ -175,7 +175,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     app.resize(160, 30);
 
     // Comment on the newer copy and then on its description, which both copies have.
-    app.keys(["j"]).await;
+    app.keys(["k"]).await;
     app.write_comment("On the commit.").await;
     app.keys(["ll"]).await;
     app.write_comment("On the description.").await;
@@ -250,8 +250,8 @@ fn parent_and_child() -> TestRepo {
 async fn review_the_child(app: &mut TestApp) {
     app.resize(160, 40);
     app.keys([
-        // Move to `child`, enter its file list, select `c.rs`, and enter its hunk.
-        "j", "l", "j", "l",
+        // Move up from `parent` to `child`, enter its file list, select `c.rs`, and enter its hunk.
+        "k", "l", "j", "l",
     ])
     .await;
     app.write_comment("On the child.").await;
@@ -366,8 +366,8 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     let mut app = TestApp::launch(repo.root()).await;
     app.review_the_series().await;
     app.keys([
-        // Move from the third commit to the hunk of `a.rs` and unmark it.
-        "l", "j", "l", "r",
+        // Move from the working-copy commit to the third commit, to the hunk of `a.rs`, and unmark it.
+        "j", "l", "j", "l", "r",
     ])
     .await;
     assert_eq!(
@@ -448,7 +448,7 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
 }
 
 /// When the working-copy commit moves to another branch and back, the selection and the comments list stay on a commit
-/// that both branches have, as a start restores them: by the change and the item that they were on.
+/// that both branches have, by the change and the item that they were on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_shared_commit() {
     let mut repo = branches_on_alpha();
@@ -516,7 +516,7 @@ async fn selected_divergent_copies_show_both_files() {
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 30);
 
-    app.keys(["jvj"]).await;
+    app.keys(["vk"]).await;
     let pane = app.files_pane();
     assert_eq!(pane.header().shown.map(|shown| shown.count), Some(2));
     let paths = pane
@@ -545,7 +545,7 @@ async fn reviewing_divergent_copies_together_marks_both_descriptions() {
     repo.edit(&newer);
 
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["vjr"]).await;
+    app.keys(["vkr"]).await;
 
     assert_eq!(app.review_progress(), Progress::known(3, 3));
 }

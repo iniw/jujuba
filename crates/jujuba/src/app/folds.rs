@@ -100,10 +100,15 @@ impl App {
         self.notify_unreviewed();
     }
 
-    /// Whether a worker looks for the carried files of a commit of the stack, until which the progress may still
-    /// change.
-    pub(super) fn awaits_folds(&self) -> bool {
-        self.folds.values().any(|fold| !fold.is_found)
+    /// Whether the app still waits for something that decides what reviews the stack's hunks, until which the progress
+    /// may still change: the changes that jj rewrote into the stack's commits, their marks, or their carried files.
+    pub(super) fn awaits_review(&self) -> bool {
+        self.awaits_rewrites
+            || self
+                .rewritten
+                .keys()
+                .any(|change| self.marks.marked_in(change).is_none())
+            || self.folds.values().any(|fold| !fold.is_found)
     }
 }
 

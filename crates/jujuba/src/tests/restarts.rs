@@ -1,18 +1,18 @@
+use crossterm::event::KeyCode;
 use keymap::ListKind;
-use model::RepoPath;
 use repo_fixture::TestRepo;
 use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{TestApp, parse_keys, support::*};
 use crate::{
-    Focused, Options, Pane, ReviewRange,
+    Event, Focused, Options, Pane, ReviewRange,
     models::{DiffItem, PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
-async fn marks_comments_and_the_selection_survive_a_restart() {
+async fn marks_and_comments_survive_a_restart() {
     let repo = two_files();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
 
@@ -27,13 +27,6 @@ async fn marks_comments_and_the_selection_survive_a_restart() {
 
     assert_eq!(app.review_progress(), Progress::known(1, 3));
     assert!(app.comments().any(|model| model.comment.body.as_ref() == "Rename it."));
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [
-            PathStep::File(RepoPath::new("b.rs")),
-            PathStep::Hunk { index: 0, count: 1 },
-        ]
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -45,8 +38,8 @@ async fn the_workspaces_of_a_repository_share_its_database() {
 
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys([
-        // Move to the commit of both files under the second workspace's working copy, enter its first hunk, and mark it.
-        "j", "l", "j", "l", "r",
+        // Enter the first hunk of the commit of both files, under the second workspace's working copy, and mark it.
+        "l", "j", "l", "r",
     ])
     .await;
     let app = app.restart(&second, state_dir.path()).await;
@@ -100,69 +93,12 @@ async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bo
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_selected_commit_the_arrangement_and_the_search_survive_a_restart() {
-    let repo = stack();
-    let older = repo.find("first: add b").change_id();
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-
-    app.keys([
-        // Select the older commit.
-        "j",   // Hide the files pane.
-        " pf", // Search for "add", which starts at the match on the selected commit (the second match).
-        "/", "add", "<enter>",
-    ])
-    .await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(1), 2));
-
-    let mut app = app.restart(repo.root(), state_dir.path()).await;
-    app.settle().await;
-    assert_eq!(app.selection().head.commit(), Some(&older));
-    assert!(app.state().panes().area(Pane::Files).is_empty());
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(1), 2));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_draft_of_a_comment_survives_a_restart() {
-    let repo = two_files();
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    for (keys, body) in [("ljll", "first"), ("hhjll", "second")] {
-        app.keys([keys]).await;
-        app.write_comment(body).await;
-    }
-
-    app.keys([
-        // Move to the second comment in the list, return to its line, and start editing it.
-        "sc", "j", "<esc>", "cc",
-    ])
-    .await;
-    app.type_text(" and more").await;
-    let mut app = app.restart(repo.root(), state_dir.path()).await;
-    app.settle().await;
-    let editor = app.comment_editor().expect("the draft is open again");
-    assert_eq!(editor.textarea.lines(), ["second and more"]);
-
-    app.keys(["<enter>"]).await;
-    assert!(
-        app.comments()
-            .any(|model| model.comment.body.as_ref() == "second and more")
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
+async fn a_start_selects_the_commit_of_the_first_unreviewed_item() {
     let repo = stack();
     let oldest = repo.find("first: add b").change_id();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
 
-    let mut app = TestApp::launch_with(Options {
-        unreviewed_at_first_start: true,
-        ..TestApp::options(repo.root(), state_dir.path())
-    })
-    .await;
+    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
     // The stack pane has the focus, on the oldest commit, whose description comes first in review order, rather than
     // on the newest commit. The unreviewed list doesn't open, but its place is that description.
@@ -183,34 +119,88 @@ async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
     );
 }
 
+/// The review is all that a restart keeps, so the app starts again on the commit of the first item that is left to
+/// review: neither where the user left the selection nor the newest commit.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_reopens_the_unreviewed_list_on_its_item_once_the_item_is_known() {
-    let repo = rust_stack();
+async fn a_restart_starts_on_the_commit_of_the_first_item_left_to_review() {
+    let (repo, _) = three_commits();
+    let (oldest, middle) = (repo.find("oldest").change_id(), repo.find("middle").change_id());
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys([
-        // Open the unreviewed list and move past 15 items (each commit has its description and its hunk).
-        "sr",
-        &"j".repeat(15),
-    ])
-    .await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [
-            PathStep::File(RepoPath::new("src/c07.rs")),
-            PathStep::Hunk { index: 0, count: 1 },
-        ]
-    );
+    // Mark the oldest commit, which moves to the middle one, and select the oldest again.
+    app.keys(["r", "j"]).await;
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
+
     let app = app.restart(repo.root(), state_dir.path()).await;
 
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
+    assert_eq!(app.selection().head.commit(), Some(&middle));
+}
+
+/// The progress of a commit that jj squashed reviewed commits into is known only once the app found the squash and
+/// read the marks of the squashed commits, so the start waits for both, rather than selecting that commit as
+/// unreviewed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_after_a_squash_of_reviewed_commits_selects_the_commit_left_to_review() {
+    let mut repo = series();
+    let working_copy = repo.find("working copy").change_id();
+    let state_dir = TempDir::new().expect("the temporary directory can be created");
+    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    // Mark the three commits of the series, from the oldest, which leaves the working-copy commit.
+    app.keys(["rrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(9, 10));
+    app.close().await;
+    repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
+
+    let app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+
+    assert_eq!(app.review_progress(), Progress::known(4, 5));
+    assert_eq!(app.selection().head.commit(), Some(&working_copy));
+}
+
+/// The user's first key ends the start, also before the first unreviewed item is known, so that the start never
+/// moves a selection that the user already moved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_before_the_first_unreviewed_item_is_known_ends_the_start() {
+    let (repo, _) = three_commits();
+    let newest = repo.find("newest").change_id();
+    let state_dir = TempDir::new().expect("the temporary directory can be created");
+    let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
+    // Without the marks, the app doesn't know which item is the first unreviewed one.
+    let held = app
+        .hold_events(
+            |event| matches!(event, Event::ChangesLoaded(_)),
+            |event| matches!(event, Event::ChangesLoaded(_)),
+        )
+        .await;
+    assert_eq!(app.selection().head.commit(), Some(&newest));
+
+    // `l` enters the newest commit.
+    app.key_ahead(KeyCode::Char('l'));
+    for event in held {
+        app.handle(event);
+    }
+    app.settle().await;
+
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::Files));
+    assert_eq!(app.selection().head.commit(), Some(&newest));
+}
+
+/// A key before the stack shows ends the start too, so a list that the user opens then keeps its item selected.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_opened_before_the_stack_shows_selects_its_item() {
+    let repo = stack();
+    let state_dir = TempDir::new().expect("the temporary directory can be created");
+    let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
+    for (code, _) in parse_keys("sr") {
+        app.key_ahead(code);
+    }
+    app.settle().await;
+
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
     assert_eq!(
         app.selection().head.after_commit(),
-        [
-            PathStep::File(RepoPath::new("src/c07.rs")),
-            PathStep::Hunk { index: 0, count: 1 },
-        ]
+        [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 }
 

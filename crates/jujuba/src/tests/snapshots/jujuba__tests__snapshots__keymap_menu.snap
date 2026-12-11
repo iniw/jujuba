@@ -2,29 +2,29 @@
 source: crates/jujuba/src/tests/snapshots.rs
 expression: app.screen()
 ---
- ┌ Stack ·  0/10 · trunk()..he… ┐┌ Files · 0 files ─────┐┌ Diff ·   0/1 · +  0 −  0 · description ──────────────────────────────────────────────────────────────┐
-▌│  0/1┊ @ wvzw working copy    ││  0/1┊ description    ││1┊working copy                                                                                        │
- │  0/3┊ ○ ypyp third           ││                      ││                                                                                                      │
- │  0/3┊ ○ urvq second          ││                      ││                                                                                                      │
- │  0/3┊ ○ lwrp first           ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                                                                      │
- │                              ││                      ││                                                               ┌ Keymaps ─────────────────────────────┐
- │                              ││                      ││                                                               │ j, down    Next                      │
- │                              ││                      ││                                                               │ k, up      Previous                  │
- │                              ││                      ││                                                               │ h          Parent                    │
- │                              ││                      ││                                                               │ l          Child                     │
- │                              ││                      ││                                                               │ H          Back to commits           │
- │                              ││                      ││                                                               │ L          Back to position          │
+ ┌ Stack ·  0/10 · trunk()..he… ┐┌ Files · 2 files ─────┐┌ Diff ·   0/3 · + 11 −  1 · 2 files ──────────────────────────────────────────────────────────────────┐
+▌│  0/1┊ @ wvzw working copy    ││  0/1┊ description    ││▸    0/1  lwrp description                                                                            │
+▌│  0/3┊ ○ ypyp third           ││     ┊ ───────────────││1┊first                                                                                               │
+▌│  0/3┊ ○ urvq second          ││  0/1┊ a.rs           ││▸    0/1  a.rs                                                                                        │
+▌│  0/3┊ ○ lwrp first           ││  0/1┊ lib.rs         ││@@ -0,0 +1,10 @@  ○                                                                                   │
+▌│                              ││                      ││    1┊+// a 1                                                                                         │
+▌│                              ││                      ││    2┊+// a 2                                                                                         │
+▌│                              ││                      ││    3┊+// a 3                                                                                         │
+▌│                              ││                      ││    4┊+// a 4                                                                                         │
+▌│                              ││                      ││    5┊+// a 5                                                                                         │
+▌│                              ││                      ││    6┊+// a 6                                                                                         │
+▌│                              ││                      ││    7┊+// a 7                                                                                         │
+▌│                              ││                      ││    8┊+// a 8                                                                                         │
+▌│                              ││                      ││    9┊+// a 9                                                                                         │
+▌│                              ││                      ││   10┊+// a 10                                                                                        │
+▌│                              ││                      ││▸    0/1  lib.rs                                                                                      │
+▌│                              ││                      ││@@ -1,5 +1,5 @@  ○                                │            ┌ Keymaps ─────────────────────────────┐
+▌│                              ││                      ││1 1┊ // lib 1                                     │ // lib 1   │ j, down    Next                      │
+▌│                              ││                      ││2  ┊-// lib 2                                     │            │ k, up      Previous                  │
+▌│                              ││                      ││  2┊                                              │+fn two() {}│ h          Parent                    │
+▌│                              ││                      ││3 3┊ // lib 3                                     │ // lib 3   │ l          Child                     │
+▌│                              ││                      ││4 4┊ // lib 4                                     │ // lib 4   │ H          Back to commits           │
+▌│                              ││                      ││5 5┊ // lib 5                                     │ // lib 5   │ L          Back to position          │
  │                              ││                      ││                                                               │ %          Select all                │
  │                              ││                      ││                                                               │ v          Extend                    │
  └──────────────────────────────┘│                      ││                                                               │ r          Toggle reviewed           │
@@ -41,4 +41,4 @@ expression: app.screen()
  │wvzw┊ description             ││                      ││                                                               │ ctrl-z     Suspend                   │
  │                              ││                      ││                                                               │ q, ctrl-c  Quit                      │
  └──────────────────────────────┘└──────────────────────┘└───────────────────────────────────────────────────────────────└──────────────────────────────────────┘
-  wvzw                                                                                                                                       KEYMAPS…  ‹  NORMAL
+  lwrp                                                                                                                                       KEYMAPS…  ‹  NORMAL

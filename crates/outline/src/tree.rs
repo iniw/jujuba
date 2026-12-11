@@ -5,7 +5,6 @@ use std::{
 };
 
 use model::{ChangeId, LineNumber, RepoPath, Side};
-use serde::{Deserialize, Serialize};
 use strum::{EnumCount, IntoEnumIterator};
 
 use crate::Level;
@@ -581,7 +580,7 @@ pub enum Key<'t, H> {
 }
 
 /// The key of an entry of a commit.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EntryKey {
     /// The description of the commit of the change, which has one hunk that holds its lines.
     Description(ChangeId),
@@ -593,7 +592,7 @@ pub enum EntryKey {
 ///
 /// A removed line is on the old side and an added line on the new side. A context line has a number on both sides,
 /// and the caller should choose the same side for all context lines. A description's lines are on the new side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LineKey {
     pub side: Side,
     pub number: LineNumber,

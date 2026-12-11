@@ -380,9 +380,8 @@ impl EvolutionEntry {
     }
 }
 
-/// What an evolution entry is, which tells it from the other entries of its change, also in a later listing of them,
-/// and in a later run of the app, which keeps it encoded.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+/// What an evolution entry is, which tells it from the other entries of its change, also in a later listing of them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EntryId {
     /// The commit with this ID, which jj recorded.
     Recorded(CommitId),

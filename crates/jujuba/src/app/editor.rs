@@ -27,11 +27,6 @@ pub(crate) struct CommentEditor {
 }
 
 impl CommentEditor {
-    /// Replaces the text of the editor with `text`, with the cursor at its end, as a restored draft.
-    pub(super) fn set_text(&mut self, text: &str) {
-        self.textarea = text_area(text);
-    }
-
     /// Whether saving the comment opens it again, as it was yanked.
     pub(crate) fn reopens(&self) -> bool {
         matches!(self.written, Written::Existing { reopens: true, .. })

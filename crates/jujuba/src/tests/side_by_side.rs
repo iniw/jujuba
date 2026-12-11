@@ -4,7 +4,6 @@ use keymap::ListKind;
 use model::{LineNumber, RepoPath, Side};
 use repo_fixture::TestRepo;
 use rstest::rstest;
-use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::models::{DiffItem, DiffSide, PaneModel, PathStep, RowSides, SideLine};
@@ -171,8 +170,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
             fn c() {}
         "},
     );
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    let mut app = TestApp::launch(repo.root()).await;
 
     // The diff pane of the harness's screen is too narrow for the hunks side by side, so they show inline, which the
     // pane's header says.
@@ -269,10 +267,8 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
         "{lines:?}"
     );
 
-    // `space v` shows the hunks inline, which survives a restart.
+    // `space v` shows the hunks inline.
     app.keys([" v"]).await;
-    let mut app = app.restart(repo.root(), state_dir.path()).await;
-    app.resize(200, 30);
     assert_eq!(line_is_split(&app, "fn a() -> u32 { 1 }"), Some(false));
 }
 

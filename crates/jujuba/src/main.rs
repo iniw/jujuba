@@ -37,8 +37,7 @@ mod tests;
 
 /// Reviews what AI agents write in a jj repository.
 ///
-/// Without `--base`, `--head` and `--branch`, jujuba reviews what it reviewed in its last run in the workspace, or else
-/// `trunk()..heads(@::)`.
+/// Without `--base`, `--head` and `--branch`, jujuba reviews `trunk()..heads(@::)`.
 #[derive(Parser)]
 #[command(name = "jjb", version)]
 struct Cli {
@@ -363,7 +362,6 @@ async fn run(cli: Cli) -> Result<(), Error> {
         },
         jj_config: repo::Config::from_environment(),
         limits: SizeLimits::default(),
-        unreviewed_at_first_start: true,
         truecolor: env::var("COLORTERM").is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit")),
         state_dir: directories.state_dir().unwrap_or_else(|| directories.data_dir()),
         clock: Clock::System,

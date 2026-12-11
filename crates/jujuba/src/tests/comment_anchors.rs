@@ -2,7 +2,6 @@ use std::assert_matches;
 
 use indoc::indoc;
 use itertools::Itertools as _;
-use model::RepoPath;
 use repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
@@ -223,10 +222,9 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     })
     .await;
 
-    // The comment stays on the new path after a restart, as the app finds it there again. The commit is selected, so
-    // that the diff pane shows the file whatever the selection fell to when the file went away.
-    app.keys(["H"]).await;
+    // The comment stays on the new path after a restart, as the app finds it there again.
     let mut app = app.restart(repo.root(), state_dir.path()).await;
+    app.keys(["sc"]).await;
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
@@ -245,8 +243,8 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
                 .any(|line| line.row.plain_text().contains("open newer"))
     })
     .await;
-    app.keys(["H"]).await;
     let mut app = app.restart(repo.root(), state_dir.path()).await;
+    app.keys(["sc"]).await;
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
@@ -282,10 +280,9 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     })
     .await;
 
-    // The comment stays on the new path after a restart, as the app finds it there again. The commit is selected, so
-    // that the diff pane shows the file whatever the selection fell to when the file went away.
-    app.keys(["H"]).await;
+    // The comment stays on the new path after a restart, as the app finds it there again.
     let mut app = app.restart(repo.root(), state_dir.path()).await;
+    app.keys(["sc"]).await;
     app.wait_until_state(|app| {
         app.list_panel()
             .lines()
@@ -294,16 +291,21 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     .await;
 }
 
-/// The app keeps the texts of the full diffs only for the commits near the focus, so a comment on an old commit must
-/// find its lines without them, also when its lines changed while the app was closed.
+/// The app keeps the texts of the full diffs only for the commits near the focus, so a comment on a commit far from
+/// the focus must find its lines without them, also when its lines changed while the app was closed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_restart() {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
-    let oldest = repo.commit(
-        &[&trunk],
-        "oldest",
+    let mut parent = trunk;
+    for index in 1..6 {
+        let path = format!("f{index}.rs");
+        parent = repo.commit(&[&parent], &format!("commit {index}"), &[(&path, Some("x\n"))]);
+    }
+    let commented = repo.commit(
+        &[&parent],
+        "commented",
         &[(
             "a.rs",
             Some(indoc! {"
@@ -313,26 +315,19 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
             "}),
         )],
     );
-    let mut newest = oldest.clone();
-    for index in 1..6 {
-        let path = format!("f{index}.rs");
-        newest = repo.commit(&[&newest], &format!("commit {index}"), &[(&path, Some("x\n"))]);
-    }
-
-    repo.edit(&newest);
-    let commit_3 = repo.find("commit 3").change_id();
+    let top = repo.commit(&[&commented], "top", &[]);
+    repo.edit(&top);
+    let oldest = repo.find("commit 1").change_id();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    // The hunk of `a.rs` in the oldest commit, which comes first in review order after the commit's description.
-    app.keys(["srj<enter>"]).await;
+    // Up from the oldest commit, where the start is, to the hunk of `a.rs` in `commented`. Then send the comment.
+    app.keys(["kkkkkljl"]).await;
     app.write_comment("Why 1?").await;
-    // Send the comment, then move to the middle commit so the next start restores it instead of the oldest commit.
-    app.keys(["sc%y<enter>hhhzg<esc>jj"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&commit_3));
+    app.keys(["sc%y<enter>"]).await;
     app.close().await;
 
     repo.rewrite(
-        &oldest,
+        &commented,
         &[(
             "a.rs",
             Some(indoc! {"
@@ -343,6 +338,8 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
         )],
     );
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    // The start selects the oldest commit, where the review starts, five commits from the comment's.
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
     app.keys(["sc"]).await;
 
     assert!(
@@ -373,18 +370,10 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     assert!(shows_inline(&app));
 
     let mut app = app.restart(repo.root(), state_dir.path()).await;
-    app.wait_until_state(shows_inline).await;
-    assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(2));
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [
-            PathStep::File(RepoPath::new("f")),
-            PathStep::Hunk { index: 1, count: 2 },
-        ]
-    );
 
     // The comments list selects the commented lines in the range again, from another commit.
     app.keys(["Hjsc"]).await;
+    app.wait_until_state(shows_inline).await;
     assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(2));
     assert_matches!(
         app.selection().head.after_commit(),
@@ -482,8 +471,7 @@ async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
     let head = repo.commit(&[&source], "working copy", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-
-    app.keys(["jljl"]).await;
+    app.keys(["ljl"]).await;
     app.write_comment("Replace this value.").await;
     assert!(!app.comments().next().unwrap().is_outdated);
 
@@ -529,8 +517,7 @@ async fn a_new_comment_can_have_one_target_already_outdated_at_the_head() {
     let head = repo.commit(&[&source], "head", &[("b", Some("replacement\n"))]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-
-    app.keys(["jljvjlvjjcc"]).await;
+    app.keys(["ljvjlvjjcc"]).await;
     assert_eq!(
         app.comment_editor().expect("the comment editor is open").place,
         "2 locations"
@@ -576,8 +563,7 @@ async fn a_live_rename_at_the_head_keeps_the_comment_current(#[case] before: Str
     let head = repo.commit(&[&source], "head", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-
-    app.keys(["jljl"]).await;
+    app.keys(["ljl"]).await;
     app.write_comment("Keep this wording.").await;
     std::fs::rename(repo.root().join("f"), repo.root().join("g")).unwrap();
     app.wait_for_event(|event| matches!(event, Event::CommentHeadChecked { .. }))
@@ -600,8 +586,7 @@ async fn a_shared_comment_is_reconciled_after_undo_redo_squash_and_restart() {
     repo.edit(&head);
     let state = TempDir::new().unwrap();
     let mut app = TestApp::launch_in(repo.root(), state.path()).await;
-
-    app.keys(["jljvjlvjj"]).await;
+    app.keys(["ljvjlvjj"]).await;
     app.write_comment("These outputs should agree.").await;
     app.keys(["scy<esc>"]).await;
     let id = app.comments().next().unwrap().comment.id;
@@ -644,8 +629,7 @@ async fn a_comment_stays_in_the_list_when_its_file_moves_to_another_commit() {
     let head = repo.commit(&[&source], "head", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-
-    app.keys(["jljl"]).await;
+    app.keys(["ljl"]).await;
     app.write_comment("Explain this value.").await;
     let id = app.comments().next().unwrap().comment.id;
 

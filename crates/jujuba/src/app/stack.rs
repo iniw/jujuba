@@ -24,9 +24,6 @@ use crate::{
 pub(super) struct StackModel {
     pub(super) stack: Stack,
 
-    /// The name of the workspace that shows the stack, once the app knows it.
-    pub(super) workspace: Option<String>,
-
     /// The number of the stack, which grows with each new stack, and which the commit ranges of the stack keep.
     pub(super) generation: u64,
 
@@ -280,7 +277,6 @@ impl App {
         let graph = Graph::new(&parents, base_len);
         self.generation += 1;
         self.stack = Some(StackModel {
-            workspace: self.workspace_name().map(str::to_owned),
             generation: self.generation,
             indices,
             copies,

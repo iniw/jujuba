@@ -29,7 +29,6 @@ memchr.workspace = true
 model.workspace = true
 nucleo-matcher.workspace = true
 outline.workspace = true
-postcard.workspace = true
 quick_cache.workspace = true
 ratatui.workspace = true
 ratatui-textarea.workspace = true
@@ -40,7 +39,6 @@ repo.workspace = true
 review.workspace = true
 rustix.workspace = true
 semantic.workspace = true
-serde.workspace = true
 shlex.workspace = true
 store.workspace = true
 strum.workspace = true
@@ -50,12 +48,12 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "process", "signal"] }
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 divan.workspace = true
 indoc.workspace = true
 insta.workspace = true
+postcard.workspace = true
 proptest.workspace = true
 repo-fixture.workspace = true
 rstest.workspace = true

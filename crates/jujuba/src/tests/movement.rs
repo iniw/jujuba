@@ -12,7 +12,7 @@ use rstest::rstest;
 use super::{TestApp, parse_keys, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, StackLine},
+    models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel, StackLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -31,15 +31,15 @@ async fn opening_a_repository_shows_its_stack() {
         .collect_vec();
     assert_eq!(titles, ["second: add c", "first: add b"]);
 
-    // The diff pane shows the newest commit: its description, then its file with its hunk.
-    assert!(app.diff_shows_file("src/c.rs"));
+    // The diff pane shows the oldest commit, where the review starts: its description, then its file with its hunk.
+    assert!(app.diff_shows_file("src/lib.rs"));
     assert!(
         app.diff_pane().lines().any(|line| {
-            matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -0,0 +1,1 @@")
+            matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -1,1 +1,2 @@")
         })
     );
     assert!(app.diff_texts().iter().any(|line| {
-        matches!(line.kind, RowKind::Added { new } if new == LineNumber::new(1)) && line.text == "fn c() {}"
+        matches!(line.kind, RowKind::Added { new } if new == LineNumber::new(2)) && line.text == "fn b() {}"
     }));
 }
 
@@ -49,9 +49,9 @@ async fn movements_walk_the_review_tree() {
     let first = repo.find("first: add b").change_id();
     let second = repo.find("second: add c").change_id();
     let mut app = TestApp::launch(repo.root()).await;
-
-    // The app starts on the newest commit. `l` enters its description, `j` goes to its file, `l` to the file's hunk.
-    app.keys(["ljl"]).await;
+    // `k` goes up from the oldest commit, where the start is, to the newest one. `l` enters its description, `j` goes
+    // to its file, `l` to the file's hunk.
+    app.keys(["kljl"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -235,10 +235,10 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         if after != before {
             failures.push(format!(
                 "{action:?} then {opposite:?}{}:\n{}",
-                if after.state == before.state {
+                if (&after.selection, &after.modes) == (&before.selection, &before.modes) {
                     ""
                 } else {
-                    ", and the state differs"
+                    ", and the selection or the modes differ"
                 },
                 before.difference(&after),
             ));
@@ -271,19 +271,20 @@ enum StartingState {
     Version,
 }
 
-/// What an action and its opposite must leave as it was: the screen, with the style of each cell, and the view state
-/// that the app saved, which holds the selection with its positions below the level, the open list and the settings.
+/// What an action and its opposite must leave as it was: the screen, with the style of each cell, the selection, with
+/// its parts below the level that the panes show, and the open modes.
 #[derive(PartialEq, Eq)]
 struct RoundTrip {
     /// The cells of the screen, by row.
     rows: Vec<Vec<(String, Style)>>,
 
-    state: Option<Vec<u8>>,
+    selection: SelectionModel,
+    modes: Vec<Mode>,
 }
 
 impl RoundTrip {
-    /// The screen and the view state, once the timers ran out, because a notice that shows for a while is a message
-    /// rather than state.
+    /// The screen, the selection and the modes, once the timers ran out, because a notice that shows for a while is a
+    /// message rather than state.
     async fn of(app: &mut TestApp) -> Self {
         // `settle` skips only the timers that the app waits for, which a notice's timer isn't. The loop ends because
         // each timer fires once.
@@ -294,7 +295,8 @@ impl RoundTrip {
 
         Self {
             rows: app.cells(),
-            state: app.saved_view_state().await,
+            selection: app.selection(),
+            modes: app.state().open_modes().collect_vec(),
         }
     }
 
@@ -352,7 +354,7 @@ async fn extend_mode_closes_when_the_focus_moves_to_another_pane_or_list(
 async fn going_back_to_a_commit_shows_it_from_its_description() {
     let repo = spaced_hunks();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljlze<esc>"]).await;
+    app.keys(["kljlze<esc>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -379,7 +381,7 @@ async fn j_to_a_hunk_near_the_bottom_shows_it_whole_with_a_margin() {
     let repo = spaced_hunks();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(120, 30);
-    app.keys(["ljl"]).await;
+    app.keys(["kljl"]).await;
 
     for hunk in 1..8 {
         app.keys(["j"]).await;

@@ -98,9 +98,8 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
     let repo = stack();
     let first = repo.find("first: add b").change_id();
     let mut app = TestApp::launch(repo.root()).await;
-
     // The file of the older commit, which the newer one follows in review order.
-    app.keys(["jljr"]).await;
+    app.keys(["ljr"]).await;
 
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
@@ -202,7 +201,6 @@ async fn an_empty_working_copy_has_nothing_to_review() {
     repo.edit(&empty);
     let change = empty.change_id().clone();
     let mut app = TestApp::launch(repo.root()).await;
-
     assert!(app.stack_pane().lines().any(|line| {
         matches!(
             line,
@@ -231,7 +229,7 @@ async fn an_empty_working_copy_has_nothing_to_review() {
     assert_eq!(app.review_progress(), Progress::known(0, 2));
 
     // `r` on the described commit reviews the whole stack.
-    app.keys(["jr"]).await;
+    app.keys(["r"]).await;
     assert_eq!(app.review_progress(), Progress::known(2, 2));
 
     let described = repo.describe(&empty, "wip");
@@ -247,7 +245,7 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     let second = repo.find("second: add c").change_id();
     let mut app = TestApp::launch(repo.root()).await;
     // The older commit, its folder `src/`, and the hunk of its file.
-    app.keys(["jljl"]).await;
+    app.keys(["ljl"]).await;
     let selection = app.selection();
     assert_eq!(selection.head.commit(), Some(&first));
     assert_eq!(
@@ -366,8 +364,8 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
 /// is, in the pane or the list that has the focus. The pane cases mark the description first, which `r` would
 /// otherwise wrap around to. In the unreviewed list, `rrr` marks the descriptions and all but the last hunk.
 #[rstest]
-#[case::at_the_hunk_level("lrl")]
-#[case::at_the_entry_level("lr")]
+#[case::at_the_hunk_level("klrl")]
+#[case::at_the_entry_level("klr")]
 #[case::in_the_unreviewed_list("srrrr")]
 #[tokio::test(flavor = "multi_thread")]
 async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {

@@ -18,10 +18,9 @@ use crate::{
 async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_around_them() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-
     // The second line of `src/lib.rs` of the older commit, whose diff the search looks through. The matches of the
     // regex are the rows `fn a` and `fn b`, so the list starts at the second one, which is selected.
-    app.keys(["jljllj/fn<enter>"]).await;
+    app.keys(["ljllj/fn<enter>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -246,7 +245,7 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
 /// a line that the agent writes adds a match, and in the rows of the unreviewed list, removing `src/c.rs` drops its
 /// match.
 #[rstest]
-#[case::lines_of_a_hunk("ljl", "fn", |repo: &mut TestRepo| repo.write("src/c.rs", "fn c() {}\nfn zeta() {}\n"), 2)]
+#[case::lines_of_a_hunk("kljl", "fn", |repo: &mut TestRepo| repo.write("src/c.rs", "fn c() {}\nfn zeta() {}\n"), 2)]
 #[case::rows_of_a_list(
     "sr",
     "c\\.rs",

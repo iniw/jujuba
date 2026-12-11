@@ -168,7 +168,6 @@ async fn a_new_database_and_its_directory_are_created_with_the_schema() {
 
     assert!(store.marks([&change()]).await.unwrap().marks.is_empty());
     assert!(store.comments().await.unwrap().is_empty());
-    assert_eq!(store.ui_state("view").await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -203,13 +202,6 @@ async fn what_is_saved_comes_back_after_reopening() {
         yanked: false,
     }));
 
-    for value in ["first", "second"] {
-        drop(store.write(Write::SaveUiState {
-            key: "view".to_owned(),
-            value: value.as_bytes().to_vec(),
-        }));
-    }
-
     store.close().await;
 
     let store = store_in(&directory).await.unwrap();
@@ -227,8 +219,6 @@ async fn what_is_saved_comes_back_after_reopening() {
         "only the marks of the given changes are loaded"
     );
     assert_eq!(store.comments().await.unwrap(), comments);
-    assert_eq!(store.ui_state("view").await.unwrap().as_deref(), Some(&b"second"[..]));
-    assert_eq!(store.ui_state("other").await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -269,15 +259,18 @@ async fn writes_apply_in_the_order_in_which_they_were_queued() {
 
     let pending = (0..20u8)
         .map(|value| {
-            store.write(Write::SaveUiState {
-                key: "view".to_owned(),
-                value: vec![value],
+            store.write(Write::ReviewedVersion {
+                change: change(),
+                version: Some(ReviewedVersion::new([value])),
             })
         })
         .collect_vec();
     try_join_all(pending).await.unwrap();
 
-    assert_eq!(store.ui_state("view").await.unwrap(), Some(vec![19]));
+    assert_eq!(
+        store.marks([&change()]).await.unwrap().versions,
+        [(change(), ReviewedVersion::new([19]))]
+    );
 }
 
 /// Another instance of the app may delete a comment while this one edits its body.
@@ -394,23 +387,28 @@ async fn writes_that_sqlite_rolled_back_with_a_failed_one_are_applied_again() {
     .await
     .unwrap();
 
+    let other = ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu");
     let (first, failing, third) = (
-        store.write(Write::SaveUiState {
-            key: "first".to_owned(),
-            value: b"first".to_vec(),
+        store.write(Write::ReviewedVersion {
+            change: change(),
+            version: Some(ReviewedVersion::new(*b"first")),
         }),
         store.write(Write::InsertComments(vec![comment(CommentTarget::Commits, "fail")])),
-        store.write(Write::SaveUiState {
-            key: "view".to_owned(),
-            value: b"view".to_vec(),
+        store.write(Write::ReviewedVersion {
+            change: other.clone(),
+            version: Some(ReviewedVersion::new(*b"third")),
         }),
     );
 
     first.await.unwrap();
     assert_matches!(failing.await, Err(Error::Query(_)));
     third.await.unwrap();
-    assert_eq!(store.ui_state("first").await.unwrap().as_deref(), Some(&b"first"[..]));
-    assert_eq!(store.ui_state("view").await.unwrap().as_deref(), Some(&b"view"[..]));
+    for (change, version) in [(change(), b"first"), (other, b"third")] {
+        assert_eq!(
+            store.marks([&change]).await.unwrap().versions,
+            [(change, ReviewedVersion::new(*version))]
+        );
+    }
 }
 
 /// When another connection holds the write lock for longer than the busy timeout, the writes fail with the reason, and

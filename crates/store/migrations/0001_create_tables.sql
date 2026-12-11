@@ -63,10 +63,3 @@ CREATE TABLE comment_targets (
         CHECK (level IS NOT 'entry' OR target = 'description'),
     PRIMARY KEY (comment_id, position)
 ) STRICT, WITHOUT ROWID;
-
--- State of the app's interface that outlasts a run, such as the open modes or the history of the search, by a key
--- that the app chooses, in an encoding that the app chooses.
-CREATE TABLE ui_state (
-    key TEXT PRIMARY KEY,
-    value BLOB NOT NULL
-) STRICT, WITHOUT ROWID;

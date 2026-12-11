@@ -1,4 +1,5 @@
-//! Persists the review in a SQLite database: the marks, the comments and the state of the interface.
+//! Persists the review in a SQLite database: the marks, the version of each change that the user last reviewed, and the
+//! comments.
 //!
 //! All the workspaces of a repository share one database, so several instances of the app may use it at the same time.
 //! The database is in WAL mode, so that reads don't wait for writes. The app keeps the review in memory, and for each
@@ -266,18 +267,6 @@ impl Store {
         Ok(rows.into_iter().map(ChangeId::from).collect())
     }
 
-    /// The state of the interface that the app saved under `key`, if it saved any.
-    ///
-    /// The state is in an encoding that the app chooses, so a later version of the app may fail to decode it, and then
-    /// starts from its defaults.
-    pub async fn ui_state(&self, key: &str) -> Result<Option<Vec<u8>>, Error> {
-        let row = sqlx::query!("SELECT value FROM ui_state WHERE key = ?", key)
-            .fetch_optional(&self.pool)
-            .await?;
-
-        Ok(row.map(|row| row.value))
-    }
-
     /// Queues `write`, which the store applies after the writes queued before it.
     pub fn write(&self, write: Write) -> PendingWrite {
         let (done, result) = oneshot::channel();
@@ -383,9 +372,6 @@ pub enum Write {
 
     /// Delete the comments `ids`. IDs of comments that aren't stored are ignored.
     DeleteComments(Vec<CommentId>),
-
-    /// Save `value` as the state of the interface under `key`, replacing the one before.
-    SaveUiState { key: String, value: Vec<u8> },
 }
 
 impl Write {
@@ -574,16 +560,6 @@ impl Write {
                 sqlx::query!(
                     "DELETE FROM comments WHERE id IN (SELECT unhex(value) FROM json_each(?))",
                     ids
-                )
-                .execute(&mut *connection)
-                .await?;
-            }
-            Self::SaveUiState { key, value } => {
-                sqlx::query!(
-                    "INSERT INTO ui_state (key, value) VALUES (?, ?) \
-                    ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                    key,
-                    value,
                 )
                 .execute(&mut *connection)
                 .await?;

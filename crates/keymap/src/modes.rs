@@ -424,19 +424,7 @@ impl Menu {
 
 /// A kind of list: items scattered through the tree, like the quickfix list of an editor, whose cursor selects the
 /// nodes of its items while the list's mode is open.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    strum::EnumIter,
-    strum::EnumCount,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::EnumIter, strum::EnumCount)]
 pub enum ListKind {
     /// The comments.
     Comments,
