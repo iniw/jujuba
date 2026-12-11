@@ -16,9 +16,9 @@ impl Workspace {
     ///
     /// The stack shows the files that jj recorded for the working-copy commit, in the state
     /// [`WorkingCopyFiles::Pending`], so that the app can show it before a snapshot of a large working copy completes.
-    /// The next notification that the live stack applies takes the snapshot, so the app should apply one right away,
-    /// such as one with [`ChangedPaths::Unknown`]. The app should start watching the workspace before it calls this,
-    /// so that no change between the load and the start of the watcher goes unnoticed.
+    /// Once the watcher is ready, the app should apply a notification with [`ChangedPaths::Unknown`] to take the
+    /// snapshot. If it started the watcher during the load, the notification should also set
+    /// [`Notification::repository_changed`] to check for operations that the watcher may have missed.
     pub async fn open_live(&self, range: Range) -> Result<LiveStack, LoadError> {
         let workspace = self.clone();
         let stack = on_blocking_thread(move || async move {
