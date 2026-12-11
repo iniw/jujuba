@@ -14,11 +14,7 @@ use crate::{
 #[tokio::test]
 async fn the_stack_holds_the_commits_from_trunk_to_the_working_copy_newest_first() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("a", Some("1\n")), ("c", Some("c\n"))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n")), ("c", Some("c\n"))]);
     repo.set_trunk(&trunk);
     let first = repo.commit(&[&trunk], "first", &[("a", Some("2\n")), ("b", Some("b\n"))]);
     let second = repo.commit(&[&first], "second", &[("b", None)]);

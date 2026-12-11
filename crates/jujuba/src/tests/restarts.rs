@@ -108,10 +108,8 @@ async fn the_selected_commit_the_arrangement_and_the_search_survive_a_restart() 
 
     app.keys([
         // Select the older commit.
-        "j",
-        // Hide the files pane.
-        " pf",
-        // Search for "add", which starts at the match on the selected commit (the second match).
+        "j",   // Hide the files pane.
+        " pf", // Search for "add", which starts at the match on the selected commit (the second match).
         "/", "add", "<enter>",
     ])
     .await;
@@ -148,7 +146,10 @@ async fn the_draft_of_a_comment_survives_a_restart() {
     assert_eq!(editor.textarea.lines(), ["second and more"]);
 
     app.keys(["<enter>"]).await;
-    assert!(app.comments().any(|model| model.comment.body.as_ref() == "second and more"));
+    assert!(
+        app.comments()
+            .any(|model| model.comment.body.as_ref() == "second and more")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -168,7 +169,10 @@ async fn the_first_start_selects_the_commit_of_the_first_unreviewed_item() {
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
     assert_eq!(app.selection().head.commit(), Some(&oldest));
     let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, Some(0), 4));
+    assert_eq!(
+        (header.kind, header.head, header.len),
+        (ListKind::Unreviewed, Some(0), 4)
+    );
 
     app.keys(["sr"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));

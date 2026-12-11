@@ -35,24 +35,20 @@ async fn the_panes_at_other_sizes() {
 /// The list panel shows each kind of list in its own columns.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_lists() {
-    // The evolution displays operation ages, so use operations created for this run.
-    let repo = build_rewritten_commit();
+    let repo = rewritten_commit();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
 
     app.keys(["sr"]).await;
     insta::assert_snapshot!("unreviewed_list", app.screen());
 
-    app.keys(["<esc>", "l", "j", "l"]).await;
+    app.keys(["<esc>", "H", "l", "j", "l"]).await;
     app.write_comment("Why 2?").await;
     app.keys(["sc"]).await;
     insta::assert_snapshot!("comments_list", app.screen());
 
     app.keys(["<esc>", "/", "2", "<enter>"]).await;
     insta::assert_snapshot!("search_list", app.screen());
-
-    app.keys(["<esc>", "se"]).await;
-    insta::assert_snapshot!("evolution_list", app.screen());
 }
 
 /// The overlays draw over the panes: the menu of the keymaps, the search prompt, a picker and the comment editor.

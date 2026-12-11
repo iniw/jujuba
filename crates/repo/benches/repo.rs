@@ -77,12 +77,7 @@ fn started(runtime: &Runtime, repo: &TestRepo, range: Range) -> LiveStack {
 fn written(paths: impl IntoIterator<Item = String>) -> Notification {
     Notification {
         repository_changed: false,
-        paths: ChangedPaths::Paths(
-            paths
-                .into_iter()
-                .map(RepoPath::new)
-                .collect(),
-        ),
+        paths: ChangedPaths::Paths(paths.into_iter().map(RepoPath::new).collect()),
     }
 }
 

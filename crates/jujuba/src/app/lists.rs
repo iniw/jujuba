@@ -1,14 +1,17 @@
 //! The lists, each of which collects items from across the tree, as the quickfix list of an editor does: the comments,
-//! the descriptions and hunks that aren't reviewed, the matches of a search, and the evolution of a commit.
+//! the descriptions and hunks that aren't reviewed, and the matches of a search.
 //!
 //! A list is a cursor over the tree rather than a selection of its own: each move of the cursor sets the one selection
 //! to the node of the item at its head, so the panes show it as they show any selection, without a key to go there. The
-//! items between the cursor's anchor and its head are the list's selected items, which `r`, `y` and `d` act on. The
-//! items of the evolution list are the entries of a commit's evolution, each of which selects the commit as that entry
-//! shows it. A list can open over another one, and "the open list" in the app means the innermost one, which the keys
-//! move. `esc` leaves the innermost list and returns to where it opened: the selection and the list panel from before,
-//! and the list under it. `enter` leaves every list with the selection where the innermost one put it. A list without
-//! items is open as any list is: it opens without items, and it stays open when it loses its last item.
+//! items between the cursor's anchor and its head are the list's selected items, which `r`, `y` and `d` act on. An
+//! item's selection depends on the item alone, so a list selects the same as it did when the user comes back to it.
+//! The keys that act on what the panes show, such as those that show a version of a commit, work only in the panes.
+//!
+//! A list can open over another one, and "the open list" in the app means the innermost one, which the keys move.
+//! Leaving a list never moves the selection back to where it was before the list opened, so the user stays on what the
+//! list selected. `esc` leaves the innermost list, and the list under it, if there is one, selects the item at its
+//! cursor again. `enter` leaves every list. The keys then go to the pane of the item that the last list selected. A
+//! list without items is open as any list is: it opens without items, and it stays open when it loses its last item.
 //!
 //! A list has no items of its own: the open lists, the lists under them and the list panel all read the items of a kind
 //! from where the review keeps them, such as the order of the comments. When those change, the places and the cursors
@@ -17,7 +20,6 @@
 //! The list panel shows the open list, or else the last list that was open, on the item that it was left on.
 
 use std::{
-    cell::Cell,
     collections::{HashMap, HashSet, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
     iter,
@@ -28,26 +30,23 @@ use itertools::Itertools as _;
 use keymap::{Action, ListKind};
 use model::{ChangeId, HunkId, RepoPath};
 use outline::{EntryKey, Key, Level, Moved, Movement, Node, Part, Tree};
-use repo::{EntryId, EvolutionEntry};
 use review::CommentId;
 use serde::{Deserialize, Serialize};
-use strum::IntoEnumIterator as _;
+use strum::{EnumCount as _, IntoEnumIterator as _};
 
 use crate::{
     app::{
-        App, ReviewProgress, SavedSelection, SearchMatch, Selection,
+        App, ReviewProgress, SearchMatch, Selection,
         marks::unreviewed_in_commit,
         models::{Columns, ListRow},
         notice::{Emptied, Info},
         search::MatchPlace,
-        text::age,
     },
     commits::{CommitModel, DiffKey, Revision},
 };
 
 /// The place of each kind of list, and what the list panel shows. The mode stack holds the open lists, each with its
-/// list mode. A list that closes loses its anchor and where it returns to, but its place stays here, so it opens again
-/// on the same item.
+/// list mode. A list that closes loses its anchor, but its place stays here, so it opens again on the same item.
 #[derive(Default)]
 pub(crate) struct Lists {
     places: ListPlaces,
@@ -55,40 +54,16 @@ pub(crate) struct Lists {
     /// The kind of the last list that was open, which the list panel shows while no list is open.
     shown_kind: ListKind,
 
-    /// The commit whose evolution the evolution list lists: the one that it last opened on.
-    evolution: Option<ChangeId>,
-
-    /// The age labels of the last measured evolution.
-    evolution_ages: Cell<Option<EvolutionAges>>,
-
     /// For each kind of list, the revision and the number of the items that its places and cursors are on, which
     /// tells when the items changed under them.
-    carried: [(Option<Revision>, usize); 4],
+    carried: [(Option<Revision>, usize); ListKind::COUNT],
 }
 
-#[derive(Clone, Copy)]
-struct EvolutionAges {
-    revision: Option<Revision>,
-    measured_at: i128,
-    expires_at: i128,
-    fingerprint: u64,
-}
-
-/// An open list, which the mode stack holds with its kind: the anchor of its cursor, and where the user was when it
-/// opened. The head of its cursor is the place of its kind in [`ListPlaces`].
+/// An open list, which the mode stack holds with its kind. The head of its cursor is the place of its kind in
+/// [`ListPlaces`].
 pub(crate) struct OpenList {
     /// The item at the other end of the cursor from the head.
     anchor: ListPlace,
-
-    /// Where the user was when the list opened, which `esc` returns to.
-    under: UnderList,
-}
-
-/// Where the user was when a list opened, which `esc` returns to: the selection and the place of the list's kind. The
-/// list's cursor moves the selection and the place, so the list keeps them as they were.
-pub(super) struct UnderList {
-    selection: SavedSelection,
-    place: ListPlace,
 }
 
 /// The descriptions and hunks of the stack's tree that aren't reviewed, in review order, as `r` goes through them. They
@@ -184,7 +159,7 @@ impl Unreviewed {
     fn index_of(&self, key: &ItemKey) -> Option<usize> {
         let change = match key {
             ItemKey::Description(change) | ItemKey::Hunk(HunkRef { change, .. }) => change,
-            ItemKey::Comment(_) | ItemKey::Match(_) | ItemKey::Evolution { .. } => return None,
+            ItemKey::Comment(_) | ItemKey::Match(_) => return None,
         };
 
         (0..)
@@ -225,13 +200,6 @@ pub(crate) enum ListItems<'a> {
 
     Unreviewed(&'a Unreviewed),
     Search(&'a [SearchMatch]),
-
-    /// The evolution entries of the commit of `change`, newest first, or `None` until a worker listed them. Without
-    /// a change, before the list was open, the list is empty.
-    Evolution {
-        change: Option<&'a ChangeId>,
-        entries: Option<&'a [EvolutionEntry]>,
-    },
 }
 
 impl ListItems<'_> {
@@ -240,7 +208,6 @@ impl ListItems<'_> {
             Self::Comments(ids) => ids.len(),
             Self::Unreviewed(unreviewed) => unreviewed.len(),
             Self::Search(matches) => matches.len(),
-            Self::Evolution { entries, .. } => entries.map_or(0, <[_]>::len),
         }
     }
 
@@ -257,10 +224,6 @@ impl ListItems<'_> {
                 target: target.clone(),
             }),
             Self::Search(matches) => matches.get(index).cloned().map(ListItem::Match),
-            Self::Evolution { change, entries } => Some(ListItem::Evolution {
-                change: change?.clone(),
-                entry: entries?.get(index)?.id().clone(),
-            }),
         }
     }
 }
@@ -308,7 +271,7 @@ impl<'a> ListRef<'a> {
     pub(crate) fn selected_comments(&self) -> &'a [CommentId] {
         match self.items {
             ListItems::Comments(ids) => &ids[self.selected_range()],
-            ListItems::Unreviewed(_) | ListItems::Search(_) | ListItems::Evolution { .. } => &[],
+            ListItems::Unreviewed(_) | ListItems::Search(_) => &[],
         }
     }
 
@@ -320,7 +283,7 @@ impl<'a> ListRef<'a> {
     }
 }
 
-/// An item of a list, by the keys that find it: a node of the tree, or a version of a commit.
+/// An item of a list, by the keys that find it in the tree.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum ListItem {
     Comment(CommentId),
@@ -333,19 +296,13 @@ pub enum ListItem {
     },
 
     Match(SearchMatch),
-
-    /// The version `entry` of the commit of `change`, an entry of its evolution.
-    Evolution {
-        change: ChangeId,
-        entry: EntryId,
-    },
 }
 
 impl ListItem {
     pub(crate) fn comment(&self) -> Option<CommentId> {
         match self {
             Self::Comment(id) => Some(*id),
-            Self::Unreviewed { .. } | Self::Match(_) | Self::Evolution { .. } => None,
+            Self::Unreviewed { .. } | Self::Match(_) => None,
         }
     }
 }
@@ -421,12 +378,6 @@ pub(crate) enum ItemKey {
 
     /// The description of the commit of the change.
     Description(ChangeId),
-
-    /// The version `entry` of the commit of `change`.
-    Evolution {
-        change: ChangeId,
-        entry: EntryId,
-    },
 }
 
 /// The place of each kind of list.
@@ -435,7 +386,6 @@ pub(crate) struct ListPlaces {
     comments: ListPlace,
     unreviewed: ListPlace,
     search: ListPlace,
-    evolution: ListPlace,
 }
 
 impl ListPlaces {
@@ -444,7 +394,6 @@ impl ListPlaces {
             ListKind::Comments => &self.comments,
             ListKind::Unreviewed => &self.unreviewed,
             ListKind::Search => &self.search,
-            ListKind::Evolution => &self.evolution,
         }
     }
 
@@ -453,7 +402,6 @@ impl ListPlaces {
             ListKind::Comments => &mut self.comments,
             ListKind::Unreviewed => &mut self.unreviewed,
             ListKind::Search => &mut self.search,
-            ListKind::Evolution => &mut self.evolution,
         }
     }
 }
@@ -498,42 +446,24 @@ impl App {
             ListKind::Comments => ListItems::Comments(self.comments.order()),
             ListKind::Unreviewed => ListItems::Unreviewed(&self.unreviewed),
             ListKind::Search => ListItems::Search(self.search_matches()),
-            ListKind::Evolution => {
-                let change = self.lists.evolution.as_ref();
-
-                ListItems::Evolution {
-                    change,
-                    entries: change
-                        .and_then(|change| self.evolution_entries(change))
-                        .map(|entries| &**entries),
-                }
-            }
         }
     }
 
-    /// Sets the selection to the node of the innermost open list's head, as far as the tree has it. The unreviewed list
-    /// carries over the evolution entry that the panes show, as [`carrying_entry`](Self::carrying_entry) does for the
-    /// keys that move the selection.
+    /// Sets the selection to the node of the innermost open list's head, as far as the tree has it.
     pub(super) fn select_list_head(&mut self) {
-        let Some(list) = self.list() else {
+        let Some(selection) = (self.list().and_then(|list| list.head())).and_then(|item| self.item_selection(&item))
+        else {
             return;
         };
-        let kind = list.kind();
-        let Some(selection) = list.head().and_then(|item| self.item_selection(&item)) else {
-            return;
-        };
-        self.selection = match kind {
-            ListKind::Unreviewed => self.carrying_entry(selection),
-            _ => selection,
-        };
+
+        self.selection = selection;
     }
 
-    /// The selection of `item`: its node, as far as the tree has it, or a version of a commit, which selects the commit
-    /// in that version. A comment on a range of several commits selects the range, with the node that it is on there,
-    /// and a match of a search stays in the range that the search looks through.
+    /// The selection of `item`: its node, as far as the tree has it, in the full commit. A comment on a range of
+    /// several commits selects the range, with the node that it is on there, and a match of a search stays in the range
+    /// and the version that the search looks through.
     pub(super) fn item_selection(&self, item: &ListItem) -> Option<Selection> {
         match self.searched_item(item) {
-            ListItem::Evolution { change, entry } => self.entry_selection(change, entry),
             ListItem::Match(found) => match self.match_part(found) {
                 Some(part) => self.matches_selection(part),
                 // The search's document is gone, which the selection of its range brings back.
@@ -570,7 +500,6 @@ impl App {
             ListItem::Comment(id) => self.comment_item_part(*id),
             ListItem::Unreviewed { commit, target } => self.target_node(*commit, target).map(Part::Node),
             ListItem::Match(found) => self.match_part(found),
-            ListItem::Evolution { .. } => None,
         }
     }
 
@@ -580,10 +509,6 @@ impl App {
             ListItem::Comment(id) => Some(ItemKey::Comment(*id)),
             ListItem::Unreviewed { target, .. } => Some(target.key()),
             ListItem::Match(found) => self.match_key(found),
-            ListItem::Evolution { change, entry } => Some(ItemKey::Evolution {
-                change: change.clone(),
-                entry: entry.clone(),
-            }),
         }
     }
 
@@ -614,39 +539,34 @@ impl App {
                 .rfind(|&(open, _)| open == kind)
                 .map_or(place.index, |(_, list)| list.anchor.index.min(place.index));
             let mut head = self.carried(items, place, fallback);
-            let mut cursors = self
+            let mut anchors = self
                 .modes
                 .lists()
-                .map(|(open, list)| {
-                    (open == kind).then(|| {
-                        (
-                            self.carried(items, &list.anchor, head.index),
-                            self.carried(items, &list.under.place, list.under.place.index),
-                        )
-                    })
-                })
+                .map(|(open, list)| (open == kind).then(|| self.carried(items, &list.anchor, head.index)))
                 .collect_vec();
             // The cursor of an open list is on the items that it shows, whose keys it keeps.
-            let is_open = cursors.iter().any(Option::is_some);
+            let is_open = anchors.iter().any(Option::is_some);
 
             if is_open && len > 0 {
                 let key = |index: usize| items.get(index).and_then(|item| self.item_key(&item));
                 head.item = key(head.index);
 
-                for (anchor, _) in cursors.iter_mut().flatten() {
+                for anchor in anchors.iter_mut().flatten() {
                     anchor.item = key(anchor.index);
                 }
             }
 
-            let reselects = innermost.is_some() && head.item != place.item;
+            // The selection of the head's item follows the item's node, which may have changed with the items, or
+            // arrived with them in a list that opened without items.
+            let reselects = innermost.is_some();
             let emptied = innermost.is_some() && len == 0 && old_len > 0;
 
             self.lists.carried[kind as usize] = (revision, len);
             *self.lists.places.get_mut(kind) = head;
 
-            for ((_, list), cursor) in iter::zip(self.modes.lists_mut(), cursors) {
-                if let Some((anchor, under)) = cursor {
-                    (list.anchor, list.under.place) = (anchor, under);
+            for ((_, list), anchor) in iter::zip(self.modes.lists_mut(), anchors) {
+                if let Some(anchor) = anchor {
+                    list.anchor = anchor;
                 }
             }
 
@@ -672,9 +592,8 @@ impl App {
     }
 
     /// Opens the list of `kind` at its place, on the item that it was left on, or the nearest one if it is gone, over
-    /// the open list, and selects the item's node. The list returns to `under`, except that it replaces an open list of
-    /// the same kind on top, and returns to where that one opened.
-    pub(super) fn open_list(&mut self, kind: ListKind, under: UnderList) {
+    /// the open list, and selects the item's node. An open list of the same kind on top is replaced.
+    pub(super) fn open_list(&mut self, kind: ListKind) {
         let items = self.list_items(kind);
         let place = self.lists.places.get(kind);
         let mut place = self.carried(items, place, place.index);
@@ -685,10 +604,7 @@ impl App {
 
         *self.lists.places.get_mut(kind) = place.clone();
 
-        self.modes.open_list(kind, |replaced| OpenList {
-            anchor: place,
-            under: replaced.map_or(under, |list| list.under),
-        });
+        self.modes.open_list(kind, OpenList { anchor: place });
         self.lists.shown_kind = kind;
         // A new query's list selects nothing until it goes to the query's destination.
         if kind == ListKind::Search && self.has_search_destination() {
@@ -698,28 +614,31 @@ impl App {
         self.select_list_head();
     }
 
-    /// Where the user is, which the list of `kind` returns to if it opens now.
-    pub(super) fn under_list(&self, kind: ListKind) -> UnderList {
-        UnderList {
-            selection: self.saved(&self.selection),
-            place: self.lists.places.get(kind).clone(),
-        }
-    }
-
-    /// Leaves the open list, back to what it opened over: the selection, the list's place, and any list still open
-    /// under it. When no list remains open, the list panel keeps showing the list that was just active.
+    /// Leaves the innermost list, and keeps each list's place where the user left it. Over another list, that list
+    /// takes the keys and selects the item at its cursor again. Over the tree, the selection stays on the list's item,
+    /// as [`GoToItems`](Action::GoToItems) leaves it.
     pub(super) fn leave_list(&mut self) {
-        let Some((kind, OpenList { under, .. })) = self.modes.leave_list() else {
+        let Some((left, _)) = self.modes.leave_list() else {
             return;
         };
 
-        self.selection = self.restored(&under.selection);
-
-        if let Some(outer) = self.list() {
-            self.lists.shown_kind = outer.kind();
+        // The list that was left may have moved the place that it shares with the open lists of its kind under it,
+        // whose anchors would otherwise select every item between where they were and the new place.
+        let place = self.lists.places.get(left);
+        for (_, list) in self.modes.lists_mut().filter(|&(kind, _)| kind == left) {
+            list.anchor = place.clone();
         }
 
-        *self.lists.places.get_mut(kind) = under.place;
+        let Some(outer) = self.list().map(|list| list.kind) else {
+            return;
+        };
+
+        self.lists.shown_kind = outer;
+        // The outer list's item may have changed since, as when `r` in the list over it marked the item.
+        self.select_list_head();
+        if outer == ListKind::Search {
+            self.search_again_without_its_document();
+        }
     }
 
     /// The anchor of the innermost open list's cursor, as a place among its items.
@@ -767,72 +686,10 @@ impl App {
         self.stack_document.revision().hash(&mut hasher);
         // The comments and their places.
         self.comments.all_revision().hash(&mut hasher);
-        // The counts of the progress, which change with the marks, such as of the reviewed version that the evolution
-        // marks.
+        // The counts of the progress, which change with the marks.
         self.progress.revision().hash(&mut hasher);
 
-        if kind == ListKind::Evolution {
-            self.evolution_age_fingerprint().hash(&mut hasher);
-        }
-
         hasher.finish()
-    }
-
-    /// Measures the age labels again when the listed entries change or a label could change.
-    fn evolution_age_fingerprint(&self) -> u64 {
-        let revision = self.items_revision(ListKind::Evolution);
-        let now = self.now.timestamp;
-        let measured_at = now.as_nanosecond();
-        if let Some(ages) = self.lists.evolution_ages.get()
-            && ages.revision == revision
-            && (ages.measured_at..ages.expires_at).contains(&measured_at)
-        {
-            return ages.fingerprint;
-        }
-
-        let entries = self
-            .lists
-            .evolution
-            .as_ref()
-            .and_then(|change| self.evolution_entries(change));
-        let mut expires_at = i128::MAX;
-        let mut hasher = DefaultHasher::new();
-        for date in entries
-            .into_iter()
-            .flat_map(|entries| entries.iter())
-            .filter_map(|entry| entry.timestamp.as_ref())
-        {
-            let then = date.timestamp();
-            let age_label = age(then, now);
-            age_label.fieldwise().hash(&mut hasher);
-            const MINUTE: i128 = 60_000_000_000;
-            const HOUR: i128 = 60 * MINUTE;
-            const DAY: i128 = 24 * HOUR;
-            let period = if age_label.get_years() != 0 || age_label.get_months() != 0 || age_label.get_days() != 0 {
-                // A calendar calculation uses both the UTC date and the timestamp's time of day.
-                expires_at = expires_at.min((measured_at.div_euclid(DAY) + 1) * DAY);
-
-                DAY
-            } else if age_label.get_hours() != 0 {
-                HOUR
-            } else {
-                MINUTE
-            };
-
-            let start = then.as_nanosecond();
-            let age = (measured_at - start).max(0);
-            expires_at = expires_at.min(start + (age / period + 1) * period);
-        }
-
-        let fingerprint = hasher.finish();
-        self.lists.evolution_ages.set(Some(EvolutionAges {
-            revision,
-            measured_at,
-            expires_at,
-            fingerprint,
-        }));
-
-        fingerprint
     }
 
     /// Measures the columns of the list panel again if what its rows show changed.
@@ -928,31 +785,13 @@ impl App {
         self.list().map_or(self.lists.shown_kind, |list| list.kind())
     }
 
-    /// The commit whose evolution the evolution list lists, while an evolution list is open or the list panel shows it.
-    pub(crate) fn evolution_list_change(&self) -> Option<&ChangeId> {
-        let shows = self.list_panel_kind() == ListKind::Evolution
-            || self.modes.lists().any(|(kind, _)| kind == ListKind::Evolution);
-
-        self.lists.evolution.as_ref().filter(|_| shows)
-    }
-
-    /// Makes the evolution list list the evolution of the commit of `change`.
-    pub(super) fn set_evolution_list_change(&mut self, change: ChangeId) {
-        self.lists.evolution = Some(change);
-    }
-
     /// The place of each kind of list.
     pub(super) fn list_places(&self) -> &ListPlaces {
         &self.lists.places
     }
 
-    /// Restores the places of the lists, and the list that the list panel shows, from the saved view. The evolution
-    /// list lists the evolution of the commit of the entry that it was left on.
+    /// Restores the places of the lists, and the list that the list panel shows, from the saved view.
     pub(super) fn restore_list_places(&mut self, places: ListPlaces, shown_kind: ListKind) {
-        if let Some(ItemKey::Evolution { change, .. }) = &places.evolution.item {
-            self.lists.evolution = Some(change.clone());
-        }
-
         self.lists.places = places;
         self.lists.shown_kind = shown_kind;
         // The places were left among the items of another time, so the next refresh finds their items by their keys.
@@ -988,15 +827,10 @@ impl App {
         }
     }
 
-    /// Selects the item at `index` of the list that the list panel shows, and opens the list if it is closed. The
-    /// evolution list opens on the selected commit, so an index in the evolution of another commit selects nothing.
+    /// Selects the item at `index` of the list that the list panel shows, and opens the list if it is closed.
     pub(super) fn select_in_list_panel(&mut self, index: usize) {
         if self.list().is_none() {
-            let evolution = self.lists.evolution.clone();
             self.act(Action::OpenList(self.lists.shown_kind));
-            if self.list_panel_kind() == ListKind::Evolution && self.lists.evolution != evolution {
-                return;
-            }
         }
 
         self.change_list(|len, anchor, head| {
@@ -1056,12 +890,6 @@ impl App {
             ListKind::Comments => Some(self.comments.order_revision()),
             ListKind::Unreviewed => Some(self.unreviewed.revision),
             ListKind::Search => self.search_revision(),
-            ListKind::Evolution => self
-                .lists
-                .evolution
-                .as_ref()
-                .and_then(|change| self.evolutions.get(change))
-                .map(|evolution| evolution.revision),
         }
     }
 
@@ -1107,13 +935,6 @@ impl App {
         match (item, key) {
             (ListItem::Comment(id), ItemKey::Comment(other)) => id == other,
             (ListItem::Unreviewed { target, .. }, key) => target.has_key(key),
-            (
-                ListItem::Evolution { change, entry },
-                ItemKey::Evolution {
-                    change: other,
-                    entry: other_entry,
-                },
-            ) => change == other && entry == other_entry,
             (ListItem::Match(_), _) => self.item_key(item).as_ref() == Some(key),
             _ => false,
         }
@@ -1137,10 +958,6 @@ impl App {
 
                 self.has_key(self.searched_item(&item), key)
             }),
-            (ListItems::Evolution { change, entries }, ItemKey::Evolution { change: other, entry }) => entries
-                .filter(|_| change == Some(other))?
-                .iter()
-                .position(|candidate| candidate.id() == entry),
             _ => None,
         }
     }

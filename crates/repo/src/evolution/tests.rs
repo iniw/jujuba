@@ -21,11 +21,7 @@ async fn stack(repo: &TestRepo, head: &repo_fixture::Commit) -> Stack {
 /// A repository with a trunk that holds `a` and `b`, and a change on it that writes `a`.
 fn repo() -> (TestRepo, repo_fixture::Commit, repo_fixture::Commit) {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("a", Some("1\n")), ("b", Some("1\n"))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n")), ("b", Some("1\n"))]);
     repo.set_trunk(&trunk);
     let change = repo.commit(&[&trunk], "change", &[("a", Some("2\n"))]);
 

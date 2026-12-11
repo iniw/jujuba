@@ -163,7 +163,7 @@ pub(super) fn rewritten_commit() -> TestRepo {
     TestRepo::build_once(build_rewritten_commit)
 }
 
-pub(super) fn build_rewritten_commit() -> TestRepo {
+fn build_rewritten_commit() -> TestRepo {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n"))]);
     repo.set_trunk(&trunk);
@@ -189,11 +189,7 @@ pub(super) fn series() -> TestRepo {
                 })
                 .join("")
         };
-        let trunk = repo.commit(
-            &[],
-            "trunk",
-            &[("lib.rs", Some(&lines("lib", 20, &[])))],
-        );
+        let trunk = repo.commit(&[], "trunk", &[("lib.rs", Some(&lines("lib", 20, &[])))]);
         repo.set_trunk(&trunk);
         let first = repo.commit(
             &[&trunk],

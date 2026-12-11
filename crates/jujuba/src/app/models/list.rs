@@ -7,16 +7,13 @@ use diff::RowKind;
 use itertools::Itertools as _;
 use keymap::ListKind;
 use model::{ChangeId, RepoPath, Side};
-use repo::EvolutionEntry;
 use review::{Comment, CommentTarget};
 use unicode_width::UnicodeWidthStr as _;
 
 use crate::{
     app::{
-        App, EvolutionPlace, ListItem, ListItems, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery, Source,
+        App, ListItem, ListItems, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery, Source,
         models::{ChangeLabel, PaneFrame, PaneModel, Piece},
-        origin_label,
-        text::age_text,
     },
     commits::{CommitModel, Entry},
 };
@@ -55,12 +52,12 @@ impl ListRow {
     /// The item at `index` and its row, with empty cells for an item that is gone.
     pub(crate) fn at(app: &App, items: ListItems<'_>, index: usize) -> Option<(ListItem, Self)> {
         let item = items.get(index)?;
-        let row = Self::of(app, &item, index);
+        let row = Self::of(app, &item);
 
         Some((item, row))
     }
 
-    fn of(app: &App, item: &ListItem, index: usize) -> Self {
+    fn of(app: &App, item: &ListItem) -> Self {
         let cells = match item {
             ListItem::Comment(id) => app
                 .comments()
@@ -68,20 +65,6 @@ impl ListRow {
                 .map_or_else(Vec::new, |comment| Self::comment_cells(app, comment)),
             ListItem::Unreviewed { commit, target } => Self::unreviewed(app, *commit, target).cells,
             ListItem::Match(found) => Self::match_cells(app, found),
-            ListItem::Evolution { change, entry } => app
-                .evolutions
-                .get(change)
-                .and_then(|evolution| {
-                    let entries = evolution.entries.as_deref()?;
-                    // Search results can still refer to an entry after its position changed.
-                    let index = if entries.get(index).is_some_and(|listed| listed.id() == entry) {
-                        index
-                    } else {
-                        evolution.entry(entry)?.0
-                    };
-                    Some(Self::evolution_cells(app, change, entries, index))
-                })
-                .unwrap_or_default(),
         };
 
         Self { cells }
@@ -94,26 +77,6 @@ impl ListRow {
             ReviewTarget::Description(change) => Self::description(change, model),
             ReviewTarget::Hunk(hunk) => Self::hunk(&hunk.change, model, &hunk.path),
         }
-    }
-
-    /// The cells of the entry at `index` of `entries`, the evolution of the commit of `change`: its version, with a
-    /// mark on the reviewed one, its age and its origin.
-    fn evolution_cells(app: &App, change: &ChangeId, entries: &[EvolutionEntry], index: usize) -> Vec<ListCell> {
-        let entry = &entries[index];
-        let (number, mark) = match app.evolution_place(change, Some(entries), Some(index)) {
-            EvolutionPlace::Version { number, reviewed, .. } => (number.to_string(), if reviewed { " ✓" } else { "" }),
-            _ => (String::new(), ""),
-        };
-
-        let age = entry.timestamp.as_ref().map_or_else(String::new, |timestamp| {
-            age_text(timestamp.timestamp(), app.now().timestamp)
-        });
-
-        vec![
-            ListCell::new([(number.into(), ListPart::Text), (mark.into(), ListPart::Reviewed)]),
-            ListCell::new([(age.into(), ListPart::Secondary)]),
-            ListCell::new([(origin_label(entry).to_owned().into(), ListPart::Text)]).cutting(),
-        ]
     }
 
     /// The cells of a comment: its commits, its status, its place, and its first line. A range of several commits
@@ -205,7 +168,7 @@ impl ListRow {
         };
         let line = |text: &str, line: u32| text.lines().nth(line as usize).unwrap_or_default().to_owned();
         let (commit, place, text): (_, Cow<'static, str>, _) = match source {
-            Source::Item { item, index, .. } => return Self::of(app, item, *index).highlighted(&found.ranges).cells,
+            Source::Item { item, .. } => return Self::of(app, item).highlighted(&found.ranges).cells,
             Source::Description { entry, text } => (commit(entry.commit), "description".into(), line(text, found.line)),
             Source::Path { entry, path } => (commit(entry.commit), "path".into(), path.to_string()),
             Source::Folder { commit: index, .. } => (
@@ -349,21 +312,6 @@ impl<'a> PaneModel for ListPanel<'a> {
     type Line = ListLine;
 
     fn header(&self) -> ListHeader<'a> {
-        let evolution = match self.list.items {
-            ListItems::Evolution { change, entries } => Some((
-                change
-                    .and_then(|change| self.app.commit_model(change))
-                    .map(|model| ChangeLabel {
-                        id: &model.change,
-                        prefix_len: model.details.change_id_prefix_len,
-                    }),
-                change.map_or(EvolutionPlace::Unlisted, |change| {
-                    self.app.evolution_place(change, entries, self.list.head)
-                }),
-            )),
-            ListItems::Comments(_) | ListItems::Unreviewed(_) | ListItems::Search(_) => None,
-        };
-
         let is_search = self.list.kind == ListKind::Search;
 
         ListHeader {
@@ -373,7 +321,6 @@ impl<'a> PaneModel for ListPanel<'a> {
             is_open: self.list.selected.is_some(),
             query: self.app.search_query().filter(|_| is_search),
             search_place: self.app.search_place(self.list.head).filter(|_| is_search),
-            evolution,
         }
     }
 
@@ -426,10 +373,6 @@ pub struct ListHeader<'a> {
     /// The position and total number of matches in the search list, or `searching…` while a search takes a while.
     /// A `+` after the total means the search reached its limit.
     pub search_place: Option<String>,
-
-    /// In the evolution list, the commit whose evolution it lists, while the stack has it, and the place of the head
-    /// in the evolution.
-    pub evolution: Option<(Option<ChangeLabel<'a>>, EvolutionPlace)>,
 }
 
 /// A row of the list panel.
@@ -548,9 +491,6 @@ pub enum ListPart {
 
     /// A folder path, whose last component identifies the folder when the path is cut.
     Directory,
-
-    /// The mark of the version that the user reviewed.
-    Reviewed,
 
     /// The state of a comment that isn't yanked yet.
     Open,

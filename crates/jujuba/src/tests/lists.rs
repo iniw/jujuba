@@ -468,19 +468,66 @@ async fn r_on_items_in_several_commits_marks_each_of_them() {
     assert_eq!(app.commit_progress("second"), Some(Progress::known(2, 3)));
 }
 
-/// Pressing `esc` in a list opened from the tree returns the selection to where it was, while keeping the list shown in
-/// the list panel.
+/// `esc` in the last open list gives the keys to the pane of the item at the list's cursor, as `enter` does, rather
+/// than to the pane that had them, and leaves the selection on the item, which the list panel keeps showing. The list
+/// opens again on that item, so it selects what it selected before.
 #[tokio::test(flavor = "multi_thread")]
-async fn esc_in_a_list_keeps_that_list_shown_in_the_list_panel() {
+async fn esc_in_the_last_list_goes_to_the_item_s_pane_and_keeps_the_item_selected() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    let before = app.selection();
+    app.keys(["l", "sr", "j"]).await;
+    let item = app.selection();
 
-    app.keys(["sr"]).await;
-    assert_ne!(app.selection(), before);
     app.keys(["<esc>"]).await;
 
-    assert_eq!(app.selection(), before);
+    let after = app.selection();
+    assert_eq!(
+        (after.focused, &after.position),
+        (Focused::Pane(Pane::Diff), &item.position)
+    );
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.is_open), (ListKind::Unreviewed, false));
+
+    app.keys(["sr"]).await;
+    assert_eq!(app.selection(), item);
+}
+
+/// A list over another list of its kind moves the place that both share, and `esc` back to the outer list leaves it on
+/// that place alone, rather than on every item between its old anchor and the place, so that `r` marks one item.
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_to_an_outer_list_of_the_same_kind_selects_only_the_item_at_its_place() {
+    let repo = three_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["sr", "sc", "sr", "jj", "<esc>", "<esc>"]).await;
+
+    let selected = app
+        .list_panel()
+        .lines()
+        .positions(|line| line.is_selected)
+        .collect_vec();
+    assert_eq!(selected, [2]);
+    app.keys(["r"]).await;
+    assert_eq!(app.list_panel().header().len, 3);
+}
+
+/// A list that opened without items selects its first item when the item arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_opened_without_items_selects_the_first_item_that_arrives() {
+    let repo = one_file("a.rs", "fn a() {}\n");
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["r", "sr"]).await;
+    assert_eq!(app.list_panel().header().len, 0);
+
+    repo.write("b.rs", "fn b() {}\n");
+    app.wait_until_state(|app| app.list_panel().header().len > 0).await;
+    app.settle().await;
+
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [
+            PathStep::File(RepoPath::new("b.rs")),
+            PathStep::Hunk { index: 0, count: 1 },
+        ]
+    );
 }

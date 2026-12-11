@@ -12,8 +12,7 @@
 //!
 //! The document of an entry of a commit's [evolution](super::evolution) is the interdiff of the entry, its change
 //! against the entry before it, as one commit that stands for the entry's files. Marks and comments belong to the full
-//! commit, so the actions that change them don't apply there, except `r` on the items of the unreviewed list, which are
-//! hunks and descriptions of the full commit.
+//! commit, so the actions that change them don't apply there.
 //!
 //! [`Documents`] holds the document that the selection names, and those that a key may show next, so that they are
 //! usually ready when the key comes: the entries before and after the one that the panes show, and the newest entry of

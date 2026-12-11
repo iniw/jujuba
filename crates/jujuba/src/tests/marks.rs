@@ -382,13 +382,9 @@ async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {
     assert_eq!(app.selection(), before);
 }
 
-/// The evolution list lists the versions of one commit, and `r` marks the selection, so neither does anything on a
-/// range without commits, and each says why.
-#[rstest]
-#[case::evolution_list("se", false)]
-#[case::mark("r", true)]
+/// `r` marks the selection, so it does nothing on a range without commits, and says why.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_on_a_range_without_commits_says_that_the_stack_has_none(#[case] keys: &str, #[case] is_mark: bool) {
+async fn r_on_a_range_without_commits_says_that_the_stack_has_none() {
     let repo = stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_with(Options {
@@ -400,17 +396,13 @@ async fn a_key_on_a_range_without_commits_says_that_the_stack_has_none(#[case] k
     })
     .await;
 
-    app.keys([keys]).await;
+    app.keys(["r"]).await;
 
-    if is_mark {
-        assert_matches!(
-            app.notice(),
-            Some(Notice::Warning(Warning::Unavailable(
-                pressed,
-                Unavailability::NoCommits
-            ))) if *pressed == Key::char('r')
-        );
-    } else {
-        assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoCommits)));
-    }
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::NoCommits
+        ))) if *pressed == Key::char('r')
+    );
 }

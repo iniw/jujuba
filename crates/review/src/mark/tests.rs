@@ -70,11 +70,7 @@ fn a_mark_belongs_to_its_change_and_path() {
     all.load([other.clone()], Vec::new(), []);
 
     assert!(!all.of(&other).unwrap().is_hunk_reviewed(&repo_path("a.rs"), 1));
-    assert!(
-        !all.of(&change())
-            .unwrap()
-            .is_hunk_reviewed(&repo_path("b.rs"), 1)
-    );
+    assert!(!all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("b.rs"), 1));
 }
 
 /// The app may add up the progress of a commit before it has computed the diffs of all its files, and such a commit
@@ -265,11 +261,7 @@ fn a_folded_file_is_reviewed_while_each_step_is(#[case] marked: Vec<(usize, Vec<
 fn a_folded_file_follows_the_marks_of_its_steps() {
     let [second, third, ..] = steps();
     let mut all = fold(&[marks_in(&change(), &[10]), marks_in(&second, &[20])]);
-    let is_reviewed = |all: &Marks| {
-        all.of(&change())
-            .unwrap()
-            .is_hunk_reviewed(&repo_path("a.rs"), 2)
-    };
+    let is_reviewed = |all: &Marks| all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("a.rs"), 2);
     assert!(!is_reviewed(&all));
 
     all.insert(&[marks_in(&third, &[30])]);

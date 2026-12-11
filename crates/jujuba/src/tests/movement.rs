@@ -33,9 +33,11 @@ async fn opening_a_repository_shows_its_stack() {
 
     // The diff pane shows the newest commit: its description, then its file with its hunk.
     assert!(app.diff_shows_file("src/c.rs"));
-    assert!(app.diff_pane().lines().any(|line| {
-        matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -0,0 +1,1 @@")
-    }));
+    assert!(
+        app.diff_pane().lines().any(|line| {
+            matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -0,0 +1,1 @@")
+        })
+    );
     assert!(app.diff_texts().iter().any(|line| {
         matches!(line.kind, RowKind::Added { new } if new == LineNumber::new(1)) && line.text == "fn c() {}"
     }));
@@ -111,10 +113,10 @@ async fn movements_walk_the_review_tree() {
 #[case::diff_pane_several_commits("%lljj", StartingState::Normal)]
 #[case::unreviewed_list_on_its_first_item("sr", StartingState::List)]
 #[case::unreviewed_list("jljjlsrj", StartingState::List)]
-#[case::comments_list("jljjllccNote<enter>sc", StartingState::List)]
-#[case::evolution_list("jse", StartingState::List)]
-#[case::version("jse<enter>", StartingState::Version)]
-#[case::interdiff_pane("jse<enter>ljl", StartingState::Normal)]
+// The comments list starts after the unreviewed list was open once, which keeps the key of its item in its place.
+#[case::comments_list("jljjllccNote<enter>sr<esc>sc", StartingState::List)]
+#[case::version("j[", StartingState::Version)]
+#[case::interdiff_pane("j[ljl", StartingState::Normal)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] start: &str, #[case] state: StartingState) {
     let moves = [("j", "k"), ("k", "j")];
@@ -155,15 +157,13 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         .into_iter()
         .filter(|_| !matches!(state, StartingState::Range | StartingState::Version))
         .map(|(action, opposite)| ("", action, opposite));
-    // `esc` in a list returns to where the list opened and gives the list back the place that it had then, so no key
-    // comes back to where `esc` left. The pairs that open a list and then press `esc` check it from the other side.
-    // Outside extend mode and lists, `esc` changes nothing.
+    // In a list, the opposite of `esc` is the key that opens the same list again, which differs between the starting
+    // states, so the tests of the lists check it. Outside extend mode and lists, `esc` changes nothing.
     let escape = [("", "<esc>", "v")]
         .into_iter()
         .filter(|_| matches!(state, StartingState::Extend));
-    // Opening a list over another open list and pressing `esc` returns to the outer list. From the tree, `esc` keeps
-    // the opened list shown in the list panel.
-    let nested_lists = [("", "sr", "<esc>"), ("", "sc", "<esc>"), ("", "se", "<esc>"), ("", "s/", "<esc>")]
+    // Opening a list over another open list and pressing `esc` returns to the outer list, on the item that it was on.
+    let nested_lists = [("", "sr", "<esc>"), ("", "sc", "<esc>"), ("", "s/", "<esc>")]
         .into_iter()
         .filter(|_| matches!(state, StartingState::List));
     // `enter` in a list goes to its items rather than opening a folder.
@@ -327,7 +327,7 @@ impl RoundTrip {
 #[case::files_pane_to_stack_pane("jljjvj", "h", Focused::Pane(Pane::Stack), &[Mode::Tree])]
 #[case::back_to_the_files_pane("jljjvj", "hl", Focused::Pane(Pane::Files), &[Mode::Tree])]
 #[case::diff_pane_lines_to_hunks("jljjllvj", "h", Focused::Pane(Pane::Diff), &[Mode::Tree, Mode::Extend])]
-#[case::stack_pane_to_a_list_and_back("vj", "sr<esc>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
+#[case::stack_pane_to_a_list_and_its_item_s_pane("vj", "sr<esc>", Focused::Pane(Pane::Diff), &[Mode::Tree])]
 #[case::undo_in_another_pane("jljjvjrhvj", "u", Focused::Pane(Pane::Files), &[Mode::Tree, Mode::Extend])]
 #[case::pick("v", " h<enter>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
 #[tokio::test(flavor = "multi_thread")]
@@ -364,7 +364,13 @@ async fn going_back_to_a_commit_shows_it_from_its_description() {
     app.keys(["hhjk"]).await;
 
     assert!(app.diff_pane().visible().take(3).any(|(_, line)| {
-        matches!(line.item, DiffItem::DescriptionLine { text: "spaced hunks", .. })
+        matches!(
+            line.item,
+            DiffItem::DescriptionLine {
+                text: "spaced hunks",
+                ..
+            }
+        )
     }));
 }
 
@@ -565,9 +571,11 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Files));
     assert_eq!(scrolls(&app), before);
-    assert!(app.files_pane().visible().any(|(_, line)| {
-        matches!(line, FilesLine::File { path, .. } if path.as_ref() == "src/f06.rs")
-    }));
+    assert!(
+        app.files_pane()
+            .visible()
+            .any(|(_, line)| { matches!(line, FilesLine::File { path, .. } if path.as_ref() == "src/f06.rs") })
+    );
 }
 
 /// `z` opens view mode until `esc`, and its `pagedown` scrolls the pane with the focus, here the files pane, by a page
@@ -598,7 +606,11 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
         [PathStep::File(RepoPath::new("src/f00.rs"))]
     );
     assert!(!shows_file(&app, "src/f00.rs"));
-    assert!(app.state().open_modes().any(|mode| mode == Mode::Overlay(Overlay::View)));
+    assert!(
+        app.state()
+            .open_modes()
+            .any(|mode| mode == Mode::Overlay(Overlay::View))
+    );
 
     app.keys(["<esc>j"]).await;
 
@@ -709,7 +721,10 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
         let names = (0..17)
             .map(|file| format!("c{commit_index}_f{file:02}.rs"))
             .collect_vec();
-        let files = names.iter().map(|name| (name.as_str(), Some("fn x() {}\n"))).collect_vec();
+        let files = names
+            .iter()
+            .map(|name| (name.as_str(), Some("fn x() {}\n")))
+            .collect_vec();
         parent = repo.commit(&[&parent], &format!("big {commit_index}"), &files);
     }
 
@@ -804,7 +819,11 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
     };
     assert!(selected.as_ref() != "src/f00.rs" && selected.as_ref().starts_with("src/f"));
     assert_eq!(files_pane_row(&app, selected.as_ref()), row);
-    assert!(app.state().open_modes().any(|mode| mode == Mode::Overlay(Overlay::View)));
+    assert!(
+        app.state()
+            .open_modes()
+            .any(|mode| mode == Mode::Overlay(Overlay::View))
+    );
 
     // Where the pane can't scroll further, `d` still moves the selection, as far as the last file.
     app.keys(["ddd"]).await;
@@ -830,7 +849,9 @@ async fn j_steps_over_a_closed_folder() {
         .filter_map(|line| match line {
             FilesLine::Description { row } => Some(("description", false, row.progress)),
             FilesLine::File { path, row, .. } => Some((path.as_ref(), false, row.progress)),
-            FilesLine::Folder { path, is_closed, row, .. } => Some((path.as_ref(), is_closed, row.progress)),
+            FilesLine::Folder {
+                path, is_closed, row, ..
+            } => Some((path.as_ref(), is_closed, row.progress)),
             FilesLine::Separator | FilesLine::Comment { .. } => None,
         })
         .collect_vec();

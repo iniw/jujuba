@@ -24,8 +24,11 @@ fn files_lists(app: &TestApp, path: &str) -> bool {
         .any(|line| matches!(line, FilesLine::File { path: listed, .. } if listed.as_ref() == path))
 }
 
+/// `[` shows the versions of a commit, newest first, numbered from the oldest, each with the files that it changed.
+/// Marks belong to the full commit, so `r` doesn't mark a version, and `esc` shows the full commit with the selection
+/// where it was in the version.
 #[tokio::test(flavor = "multi_thread")]
-async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
+async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() {
     let repo = rewritten_commit();
     let rewritten = repo.working_copy();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
@@ -38,9 +41,8 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
     })
     .await;
 
-    // The newest evolution entry, numbered from the oldest, is the rewrite, which only added `b`.
-    app.resize(160, 30);
-    app.keys(["se"]).await;
+    // The newest version is the rewrite, which only added `b`.
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -49,16 +51,10 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
             reviewed: false,
         })
     );
-    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert!(rows.iter().any(|row| row.contains("rewrite")), "{rows:?}");
-    assert!(
-        rows.iter().all(|row| !row.contains('+') && !row.contains('−')),
-        "evolution rows stop at the operation description: {rows:?}"
-    );
     assert!(files_lists(&app, "b") && !files_lists(&app, "a"));
 
-    // The older evolution entry created the change, which changed `a`, and the list goes around its ends.
-    app.keys(["j"]).await;
+    // The older version created the change, which changed `a`.
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -69,42 +65,20 @@ async fn se_lists_the_evolution_of_a_commit_and_enter_goes_to_the_entry() {
     );
     assert!(files_lists(&app, "a"));
 
-    app.keys(["jk"]).await;
-    assert_eq!(
-        app.selection().version,
-        Some(EvolutionPlace::Version {
-            number: 1,
-            recorded: 2,
-            reviewed: false,
-        })
-    );
-
-    // The items of the evolution list are versions, which `r` doesn't mark.
     app.keys(["r"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
             pressed,
-            Unavailability::Only(Place::PanesUnreviewedListAndSearchResults)
+            Unavailability::Only(Place::FullCommit)
         ))) if *pressed == Key::char('r')
     );
 
-    // `enter` goes to the entry, whose files `l` and `j` go through, and `esc` closes it.
-    app.keys(["<enter>"]).await;
-    assert_eq!(
-        app.selection().version,
-        Some(EvolutionPlace::Version {
-            number: 1,
-            recorded: 2,
-            reviewed: false,
-        })
-    );
-    app.keys(["l", "j"]).await;
+    app.keys(["H", "l", "j"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("a"))]
     );
-    // The one selection stays on `a`, which the full commit shows.
     app.keys(["<esc>"]).await;
     assert_eq!(app.selection().version, None);
     assert_eq!(
@@ -130,8 +104,8 @@ async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description
     repo.edit(&described);
     let mut app = TestApp::launch(repo.root()).await;
 
-    // The newest entry only rewrote the description, which shows as a diff, without files.
-    app.keys(["se"]).await;
+    // The newest version only rewrote the description, which shows as a diff, without files.
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -154,8 +128,8 @@ async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description
     // The header's counts of added and removed lines include the description's lines.
     assert_eq!(app.diff_pane().header().lines, Some((2, 0)));
 
-    // The entry before created the change with its file, and the description that it had then, unchanged.
-    app.keys(["j"]).await;
+    // The version before created the change with its file, and the description that it had then, unchanged.
+    app.keys(["["]).await;
     assert!(files_lists(&app, "a"));
 }
 
@@ -168,8 +142,8 @@ async fn the_version_that_the_panes_show_survives_a_write_to_the_working_copy() 
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys([
-        // Select the older commit, open its evolution list, and move to its older version.
-        "j", "se", "j",
+        // Select the older commit and show its older version.
+        "j", "[[",
     ])
     .await;
     assert_eq!(
@@ -206,7 +180,7 @@ async fn a_version_shows_the_diff_of_each_file_that_changes_the_same_way() {
     repo.edit(&rewritten);
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(["se"]).await;
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -233,7 +207,7 @@ async fn the_evolution_skips_the_entries_that_leave_the_diff_alone() {
     repo.edit(&rebased);
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(["se"]).await;
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -246,13 +220,13 @@ async fn the_evolution_skips_the_entries_that_leave_the_diff_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_snapshot_adds_a_version_and_the_evolution_list_stays_on_the_shown_one() {
+async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
     let repo = rewritten_commit();
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys([
-        // Open the evolution list and move to the older of the two versions, which changed `a`.
-        "se", "j",
+        // Show the older of the two versions, which changed `a`.
+        "[[",
     ])
     .await;
     assert_eq!(
@@ -278,7 +252,7 @@ async fn a_snapshot_adds_a_version_and_the_evolution_list_stays_on_the_shown_one
     assert!(files_lists(&app, "a") && !files_lists(&app, "c"));
 
     // The newest version is the snapshot, which added `c`.
-    app.keys(["kk"]).await;
+    app.keys(["]]"]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -296,8 +270,8 @@ async fn after_r_reviews_the_rewritten_commit_its_evolution_has_no_change_since_
     let (_repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
 
     app.keys([
-        // Review the rewritten commit too, then open its evolution list.
-        "r", "se",
+        // Review the rewritten commit too, then show its newest version.
+        "r", "[",
     ])
     .await;
 
@@ -346,7 +320,7 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
     app.settle().await;
 
     // The user saw no part of the newest version.
-    app.keys(["H", "se"]).await;
+    app.keys(["H", "["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -357,16 +331,15 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
     );
 }
 
-/// The version that the panes show survives a restart, also the change since the review, which has no entry in the
-/// evolution list.
+/// The version that the panes show survives a restart, also the change since the review, which is no recorded version.
 #[rstest]
-#[case::since_the_review("", EvolutionPlace::SinceReview)]
-#[case::older_version("jj", EvolutionPlace::Version { number: 1, recorded: 2, reviewed: true })]
+#[case::since_the_review("[", EvolutionPlace::SinceReview)]
+#[case::older_version("[[", EvolutionPlace::Version { number: 1, recorded: 2, reviewed: true })]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_shown_version_survives_a_restart(#[case] keys: &str, #[case] place: EvolutionPlace) {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
-    app.keys(["se", keys, "<enter>"]).await;
+    app.keys([keys]).await;
     assert_eq!(app.selection().version, Some(place));
     let app = app.restart(repo.root(), state_dir.path()).await;
 
@@ -379,7 +352,7 @@ async fn the_shown_version_survives_a_restart(#[case] keys: &str, #[case] place:
 async fn the_change_since_the_review_survives_a_restart_whose_marks_arrive_last() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (repo, mut app) = rewritten_after_the_review(state_dir.path()).await;
-    app.keys(["se", "<enter>"]).await;
+    app.keys(["["]).await;
     app.close().await;
 
     let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
@@ -417,7 +390,7 @@ async fn the_change_since_the_review_survives_a_restart_whose_marks_arrive_last(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn se_shows_what_the_agent_changed_since_the_review() {
+async fn brackets_show_what_the_agent_changed_since_the_review() {
     let mut repo = one_file("a.rs", "fn a() {}\n");
     let reviewed = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
@@ -434,9 +407,8 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
     app.wait_until_state(|app| files_lists(app, "b.rs")).await;
     app.settle().await;
 
-    // The evolution list starts with the change since the review, and goes on with the evolution, where the reviewed
-    // version has a check mark.
-    app.keys(["se"]).await;
+    // `[` starts with the change since the review.
+    app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let added = app
         .diff_texts()
@@ -449,7 +421,9 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
         "{added:?}"
     );
 
-    app.keys(["jj"]).await;
+    // The newest version is the same change as the change since the review, so the next `[` skips it and goes to the
+    // reviewed version, which has a check mark.
+    app.keys(["["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -459,23 +433,12 @@ async fn se_shows_what_the_agent_changed_since_the_review() {
         })
     );
 
-    app.keys([
-        // Move back to the change since the review, close evolution, and open evolution over the unreviewed list.
-        "kk", "<esc>", "<esc>", "sr", "se",
-    ])
-    .await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    assert_eq!(app.list_panel().header().kind, ListKind::Evolution);
-
-    // The evolution list opened over the unreviewed list, so two `esc` presses return to where the unreviewed list
-    // opened.
-    app.keys(["<esc>", "<esc>"]).await;
-
     // A snapshot of the working copy has the ID of the commit that it amends, but isn't the reviewed version.
+    app.keys(["}"]).await;
     repo.write("c.rs", "fn c() {}\n");
     app.wait_until_state(|app| files_lists(app, "c.rs")).await;
     app.settle().await;
-    app.keys(["se", "j"]).await;
+    app.keys(["[["]).await;
     assert_eq!(
         app.selection().version,
         Some(EvolutionPlace::Version {
@@ -494,7 +457,7 @@ async fn since_your_review_shows_a_new_description() {
     let reviewed = repo.commit(&[&trunk], "first draft\n", &[("a.rs", Some("fn a() {}\n"))]);
     repo.edit(&reviewed);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["sr", "rr"]).await;
+    app.keys(["sr", "rr", "<esc>"]).await;
 
     let described = repo.describe(&reviewed, "final words\n");
     repo.edit(&described);
@@ -507,7 +470,7 @@ async fn since_your_review_shows_a_new_description() {
     .await;
     app.settle().await;
 
-    app.keys(["se"]).await;
+    app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let texts = app.diff_texts();
     assert!(
@@ -563,8 +526,8 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     .await;
     app.settle().await;
 
-    // The unreviewed hunk shows what changed since the review.
-    app.keys(["sr", "se"]).await;
+    // The unreviewed hunk's commit shows what changed since the review.
+    app.keys(["sr", "<enter>", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let texts = app.diff_texts();
     assert!(
@@ -578,7 +541,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     );
 
     // The yanked comment says that the code under it changed, and `d` deletes it, and `r` marks the new hunk.
-    app.keys(["<esc>", "<esc>", "sc"]).await;
+    app.keys(["<esc>", "sc"]).await;
     assert!(app.comments().any(|model| {
         model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated
     }));
@@ -598,7 +561,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))))
         .await;
     app.settle().await;
-    app.keys(["sr", "se"]).await;
+    app.keys(["sr", "<enter>", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let texts = app.diff_texts();
     assert!(
@@ -814,75 +777,17 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
     );
 }
 
-/// The unreviewed list's cursor keeps showing the change since the review of each item's commit, and the full commit
-/// of the item of `fresh`, which has no review.
+/// A list's items decide what the panes show, so the unreviewed list shows its item in the full commit, also when it
+/// opens while the panes show a version, and the keys that show a version work only in the panes.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_unreviewed_list_keeps_the_change_since_the_review_across_its_items() {
+async fn a_list_shows_its_item_in_the_full_commit_and_the_version_keys_work_only_in_the_panes() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["sr", "["]).await;
-
-    let step = |app: &TestApp| {
-        let selection = app.selection();
-
-        (selection.head.after_commit()[0].clone(), selection.version)
-    };
-    let mut shown = vec![step(&app)];
-    for _ in 0..3 {
-        app.keys(["j"]).await;
-        shown.push(step(&app));
-    }
-
-    assert_eq!(
-        shown,
-        [
-            (PathStep::File(RepoPath::new("a.rs")), Some(EvolutionPlace::SinceReview)),
-            (PathStep::File(RepoPath::new("z.rs")), Some(EvolutionPlace::SinceReview)),
-            (PathStep::File(RepoPath::new("c.rs")), Some(EvolutionPlace::SinceReview)),
-            (PathStep::Description, None),
-        ]
-    );
-}
-
-/// The unreviewed list's items are hunks and descriptions of the full commit, which `r` marks whatever version the
-/// panes show. The mark records the version that the stack shows as the reviewed one, so the commit has no change since
-/// the review left, and the panes show the next item in the full commit.
-#[tokio::test(flavor = "multi_thread")]
-async fn r_in_the_unreviewed_list_marks_the_item_while_a_version_shows() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["sr", "["]).await;
+    app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 
-    app.keys(["r"]).await;
-
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 5)
-    );
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [
-            PathStep::File(RepoPath::new("z.rs")),
-            PathStep::Hunk { index: 0, count: 1 },
-        ]
-    );
+    app.keys(["sr"]).await;
     assert_eq!(app.selection().version, None);
-}
-
-/// `enter` in the unreviewed list goes to the item in the full commit, whose hunk it is.
-#[tokio::test(flavor = "multi_thread")]
-async fn enter_in_the_unreviewed_list_goes_to_the_item_in_the_full_commit() {
-    let state_dir = TempDir::new().expect("the temporary directory can be created");
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
-    app.keys(["sr", "["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-
-    app.keys(["<enter>"]).await;
-
-    assert_eq!(app.selection().version, None);
-    assert_ne!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -890,4 +795,32 @@ async fn enter_in_the_unreviewed_list_goes_to_the_item_in_the_full_commit() {
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
+
+    app.keys(["["]).await;
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            pressed,
+            Unavailability::Only(Place::Panes)
+        ))) if *pressed == Key::char('[')
+    );
+    assert_eq!(app.selection().version, None);
+}
+
+/// A version that `[` awaits shows only while the panes show the commit outside lists, so a list that opens before the
+/// evolution arrives keeps showing its item in the full commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_awaited_before_a_list_opens_doesn_t_show_in_the_list() {
+    let state_dir = TempDir::new().expect("the temporary directory can be created");
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits(state_dir.path()).await;
+
+    // Leave the commit and come back, so that the app drops its evolution, then press `[` and open the unreviewed list
+    // before a worker lists the evolution.
+    for code in ['k', 'j', '[', 's', 'r'] {
+        app.key_ahead(KeyCode::Char(code));
+    }
+    app.settle().await;
+
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.selection().version, None);
 }

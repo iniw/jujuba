@@ -12,7 +12,7 @@ use ratatui::{
 
 use crate::{
     app::{
-        App, EvolutionPlace,
+        App,
         models::{Columns, ListCell, ListHeader, ListPanel, ListPart, PaneModel as _},
     },
     view::{
@@ -42,7 +42,6 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
             ListKind::Unreviewed => "Everything is reviewed",
             ListKind::Search if header.query.is_none() => "No search yet",
             ListKind::Search => "No matches",
-            ListKind::Evolution => "No evolution listed",
         };
         text::write(frame.buffer_mut(), body, empty, |_| theme::DIM);
         return 0;
@@ -176,28 +175,6 @@ fn header_fields(header: &ListHeader<'_>) -> Vec<Field> {
 
             fields
         }
-        ListKind::Evolution => {
-            let mut fields = vec![Field::name("Evolution")];
-            let (change, place) = header.evolution.unwrap_or((None, EvolutionPlace::Unlisted));
-
-            if let Some(change) = change {
-                fields.push(Field::new(
-                    Kind::Subject,
-                    fields::change_id(change.id.as_ref(), change.prefix_len, theme::CHANGE_PREFIX),
-                ));
-            }
-
-            let place = match place {
-                // The list has no rows, which the place says as a list without items does.
-                EvolutionPlace::Unlisted => "0/0".to_owned(),
-                // The rows mark the reviewed version, so the header leaves the mark out.
-                EvolutionPlace::Version { number, recorded, .. } => format!("{number}/{recorded}"),
-                place => place.to_string(),
-            };
-            fields.push(Field::place(place, Style::new(), len));
-
-            fields
-        }
     }
 }
 
@@ -209,7 +186,6 @@ fn spans(cell: &ListCell) -> impl DoubleEndedIterator<Item = (&str, Style)> {
             ListPart::ChangeRest => theme::CHANGE_REST,
             ListPart::Text => Style::new(),
             ListPart::Secondary | ListPart::Directory => theme::DIM,
-            ListPart::Reviewed => theme::REVIEWED,
             ListPart::Open => theme::COMMENT,
             ListPart::Outdated => theme::PARTIAL,
         };

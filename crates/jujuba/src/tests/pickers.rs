@@ -94,10 +94,8 @@ async fn a_switch_to_another_workspace_and_back_restores_the_view() {
     let selected = app.selection();
 
     app.keys([" w", "second", "<enter>"]).await;
-    app.wait_until_state(|app| {
-        matches!(app.notice(), Some(Notice::Info(Info::Switched(name))) if name == "second")
-    })
-    .await;
+    app.wait_until_state(|app| matches!(app.notice(), Some(Notice::Info(Info::Switched(name))) if name == "second"))
+        .await;
     app.keys([
         // Move in the second workspace, then switch back to `default`.
         "k", " w", "default", "<enter>",
@@ -209,10 +207,8 @@ async fn the_branch_picker_selects_the_branch_under_review_in_its_place() {
         " B", "upper", "<enter>", " B",
     ])
     .await;
-    app.wait_until_state(|app| {
-        matches!(app.picker(), Some(PickerState::Branch(picker)) if picker.count() == 2)
-    })
-    .await;
+    app.wait_until_state(|app| matches!(app.picker(), Some(PickerState::Branch(picker)) if picker.count() == 2))
+        .await;
 
     // The branch shows once, as its entry with its commits, rather than as a row of its own above the others.
     let picker = app.picker().expect("the branch picker is open");
@@ -272,14 +268,22 @@ async fn a_changed_base_shows_the_range_also_after_a_restart() {
     ])
     .await;
     assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
-    assert!(range_label(&app).starts_with("trunk()..bookmarks("), "{}", range_label(&app));
+    assert!(
+        range_label(&app).starts_with("trunk()..bookmarks("),
+        "{}",
+        range_label(&app)
+    );
 
     // The selection on a commit of the branch comes back too, once the branch's stack replaced the default one.
     app.click_on("upper 1").await;
     let selected = app.selection();
     let mut app = app.restart(repo.root(), state_dir.path()).await;
     assert_eq!(stack_titles(&app), ["upper 2", "upper 1", "lower 2", "lower 1"]);
-    assert!(range_label(&app).starts_with("trunk()..bookmarks("), "{}", range_label(&app));
+    assert!(
+        range_label(&app).starts_with("trunk()..bookmarks("),
+        "{}",
+        range_label(&app)
+    );
     assert_eq!(app.selection(), selected);
 
     // A picked branch survives a restart too.

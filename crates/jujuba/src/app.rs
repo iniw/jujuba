@@ -376,7 +376,7 @@ impl App {
         // The texts that a search looks through change with a new stack and a new listing of a document's files.
         let changes_sources = matches!(event, Event::StackLoaded(_) | Event::FilesListed { .. });
         let selection_before = is_input.then(|| self.selection.clone());
-        let list_before = is_input.then(|| (self.list_panel_kind(), self.evolution_list_change().cloned()));
+        let list_before = is_input.then(|| self.list_panel_kind());
         // A wake does the work that waited for the time, but asks for a frame only if what it shows changed with the
         // time, and a listing asks for one only if what it listed shows.
         let mut redraws = true;
@@ -631,9 +631,7 @@ impl App {
                 }
             }
 
-            if let Some((kind_before, evolution_before)) = list_before
-                && (kind_before != self.list_panel_kind() || evolution_before.as_ref() != self.evolution_list_change())
-            {
+            if list_before.is_some_and(|kind_before| kind_before != self.list_panel_kind()) {
                 self.side_scrolls.push(SideScroll::Reset(Pane::List));
             }
 
@@ -1132,18 +1130,11 @@ impl App {
             Action::Redo => self.redo(),
 
             Action::OpenList(ListKind::Comments) => {
-                self.open_list(ListKind::Comments, self.under_list(ListKind::Comments));
+                self.open_list(ListKind::Comments);
             }
-            Action::GoToItems => {
-                // The unreviewed list's items are hunks and descriptions of the full commit.
-                if self.list().is_some_and(|list| list.kind() == ListKind::Unreviewed) {
-                    self.show_full_commit();
-                }
-
-                self.modes.close_lists();
-            }
+            Action::GoToItems => self.modes.close_lists(),
             Action::OpenList(ListKind::Unreviewed) => {
-                self.open_list(ListKind::Unreviewed, self.under_list(ListKind::Unreviewed));
+                self.open_list(ListKind::Unreviewed);
             }
 
             Action::CycleSplitMode => {
@@ -1189,8 +1180,6 @@ impl App {
 
             Action::Suspend => self.effects.push(Effect::Suspend),
             Action::Quit => self.quit(),
-
-            Action::OpenList(ListKind::Evolution) => self.open_evolution_list(),
 
             Action::OpenInEditor => self.open_in_editor(),
         }

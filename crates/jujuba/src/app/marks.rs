@@ -264,20 +264,14 @@ impl App {
     /// search list, the selected entries in each commit of a range of several commits, or else everything under the
     /// part of the selection that the keys move.
     ///
-    /// Nothing is marked in the comments list, which lists comments rather than what they are on, or in the evolution
-    /// list, whose items are evolution entries. Marks belong to the full commit, so nothing is marked on an entry of a
-    /// commit either, except the items of the unreviewed list, which are hunks and descriptions of the full commit
-    /// whatever entry the panes show. Nothing is marked in the diff pane of several commits, whose nodes belong to no
-    /// one commit, or in a stack without commits.
+    /// Nothing is marked in the comments list, which lists comments rather than what they are on. Marks belong to the
+    /// full commit, so nothing is marked on an entry of a commit either. Nothing is marked in the diff pane of several
+    /// commits, whose nodes belong to no one commit, or in a stack without commits.
     pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
         let list = self.list().map(|list| list.kind());
 
-        match list {
-            Some(ListKind::Unreviewed) => return Ok(MarkScope::ListItems),
-            Some(ListKind::Comments | ListKind::Evolution) => {
-                return Err(Unavailability::Only(Place::PanesUnreviewedListAndSearchResults));
-            }
-            Some(ListKind::Search) | None => {}
+        if list == Some(ListKind::Comments) {
+            return Err(Unavailability::Only(Place::PanesUnreviewedListAndSearchResults));
         }
 
         if self.selection.entry().is_some() {
@@ -461,7 +455,7 @@ impl App {
                 ListItem::Match(found) if self.searches_stack() => {
                     self.match_part(found).map(part_nodes).unwrap_or_default()
                 }
-                ListItem::Comment(_) | ListItem::Match(_) | ListItem::Evolution { .. } => Vec::new(),
+                ListItem::Comment(_) | ListItem::Match(_) => Vec::new(),
             })
             .collect()
     }

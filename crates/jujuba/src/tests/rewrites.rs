@@ -39,8 +39,14 @@ async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
         })
         .collect_vec();
     assert_eq!(hunks.len(), 2, "{hunks:?}");
-    assert!(hunks[0].0.starts_with("@@ -1,5") && hunks[0].1 == Some(true), "{hunks:?}");
-    assert!(hunks[1].0.starts_with("@@ -15,") && hunks[1].1 == Some(false), "{hunks:?}");
+    assert!(
+        hunks[0].0.starts_with("@@ -1,5") && hunks[0].1 == Some(true),
+        "{hunks:?}"
+    );
+    assert!(
+        hunks[1].0.starts_with("@@ -15,") && hunks[1].1 == Some(false),
+        "{hunks:?}"
+    );
     assert_eq!(app.review_progress(), Progress::known(1, 3));
 }
 
@@ -113,8 +119,7 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
     review_the_child(&mut app).await;
 
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
-    app.wait_until_state(|app| app.commit_progress("child").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("child").is_none()).await;
     let parent = repo.find("parent").change_id();
     app.keys(["sc"]).await;
     app.wait_until_state(|app| {
@@ -140,8 +145,7 @@ async fn the_rewrites_found_for_an_older_stack_change_nothing() {
     let mut app = TestApp::launch(repo.root()).await;
     review_the_child(&mut app).await;
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
-    app.wait_until_state(|app| app.commit_progress("child").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("child").is_none()).await;
     app.settle().await;
 
     // The app's first stack is newer than any stack of the generation 0, and the worker found no rewrites for it.
@@ -215,7 +219,11 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
 
     app.keys(["sr"]).await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_eq!(rows.iter().filter(|shown| shown.contains("description")).count(), 3, "{rows:?}");
+    assert_eq!(
+        rows.iter().filter(|shown| shown.contains("description")).count(),
+        3,
+        "{rows:?}"
+    );
 
     for file in ["w.txt", "x.txt"] {
         assert!(rows.iter().any(|shown| shown.contains(file)), "{file}: {rows:?}");
@@ -280,11 +288,9 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
         repo.abandon(&child);
     }
 
-    app.wait_until_state(|app| app.commit_progress("child").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("child").is_none()).await;
     repo.undo();
-    app.wait_until_state(|app| app.commit_progress("child").is_some())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("child").is_some()).await;
     app.keys(["sc"]).await;
 
     assert_eq!(app.commit_progress("child"), Some(Progress::known(1, 2)));
@@ -295,11 +301,7 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
 /// The progress that the files pane shows for `path`, if it lists that file.
 fn file_progress(app: &TestApp, path: &str) -> Option<Progress> {
     app.files_pane().lines().find_map(|line| match line {
-        FilesLine::File {
-            path: file,
-            row,
-            ..
-        } if file.as_ref() == path => row.progress,
+        FilesLine::File { path: file, row, .. } if file.as_ref() == path => row.progress,
         _ => None,
     })
 }
@@ -325,8 +327,7 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
         repo.squash(&[&repo.find("third")], &first);
     }
 
-    app.wait_until_state(|app| app.commit_progress("third").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
     app.keys(["j"]).await;
 
     assert_eq!(app.review_progress(), Progress::known(5, 5));
@@ -380,16 +381,14 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     app.keys(["H"]).await;
 
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
-    app.wait_until_state(|app| app.commit_progress("third").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
     app.keys(["j"]).await;
     assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
     assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
     assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(0, 1)));
 
     repo.undo();
-    app.wait_until_state(|app| app.commit_progress("third").is_some())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("third").is_some()).await;
 
     for (description, progress) in [
         ("first", Progress::known(3, 3)),
@@ -410,8 +409,7 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
     app.review_the_series().await;
 
     repo.squash(&[&repo.find("third")], &repo.find("first"));
-    app.wait_until_state(|app| app.commit_progress("third").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
     app.keys(["jj"]).await;
 
     assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
@@ -427,8 +425,7 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
     let mut app = TestApp::launch(repo.root()).await;
     app.review_the_series().await;
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
-    app.wait_until_state(|app| app.commit_progress("third").is_none())
-        .await;
+    app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
 
     app.keys([
         // Move from the first commit past its description and `a.rs` to the first hunk of `lib.rs`, and unmark it.

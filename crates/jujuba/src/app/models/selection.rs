@@ -97,7 +97,10 @@ impl Path {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PathStep {
     /// A commit, or the newest commit of a range of several commits, whose combined diff the panes show.
-    Commit { id: ChangeId, prefix_len: usize },
+    Commit {
+        id: ChangeId,
+        prefix_len: usize,
+    },
 
     Description,
     File(RepoPath),
@@ -106,10 +109,16 @@ pub enum PathStep {
     Folder(RepoPath),
 
     /// The hunk at `index` of the `count` hunks of its entry.
-    Hunk { index: usize, count: usize },
+    Hunk {
+        index: usize,
+        count: usize,
+    },
 
     /// The line numbered `number` on `side` of a file's diff, or among the lines of a description.
-    Line { side: Side, number: LineNumber },
+    Line {
+        side: Side,
+        number: LineNumber,
+    },
 
     /// The token at this index of its line.
     Token(usize),

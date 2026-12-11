@@ -46,7 +46,10 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
         .filter(|line| matches!(line.kind, RowKind::Added { .. }))
         .map(|line| line.text)
         .collect_vec();
-    assert!(added.contains(&"fn c() {}") && added.contains(&"fn b() {}"), "{added:?}");
+    assert!(
+        added.contains(&"fn c() {}") && added.contains(&"fn b() {}"),
+        "{added:?}"
+    );
 
     app.keys(["l"]).await;
     assert_eq!(
@@ -73,9 +76,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     assert_eq!(diff.header().shown, Shown::Files(3));
     assert!(!diff.lines().any(|line| matches!(
         line.item,
-        DiffItem::DescriptionHeader { .. }
-            | DiffItem::DescriptionLine { .. }
-            | DiffItem::DescriptionPlaceholder { .. }
+        DiffItem::DescriptionHeader { .. } | DiffItem::DescriptionLine { .. } | DiffItem::DescriptionPlaceholder { .. }
     )));
 
     // The hunks of `m`, `n` and `o`.
@@ -185,8 +186,7 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Scroll to the top of the stack, select two commits, and exit extend mode.
-        "zg", "<esc>", "vj", "<esc>",
-        // Perform the tested action on the range.
+        "zg", "<esc>", "vj", "<esc>", // Perform the tested action on the range.
         keys,
     ])
     .await;

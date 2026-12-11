@@ -22,19 +22,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{
-    Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
-use futures::FutureExt as _;
-use itertools::Itertools as _;
 use crate::{
-    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest, YankError,
+    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
+    YankError,
     models::{
         CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, ListPanel, PaneModel, RowSides,
         SearchModel, SelectionModel, Shown, SideLine, StackLine, StackPane,
     },
     view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
 };
+use crossterm::event::{
+    Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use futures::FutureExt as _;
+use itertools::Itertools as _;
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
 use review::Progress;
 use tempfile::TempDir;
@@ -468,7 +469,9 @@ impl TestApp {
     pub(crate) fn menu_rows(&self, menu: keymap::Menu) -> Vec<keymap::MenuRow> {
         let state = self.state();
 
-        state.modes().menu_rows(menu, |action| state.availability(action).is_ok())
+        state
+            .modes()
+            .menu_rows(menu, |action| state.availability(action).is_ok())
     }
 
     /// Presses `code` without waiting until the app is idle, as when the user types ahead.

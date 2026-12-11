@@ -117,9 +117,11 @@ impl OpenRequest {
         let mut start = None;
         for row in hunk.rows() {
             let mapped = match row.kind {
-                RowKind::Added { new } => {
-                    Some(changes.find_equivalent_line(new).ok_or(OpenInEditorError::HunkMissing)?)
-                }
+                RowKind::Added { new } => Some(
+                    changes
+                        .find_equivalent_line(new)
+                        .ok_or(OpenInEditorError::HunkMissing)?,
+                ),
                 RowKind::Context { new, .. } => changes.find_equivalent_line(new),
                 RowKind::Removed { .. } => None,
             };
@@ -128,7 +130,9 @@ impl OpenRequest {
 
         let start = start.ok_or(OpenInEditorError::HunkMissing)?;
         let line = match line {
-            Some(line) => changes.find_equivalent_line(line).ok_or(OpenInEditorError::LineMissing)?,
+            Some(line) => changes
+                .find_equivalent_line(line)
+                .ok_or(OpenInEditorError::LineMissing)?,
             None => start,
         };
 

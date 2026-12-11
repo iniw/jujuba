@@ -22,8 +22,7 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
 
     app.keys([
         // Move from the commit into the hunk's context line `one`, then down to the added `alpha` line.
-        "l", "j", "ll", "jjjj",
-        // Search for "compute" by regex.
+        "l", "j", "ll", "jjjj", // Search for "compute" by regex.
         "/", "compute", "<enter>",
     ])
     .await;

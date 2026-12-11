@@ -44,7 +44,10 @@ async fn adversarial_content_shows_escaped_or_summarized() {
             _ => None,
         })
         .collect_vec();
-    assert!(whole_notes.iter().any(|note| note == "Binary · added, 3 B"), "{whole_notes:?}");
+    assert!(
+        whole_notes.iter().any(|note| note == "Binary · added, 3 B"),
+        "{whole_notes:?}"
+    );
     assert!(
         whole_notes.iter().any(|note| note == "Binary · added, 5 B"),
         "the Latin-1 file is binary: {whole_notes:?}"
@@ -168,7 +171,9 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
 
         match line.changed {
             RowHighlight::WholeLine => true,
-            RowHighlight::Ranges(ranges) => ranges.iter().any(|changed| changed.start <= range.start && changed.end >= range.end),
+            RowHighlight::Ranges(ranges) => ranges
+                .iter()
+                .any(|changed| changed.start <= range.start && changed.end >= range.end),
         }
     };
     assert!(is_highlighted(&app, "u64"));
@@ -195,10 +200,20 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
     );
     assert!(header.notes.iter().any(|note| note == "renamed"), "{header:?}");
     let texts = app.diff_texts();
-    assert!(texts.iter().any(|line| matches!(line.kind, RowKind::Removed { .. }) && line.text == "line 5 of old"));
-    assert!(texts.iter().any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5, changed"));
     assert!(
-        !texts.iter().any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 4 of old"),
+        texts
+            .iter()
+            .any(|line| matches!(line.kind, RowKind::Removed { .. }) && line.text == "line 5 of old")
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5, changed")
+    );
+    assert!(
+        !texts
+            .iter()
+            .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 4 of old"),
         "only the changed line differs"
     );
     // The files pane names the file by its new path.

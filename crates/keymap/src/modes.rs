@@ -176,12 +176,11 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         self.extending = None;
     }
 
-    /// Opens the list mode of `kind` over the open list modes, with the list that `open` makes, and closes extend
-    /// mode. The list that is open opens again in its place when it is the same list, and `open` gets it, so that the
-    /// new list can return to where that one opened.
-    pub fn open_list(&mut self, kind: ListKind, open: impl FnOnce(Option<L>) -> L) {
-        let replaced = self.lists.pop_if(|(open, _)| *open == kind).map(|(_, list)| list);
-        self.lists.push((kind, open(replaced)));
+    /// Opens the list mode of `kind` over the open list modes, with `list`, and closes extend mode. The list that is
+    /// open opens again in its place when it is the same list.
+    pub fn open_list(&mut self, kind: ListKind, list: L) {
+        self.lists.pop_if(|(open, _)| *open == kind);
+        self.lists.push((kind, list));
         self.extending = None;
     }
 
@@ -425,7 +424,19 @@ impl Menu {
 
 /// A kind of list: items scattered through the tree, like the quickfix list of an editor, whose cursor selects the
 /// nodes of its items while the list's mode is open.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, strum::EnumIter)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    strum::EnumIter,
+    strum::EnumCount,
+)]
 pub enum ListKind {
     /// The comments.
     Comments,
@@ -439,11 +450,6 @@ pub enum ListKind {
     /// The matches of the last search, or no items when there was no search. Only
     /// [`OpenSearchPrompt`](Action::OpenSearchPrompt) starts a search.
     Search,
-
-    /// The evolution entries of the selected commit, or of the newest commit of a selected range: the versions that the
-    /// change went through, each shown as the interdiff from the version before it, which the panes show as the cursor
-    /// selects them. Leaving the list with [`GoToItems`](Action::GoToItems) keeps showing the version of its entry.
-    Evolution,
 }
 
 impl ListKind {
@@ -453,7 +459,6 @@ impl ListKind {
             Self::Comments => "Comments",
             Self::Unreviewed => "Unreviewed",
             Self::Search => "Last search",
-            Self::Evolution => "Evolution",
         }
     }
 }
@@ -564,7 +569,6 @@ impl fmt::Display for Mode {
             Self::List(ListKind::Comments) => "COMMENTS",
             Self::List(ListKind::Unreviewed) => "UNREVIEWED",
             Self::List(ListKind::Search) => "SEARCH",
-            Self::List(ListKind::Evolution) => "EVOLUTION",
             Self::Overlay(Overlay::Menu(menu)) => {
                 for character in menu.label().chars().flat_map(char::to_uppercase) {
                     formatter.write_char(character)?;

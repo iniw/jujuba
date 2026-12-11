@@ -504,11 +504,9 @@ impl App {
 
     /// Where the user is: the selection, the open list with its place, and whether the user extends.
     pub(super) fn user_place(&self) -> UserPlace {
-        // No review action records a place in the evolution list, where none applies.
         let list = self
             .list()
             .map(|list| list.kind())
-            .filter(|&kind| kind != ListKind::Evolution)
             .zip(self.list_anchor().cloned())
             .map(|(kind, anchor)| OpenListPlace {
                 kind,

@@ -18,7 +18,7 @@ impl TextInput for Input {
 
 /// Opens the list mode of `kind`, which keeps nothing.
 fn open_list(modes: &mut Modes, kind: ListKind) {
-    modes.open_list(kind, drop);
+    modes.open_list(kind, ());
 }
 
 /// What `key`, a key in the notation of the menus, means in `modes`, where `applies` says which actions apply.
@@ -135,22 +135,14 @@ fn opening_or_closing_a_list_mode_closes_extend_mode(#[case] change: fn(&mut Mod
     assert_eq!(modes.iter().collect_vec(), open_modes);
 }
 
-/// The list that is open opens again in its place, over what it opened over, and gets what the app kept of the list
-/// that it replaces, so that it can return to where that one opened.
+/// The list that is open opens again in its place, over what it opened over.
 #[test]
 fn the_open_list_opens_again_in_its_place() {
     let mut modes = ModeStack::<&str, Input, ()>::default();
-    modes.open_list(ListKind::Comments, |_| "comments");
-    modes.open_list(ListKind::Unreviewed, |_| "unreviewed");
+    modes.open_list(ListKind::Comments, "comments");
+    modes.open_list(ListKind::Unreviewed, "unreviewed");
+    modes.open_list(ListKind::Unreviewed, "unreviewed again");
 
-    let mut replaced = None;
-    modes.open_list(ListKind::Unreviewed, |list| {
-        replaced = list;
-
-        "unreviewed again"
-    });
-
-    assert_eq!(replaced, Some("unreviewed"));
     assert_eq!(
         modes.lists().collect_vec(),
         [

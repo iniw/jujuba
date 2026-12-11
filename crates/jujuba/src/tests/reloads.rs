@@ -275,7 +275,10 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
         "<esc>", "l", "jj",
     ])
     .await;
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("o"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("o"))]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

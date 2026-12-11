@@ -494,7 +494,10 @@ impl Progress {
     ///
     /// If `reviewed > total`.
     pub fn known(reviewed: usize, total: usize) -> Self {
-        assert!(reviewed <= total, "reviewed ({reviewed}) must not exceed total ({total})");
+        assert!(
+            reviewed <= total,
+            "reviewed ({reviewed}) must not exceed total ({total})"
+        );
 
         Self {
             reviewed,

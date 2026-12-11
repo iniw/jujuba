@@ -6,8 +6,8 @@
 //! and about 16,000 rows in the diff pane.
 
 use divan::Bencher;
-use jujuba::{Options, SizeLimits};
 use jujuba::TestApp;
+use jujuba::{Options, SizeLimits};
 use repo_fixture::TestRepo;
 use tempfile::TempDir;
 

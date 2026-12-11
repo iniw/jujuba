@@ -167,9 +167,6 @@ pub enum Warning {
     #[display("The evolution is still loading")]
     EvolutionLoading,
 
-    #[display("The stack has no commits")]
-    NoCommits,
-
     /// The file at this path is too large for this diff mode to highlight its words.
     #[display("Diff mode: {_0}, but {_1} is too large to highlight words")]
     TooLargeForWords(DiffMode, RepoPath),

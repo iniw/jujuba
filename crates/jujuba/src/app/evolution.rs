@@ -1,22 +1,21 @@
 //! The evolution of a commit: the versions that its change went through and that changed its diff, each shown as its
 //! interdiff, the change against the version before it. The first entry is the change since the version that the user
 //! last reviewed, if it differs. A selection of one commit may name a version of it, which the panes then show instead
-//! of the commit, and the evolution list is a list of the versions, whose cursor selects them. The versions are
-//! numbered from the oldest, so that a newer entry, such as one that a snapshot adds, leaves the numbers of the others
-//! alone. Marks and comments belong to the full commit, so the actions that change them don't apply while a version
-//! shows, except `r` on the items of the unreviewed list, which are the full commit's.
+//! of the commit. The versions are numbered from the oldest, so that a newer entry, such as one that a snapshot adds,
+//! leaves the numbers of the others alone. Marks and comments belong to the full commit, so the actions that change
+//! them don't apply while a version shows.
 //!
-//! `[` and `]` walk the entries from the full commit to the oldest version and back, in the panes and in the unreviewed
-//! list, and skip the newest version where it is the same change as the change since the review. `{` goes to the
-//! version that the change since the review starts from, and `}` back to the full commit. When the selection moves to
-//! another commit, the change since the review and the version that it starts from stay what the panes show, in the
-//! other commit's evolution, and any other version falls back to the full commit.
+//! `[` and `]` walk the entries from the full commit to the oldest version and back, and skip the newest version where
+//! it is the same change as the change since the review. `{` goes to the version that the change since the review
+//! starts from, and `}` back to the full commit. These keys work only in the panes, because a list's items decide what
+//! the panes show. When the selection moves to another commit, the change since the review and the version that it
+//! starts from stay what the panes show, in the other commit's evolution, and any other version falls back to the full
+//! commit.
 //!
 //! The app keeps the evolutions that it shows or may show next, as a worker listed them: of the commit whose version a
-//! selection names or whose evolution the evolution list shows, of the commit whose evolution the list panel shows, and
-//! of the commit that the selection rests on, whose newest version the [documents](super::documents) prepare. A worker
-//! lists an evolution again when the stack or the version that the user last reviewed changes, since the first entry
-//! is the change since that version.
+//! selection names or that a key awaits, and of the commit that the selection rests on, whose newest version the
+//! [documents](super::documents) prepare. A worker lists an evolution again when the stack or the version that the user
+//! last reviewed changes, since the first entry is the change since that version.
 
 use std::{
     collections::HashMap,
@@ -25,19 +24,14 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use keymap::ListKind;
 use model::ChangeId;
 use repo::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, Origin, ReviewedCommit, Stack};
 use review::ReviewedVersion;
 
-use crate::{
-    app::{
-        App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken,
-        availability::{Place, Unavailability},
-        lists::ItemKey,
-        notice::Warning,
-    },
-    commits::Revision,
+use crate::app::{
+    App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken,
+    availability::{Place, Unavailability},
+    notice::Warning,
 };
 
 /// The evolutions that the app keeps, as the module describes.
@@ -87,9 +81,6 @@ pub(crate) struct Evolution {
 
     /// The position of each entry in the current listing.
     entry_indices: HashMap<EntryId, usize>,
-
-    /// The revision of the entries, which changes with each listing that the app takes.
-    pub(crate) revision: Revision,
 
     /// The generation of the stack and the version of the change that the user last reviewed that the entries were
     /// listed for, or are being listed for.
@@ -147,25 +138,19 @@ pub(crate) enum WalkTarget {
     Empty,
 }
 
-/// Where an evolution entry is in the evolution of its commit, which the header of the diff pane and the header of the
-/// list panel each show in their own way. It displays as `2/3` for the second of three versions, with a ✓ on the
-/// version that the user last reviewed, or as `since your review`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
+/// Where the version that the panes show is in the evolution of its commit, which the header of the diff pane shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvolutionPlace {
     /// A worker hasn't listed the entries yet.
-    #[display("loading…")]
     Unlisted,
 
-    /// None of the `recorded` versions that jj recorded, as when the entry that the list was left on is gone.
-    #[display("–/{recorded}")]
+    /// None of the `recorded` versions that jj recorded, as when a new listing no longer has the shown version.
     Nowhere { recorded: usize },
 
     /// The change since the user's review, which comes before the versions that jj recorded.
-    #[display("since your review")]
     SinceReview,
 
     /// The version numbered `number`, from the oldest, of the `recorded` versions that jj recorded.
-    #[display("{number}/{recorded}{}", if *reviewed { " ✓" } else { "" })]
     Version {
         number: usize,
         recorded: usize,
@@ -197,15 +182,15 @@ impl App {
     /// another stack or reviewed version, once the marks of their changes are loaded.
     pub(super) fn update_evolutions(&mut self) {
         let one = |selection: &Selection| one_commit(selection).cloned();
-        // A version that the panes await is only shown while they show the full commit.
-        let selected = one(&self.selection).filter(|_| self.selection.entry().is_none());
+        // A version that the panes await is only shown while they show the full commit, outside lists, whose items
+        // decide what the panes show.
+        let selected = one(&self.selection).filter(|_| self.selection.entry().is_none() && self.list().is_none());
         self.evolutions
             .awaited
             .take_if(|(change, _)| selected.as_ref() != Some(change));
         let mut wanted = one(&self.selection)
             .filter(|_| self.selection.entry().is_some())
             .into_iter()
-            .chain(self.evolution_list_change().cloned())
             .chain(self.evolutions.awaited.as_ref().map(|(change, _)| change.clone()))
             .collect_vec();
 
@@ -256,7 +241,6 @@ impl App {
                         entries: None,
                         newest_interdiff: None,
                         entry_indices: HashMap::new(),
-                        revision: Revision::next(),
                         listed_for: listed_for.clone(),
                         listing: None,
                         base: None,
@@ -303,8 +287,7 @@ impl App {
         };
         let change = self.evolutions.listed[index].change.clone();
         let shows = self.shows_evolution_of(&change);
-        // The list panel shows the evolution list also while it is closed.
-        let taken = match shows || self.evolution_list_change() == Some(&change) {
+        let taken = match shows {
             true => Taken::Seen,
             false => Taken::Unseen,
         };
@@ -348,7 +331,6 @@ impl App {
         }
 
         let old = evolution.entries.replace(entries.clone());
-        evolution.revision = Revision::next();
         evolution.base = base;
         evolution.duplicate = duplicate;
 
@@ -447,92 +429,26 @@ impl App {
         })
     }
 
-    /// Opens the evolution list of the selected commit, or of the newest commit of a selected range, which then becomes
-    /// the selection. The list opens at the version that the selection shows, or else at the entry that the list was
-    /// left on, if it is of the same commit, or else at the newest one.
-    pub(super) fn open_evolution_list(&mut self) {
-        let Some(stack) = &self.stack else {
-            return self.notify(Warning::StackLoading);
-        };
-        let Some(newest) = self.selection.commits().map(|commits| *commits.indices(stack).start()) else {
-            return self.notify(Warning::NoCommits);
-        };
-        let change = stack.change(newest).clone();
-        let under = self.under_list(ListKind::Evolution);
-
-        if !self.selection.commits().is_some_and(CommitRange::is_one) {
-            self.selection = Selection::commit(stack, newest);
-        }
-
-        let item = |entry: EntryId| ItemKey::Evolution {
-            change: change.clone(),
-            entry,
-        };
-        let version = self.selection.entry().cloned();
-        let mut place = self.list_places().get(ListKind::Evolution).clone();
-
-        match version {
-            Some(version) => place.item = Some(item(version)),
-            None if matches!(&place.item, Some(ItemKey::Evolution { change: other, .. }) if *other == change) => {}
-            None => place = Default::default(),
-        }
-
-        self.set_list_place(ListKind::Evolution, place);
-        self.set_evolution_list_change(change);
-        self.open_list(ListKind::Evolution, under);
-    }
-
-    /// The selection of the version `entry` of the commit of `change`. If the selection is on that one commit, it keeps
-    /// its parts inside and only names the version. Otherwise it is the whole commit in that version.
-    pub(super) fn entry_selection(&self, change: &ChangeId, entry: &EntryId) -> Option<Selection> {
-        let stack = self.stack.as_ref()?;
-        let selection = match self.selection.commits() {
-            Some(commits) if commits.is_one() && commits.head() == change => self.selection.clone(),
-            _ => Selection::commit(stack, stack.index_of(change)?),
-        };
-
-        Some(selection.with_entry(Some(entry.clone())))
-    }
-
     /// The place of the version that the panes show, while they show one.
     pub(crate) fn shown_evolution_place(&self) -> Option<EvolutionPlace> {
-        let (change, entry) = self.selected_entry()?;
-        let evolution = self.evolutions.get(change);
-        let index = evolution
-            .and_then(|evolution| evolution.entry(entry))
-            .map(|(index, _)| index);
-
-        Some(self.evolution_place(
-            change,
-            evolution.and_then(|evolution| evolution.entries.as_deref()),
-            index,
-        ))
-    }
-
-    /// The place of the entry at `index` of `entries`, the evolution of `change` once a worker listed it.
-    pub(crate) fn evolution_place(
-        &self,
-        change: &ChangeId,
-        entries: Option<&[EvolutionEntry]>,
-        index: Option<usize>,
-    ) -> EvolutionPlace {
-        let Some(entries) = entries else {
-            return EvolutionPlace::Unlisted;
+        let (change, version) = self.selected_entry()?;
+        let Some((evolution, entries)) = self.listed_evolution(change) else {
+            return Some(EvolutionPlace::Unlisted);
         };
         let since_review = entries.first().is_some_and(|entry| *entry.id() == EntryId::SinceReview);
         let recorded = entries.len() - usize::from(since_review);
 
-        match index {
+        Some(match evolution.entry(version) {
             None => EvolutionPlace::Nowhere { recorded },
-            Some(index) if *entries[index].id() == EntryId::SinceReview => EvolutionPlace::SinceReview,
-            Some(index) => EvolutionPlace::Version {
+            Some((_, entry)) if *entry.id() == EntryId::SinceReview => EvolutionPlace::SinceReview,
+            Some((index, entry)) => EvolutionPlace::Version {
                 number: entries.len() - index,
                 recorded,
                 reviewed: self
                     .reviewed_commit(change)
-                    .is_some_and(|reviewed| entries[index].is_reviewed(&reviewed)),
+                    .is_some_and(|reviewed| entry.is_reviewed(&reviewed)),
             },
-        }
+        })
     }
 
     /// The evolution entry of the version that the panes show, once a worker listed the entries.
@@ -543,13 +459,7 @@ impl App {
         Some(entry)
     }
 
-    /// The listed entries of the evolution of the commit of `change`, if the app keeps them.
-    pub(crate) fn evolution_entries(&self, change: &ChangeId) -> Option<&Arc<[EvolutionEntry]>> {
-        self.evolutions.get(change)?.entries.as_ref()
-    }
-
-    /// Whether the selection shows a version of the commit of `change`, or awaits one, or the evolution list shows its
-    /// evolution.
+    /// Whether the selection shows a version of the commit of `change`, or awaits one.
     fn shows_evolution_of(&self, change: &ChangeId) -> bool {
         let shows_version = self.selection.entry().is_some()
             && self.selection.commits().is_some_and(|commits| commits.head() == change);
@@ -558,17 +468,15 @@ impl App {
             .awaited
             .as_ref()
             .is_some_and(|(awaited, _)| awaited == change);
-        let in_list = self.list().is_some_and(|list| list.kind() == ListKind::Evolution)
-            && self.evolution_list_change() == Some(change);
 
-        shows_version || awaits || in_list
+        shows_version || awaits
     }
 
-    /// Whether the keys that walk the versions of a commit apply, and if not, why: they apply while the selection is on
-    /// one commit, in the panes or in the unreviewed list, whose items are hunks and descriptions of one commit each.
+    /// Whether the keys that walk the versions of a commit apply, and if not, why: they apply in the panes while the
+    /// selection is on one commit.
     pub(super) fn entries_availability(&self) -> Result<(), Unavailability> {
-        if !self.list().is_none_or(|list| list.kind() == ListKind::Unreviewed) {
-            return Err(Unavailability::Only(Place::PanesAndUnreviewedList));
+        if self.list().is_some() {
+            return Err(Unavailability::Only(Place::Panes));
         }
 
         one_commit(&self.selection)
@@ -642,7 +550,7 @@ impl App {
         };
         match walk {
             Some(WalkTarget::To(index)) => {
-                let entry = index.and_then(|index| Some(self.evolution_entries(&change)?.get(index)?.id().clone()));
+                let entry = index.and_then(|index| Some(self.listed_evolution(&change)?.1.get(index)?.id().clone()));
                 self.selection = self.selection.with_entry(entry);
             }
             Some(WalkTarget::Await(awaited)) => self.evolutions.awaited = Some((change, awaited)),

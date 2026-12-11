@@ -162,9 +162,9 @@ pub enum Action {
     #[strum(message = "Close")]
     StopExtending,
 
-    /// Leaves the innermost list, which returns to where the user was when it opened: the selection, the panel and the
-    /// list's place from then, and the list under it, if it opened over one. In the tree, where there is no list to
-    /// leave, it shows the full commit again instead of a version of it.
+    /// Leaves the innermost list. Over another list, that list takes the keys and selects the item at its cursor again.
+    /// Over the tree, it gives the keys to the pane of the list's item, as [`GoToItems`](Self::GoToItems) does. In the
+    /// tree, where there is no list to leave, it shows the full commit again instead of a version of it.
     ///
     /// It is an action of its own rather than [`Close`](Self::Close), because the `?` menu, which `esc` closes, lists
     /// what `esc` means under it, which is this action, and that applies only where there is something to leave.
@@ -204,13 +204,11 @@ pub enum Action {
     OpenMenu(crate::Menu),
 
     /// Opens the list over the open list, or in its place when it is the same list, which opens again. It opens at the
-    /// item that it was left on, or the nearest one. The evolution list opens at the version that the panes show, if
-    /// they show one.
+    /// item that it was left on, or the nearest one.
     OpenList(crate::ListKind),
 
     /// Leaves every list, and gives the keys to the pane of the selection's depth, with the selection on the list's
-    /// selected items. From the evolution list, the panes keep showing the version of the list's entry, and from the
-    /// unreviewed list, whose items are the full commit's, they show the full commit.
+    /// selected items.
     #[strum(message = "Go to items")]
     GoToItems,
 

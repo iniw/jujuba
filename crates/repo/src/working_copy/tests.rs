@@ -17,11 +17,7 @@ use crate::{
 /// A repository whose working-copy commit is on `trunk()` and changes `a` from `1\n` to `2\n`.
 fn repo() -> TestRepo {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("a", Some("1\n")), ("b", Some("b\n"))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n")), ("b", Some("b\n"))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[("a", Some("2\n"))]);
     repo.edit(&commit);
@@ -478,11 +474,7 @@ async fn an_incremental_snapshot_equals_a_full_one() {
     ];
 
     let mut repo = TestRepo::init();
-    let mut trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("a", Some("1\n")), ("b", Some("b\n"))],
-    );
+    let mut trunk = repo.commit(&[], "trunk", &[("a", Some("1\n")), ("b", Some("b\n"))]);
     repo.set_trunk(&trunk);
     let commit = repo.commit(&[&trunk], "commit", &[("a", Some("2\n"))]);
     repo.edit(&commit);
@@ -735,11 +727,7 @@ async fn another_range_shows_jj_record_until_the_next_notification_takes_a_snaps
 #[tokio::test]
 async fn a_grandchild_below_a_conflict_shows_the_files_of_a_full_snapshot() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("x", Some("base\n")), ("z", Some("z\n"))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("x", Some("base\n")), ("z", Some("z\n"))]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     let child = repo.commit(
@@ -772,11 +760,7 @@ async fn a_grandchild_below_a_conflict_shows_the_files_of_a_full_snapshot() {
 #[tokio::test]
 async fn a_conflicted_grandchild_below_a_new_conflict_shows_the_files_of_a_full_snapshot() {
     let mut repo = TestRepo::init();
-    let trunk = repo.commit(
-        &[],
-        "trunk",
-        &[("x", Some("base\n")), ("p", Some("p\n"))],
-    );
+    let trunk = repo.commit(&[], "trunk", &[("x", Some("base\n")), ("p", Some("p\n"))]);
     repo.set_trunk(&trunk);
     let working_copy = repo.commit(&[&trunk], "working copy", &[]);
     let child = repo.commit(&[&working_copy], "child", &[("x", Some("child\n"))]);

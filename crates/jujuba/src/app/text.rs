@@ -31,9 +31,8 @@ pub(crate) fn age_text(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
 }
 
 /// How long before `now` `then` was, as a negative span of whole units of the largest unit that fits, from minutes to
-/// years, or an empty span within the first minute and for a time after `now`. The [`age_text`] changes exactly when
-/// it changes.
-pub(crate) fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Span {
+/// years, or an empty span within the first minute and for a time after `now`.
+fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Span {
     if then >= now {
         return Span::new();
     }

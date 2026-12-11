@@ -27,12 +27,7 @@ pub(crate) async fn open_live(path: &Path, range: Range) -> LiveStack {
 pub(crate) fn paths_changed(paths: &[&str]) -> Notification {
     Notification {
         repository_changed: false,
-        paths: ChangedPaths::Paths(
-            paths
-                .iter()
-                .map(|&path| model::RepoPath::new(path))
-                .collect(),
-        ),
+        paths: ChangedPaths::Paths(paths.iter().map(|&path| model::RepoPath::new(path)).collect()),
     }
 }
 

@@ -153,7 +153,8 @@ pub enum Place {
     Files,
 
     /// A list has one level, which its items are on, and no settings, which are those of the pane with the focus. The
-    /// comments menu acts on the comments of the panes' selection.
+    /// comments menu acts on the comments of the panes' selection. The keys that show a version change what the panes
+    /// show, which a list's items decide.
     #[display("in the panes")]
     Panes,
 
@@ -170,11 +171,6 @@ pub enum Place {
     #[display("in a list")]
     List,
 
-    /// The keys that walk the versions of a commit apply in the panes and in the unreviewed list, whose items are hunks
-    /// and descriptions of one commit each.
-    #[display("in the panes and the Unreviewed list")]
-    PanesAndUnreviewedList,
-
     /// The selection is on several commits, or on none, and only one commit has versions to walk.
     #[display("on one commit")]
     OneCommit,
@@ -184,8 +180,7 @@ pub enum Place {
     #[display("on one commit in the Diff pane")]
     OneCommitInDiffPane,
 
-    /// The comments list lists comments rather than what they are on, and the items of the evolution list are versions,
-    /// so neither has anything to mark.
+    /// The comments list lists comments rather than what they are on, so it has nothing to mark.
     #[display("in the panes, the Unreviewed list and the Search list")]
     PanesUnreviewedListAndSearchResults,
 

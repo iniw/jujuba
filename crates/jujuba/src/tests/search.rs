@@ -9,7 +9,7 @@ use rstest::rstest;
 
 use super::{TestApp, support::*};
 use crate::{
-    EvolutionPlace, Focused, Info, Notice, Pane,
+    Focused, Info, Notice, Pane,
     models::{PaneModel, PathStep, StackLine},
     view::MATCH_BACKGROUND,
 };
@@ -131,34 +131,6 @@ fn highlighted_matches(app: &mut TestApp) -> Vec<String> {
     runs
 }
 
-/// `/` in the evolution list searches its rows, as in every list, and the diff pane shows the entry of the match.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_search_in_the_evolution_list_finds_its_rows() {
-    let repo = rewritten_rust_files();
-    let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["se"]).await;
-    let oldest = app
-        .list_panel()
-        .lines()
-        .last()
-        .map(|line| line.row.plain_text())
-        .unwrap_or_default();
-    assert!(oldest.starts_with("1 "), "{oldest}");
-
-    app.keys(["/^1 <enter>"]).await;
-
-    let matches = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_eq!(matches, [oldest]);
-    assert_matches!(
-        app.selection().version,
-        Some(EvolutionPlace::Version {
-            number: 1,
-            recorded: 3,
-            ..
-        })
-    );
-}
-
 /// In the stack pane, the search looks through the commits' descriptions, and in the files pane of both commits through
 /// their files' paths.
 #[rstest]
@@ -175,7 +147,8 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
 
     app.keys([
         // Move to the tested pane and open fuzzy search with "mark".
-        keys, "/<c-r>mark",
+        keys,
+        "/<c-r>mark",
     ])
     .await;
     assert_eq!(
@@ -190,7 +163,10 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("2/2"));
 
     if let Some(file) = expected_file {
-        assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new(file))]);
+        assert_eq!(
+            app.selection().head.after_commit(),
+            [PathStep::File(RepoPath::new(file))]
+        );
     }
 
     if let Some(expected) = expected_title {
@@ -256,7 +232,10 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
     // The lines of every file of both commits, whose combined diff has `fn c`, `fn a` and `fn b`.
     app.keys(["%l%l/fn<enter>"]).await;
     let listed = app.list_panel().header().search_place;
-    assert!(listed.as_deref().is_some_and(|place| place.ends_with("/3")), "{listed:?}");
+    assert!(
+        listed.as_deref().is_some_and(|place| place.ends_with("/3")),
+        "{listed:?}"
+    );
 
     app.keys(["<esc>Hjs/"]).await;
 
@@ -349,9 +328,15 @@ async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
     app.keys(["l%l/x<enter>"]).await;
 
     let place = app.list_panel().header().search_place;
-    assert!(place.as_deref().is_some_and(|place| place.ends_with("/10000+")), "{place:?}");
+    assert!(
+        place.as_deref().is_some_and(|place| place.ends_with("/10000+")),
+        "{place:?}"
+    );
     let first_row = app.list_panel().line(0).map(|line| line.row.plain_text());
-    assert!(first_row.as_deref().is_some_and(|row| row.contains("a.txt:1 ")), "{first_row:?}");
+    assert!(
+        first_row.as_deref().is_some_and(|row| row.contains("a.txt:1 ")),
+        "{first_row:?}"
+    );
 }
 
 /// After the cursor, the search prompt shows the rest of the newest earlier query that starts with the typed text, and
@@ -371,4 +356,20 @@ async fn right_takes_the_newest_query_that_starts_with_the_typed_text() {
     app.keys(["<right><enter>"]).await;
 
     assert_eq!(app.list_panel().header().search_place.as_deref(), Some("1/1"));
+}
+
+/// The search list of a range drops the search's document while a list over it selects outside the range, and `esc`
+/// back to the search list searches again, which selects the match at its place once the matches arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn esc_back_to_the_search_list_of_a_range_selects_its_match_again() {
+    let repo = stack();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["%l%l/fn<enter>", "j"]).await;
+    let on_match = app.selection();
+    let place = app.list_panel().header().search_place;
+
+    app.keys(["sr", "<esc>"]).await;
+
+    assert_eq!(app.selection(), on_match);
+    assert_eq!(app.list_panel().header().search_place, place);
 }

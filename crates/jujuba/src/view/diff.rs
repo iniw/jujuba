@@ -91,7 +91,8 @@ fn header(app: &App, header: DiffHeader<'_>) -> Vec<Field> {
                         format!("Version {number} of {recorded}{mark}")
                     }
                     EvolutionPlace::SinceReview => "Since your review".to_owned(),
-                    EvolutionPlace::Unlisted | EvolutionPlace::Nowhere { .. } => place.to_string(),
+                    EvolutionPlace::Unlisted => "loading…".to_owned(),
+                    EvolutionPlace::Nowhere { recorded } => format!("–/{recorded}"),
                 };
                 Field::text(Kind::Place, version)
             }));

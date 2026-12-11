@@ -92,7 +92,10 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
 
     app.key_ahead(KeyCode::Esc);
     app.settle().await;
-    assert_eq!(app.selection().head.after_commit(), [PathStep::File(RepoPath::new("m"))]);
+    assert_eq!(
+        app.selection().head.after_commit(),
+        [PathStep::File(RepoPath::new("m"))]
+    );
 
     for code in ['%', 'l', 'j', 'q'] {
         app.key_ahead(KeyCode::Char(code));
@@ -182,8 +185,8 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 /// - A range of several commits has no entries until a worker lists the files that its commits change together.
 /// - Far jumps go from the first file to the last one, back to the description, and to the last file again, and then
 ///   the user clicks the last file in the files pane.
-/// - The evolution list shows the newest version, the one before, and the newest again, the panes then show it, and
-///   the full commit comes back. Then the diff pane shows the descriptions of the older commit and the newer one.
+/// - `[` and `]` show the newest version, the one before, and the newest again, and then the full commit comes back.
+///   Then the diff pane shows the descriptions of the older commit and the newer one.
 #[rstest]
 #[case::selecting_several_commits(three_commits().0, "", &[("vjj", "Files · 3 commits")], None)]
 #[case::far_jumps(many_rust_files(), "ljj", &[("zeg<esc>jze<esc>", "› src/f11.rs")], Some("f11.rs"))]
@@ -191,10 +194,9 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
     rewritten_rust_files(),
     "",
     &[
-        ("se", "Diff · Version 3 of 3"),
-        ("j", "Diff · Version 2 of 3"),
-        ("k", "Diff · Version 3 of 3"),
-        ("<enter>", "Diff · Version 3 of 3"),
+        ("[", "Diff · Version 3 of 3"),
+        ("[", "Diff · Version 2 of 3"),
+        ("]", "Diff · Version 3 of 3"),
         // The description starts after its line number and separator.
         ("<esc>j", "1┊older"),
         ("k", "1┊newer"),

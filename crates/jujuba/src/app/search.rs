@@ -173,7 +173,6 @@ impl SearchScope {
             Self::List(ListKind::Comments) => "Comments",
             Self::List(ListKind::Unreviewed) => "Unreviewed",
             Self::List(ListKind::Search) => "Search",
-            Self::List(ListKind::Evolution) => "Evolution",
         }
     }
 
@@ -282,12 +281,7 @@ pub(crate) enum Source {
     },
 
     /// The row of a list's item, as the list panel shows it.
-    Item {
-        item: ListItem,
-        /// The position of the item when the search took its text.
-        index: usize,
-        text: Arc<str>,
-    },
+    Item { item: ListItem, text: Arc<str> },
 }
 
 impl Source {
@@ -724,21 +718,24 @@ impl App {
         };
         search.destination = Some(destination);
         let is_done = search.is_done;
-        let under = self.under_list(ListKind::Search);
         self.search = Some(search);
         self.set_list_place(ListKind::Search, ListPlace::default());
-        self.open_list(ListKind::Search, under);
+        self.open_list(ListKind::Search);
 
         if is_done {
             self.go_to_destination();
         }
     }
 
-    /// Opens the search list of the last search at its place. A search whose document is gone, as after the
-    /// selection left the range that it looks through, searches again once the list brings the document back, so that
-    /// its matches lead to the document's nodes.
+    /// Opens the search list of the last search at its place, and searches again if its document is gone.
     pub(super) fn open_search_list(&mut self) {
-        self.open_list(ListKind::Search, self.under_list(ListKind::Search));
+        self.open_list(ListKind::Search);
+        self.search_again_without_its_document();
+    }
+
+    /// Searches again if the document of the last search is gone, as after the selection left the range that it looks
+    /// through, once the search list brings the document back, so that its matches lead to the document's nodes.
+    pub(super) fn search_again_without_its_document(&mut self) {
         let is_gone = self
             .search
             .as_ref()
@@ -1078,7 +1075,7 @@ impl App {
                 Some(Source::Item { item, .. }) => item,
                 _ => item,
             },
-            ListItem::Comment(_) | ListItem::Unreviewed { .. } | ListItem::Evolution { .. } => item,
+            ListItem::Comment(_) | ListItem::Unreviewed { .. } => item,
         }
     }
 
@@ -1262,8 +1259,7 @@ impl App {
                     ListItems::Unreviewed(_) if self.stack_document.tree_is_stale => return None,
                     ListItems::Unreviewed(unreviewed) => unreviewed
                         .iter()
-                        .enumerate()
-                        .map(|(index, (commit, target))| {
+                        .map(|(commit, target)| {
                             let item = ListItem::Unreviewed {
                                 commit,
                                 target: target.clone(),
@@ -1272,7 +1268,6 @@ impl App {
                             Source::Item {
                                 text: ListRow::unreviewed(self, commit, target).text().into(),
                                 item,
-                                index,
                             }
                         })
                         .collect(),
@@ -1283,7 +1278,6 @@ impl App {
                             Some(Source::Item {
                                 text: row.text().into(),
                                 item,
-                                index,
                             })
                         })
                         .collect(),
