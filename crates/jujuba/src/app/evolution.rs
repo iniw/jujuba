@@ -45,7 +45,7 @@ use crate::{
 pub(crate) struct Evolutions {
     listed: Vec<Evolution>,
 
-    /// The commit that the selection rests on, and since when.
+    /// The commit that the selection rests on, and when the app can prefetch its evolution.
     resting: Option<(ChangeId, Instant)>,
 
     /// The commit whose evolution a key asked for before a worker listed it, and the version that the panes go to once
@@ -188,6 +188,11 @@ pub(crate) struct EvolutionRequest {
 }
 
 impl App {
+    /// Prefetches the evolution as soon as startup selects the first unreviewed commit.
+    pub(super) fn prefetch_startup_evolution(&mut self) {
+        self.evolutions.resting = one_commit(&self.selection).map(|change| (change.clone(), self.now.instant));
+    }
+
     /// Keeps the evolutions that the module names, and asks a worker for those that the app doesn't have, or has for
     /// another stack or reviewed version, once the marks of their changes are loaded.
     pub(super) fn update_evolutions(&mut self) {
@@ -207,13 +212,13 @@ impl App {
         let resting = one(&self.selection).filter(|_| self.list().is_none() && self.selection.entry().is_none());
 
         match (resting, &self.evolutions.resting) {
-            (Some(change), Some((rested, since))) if change == *rested => {
-                if self.now.instant - *since >= PREFETCH_DELAY {
+            (Some(change), Some((rested, ready_at))) if change == *rested => {
+                if self.now.instant >= *ready_at {
                     wanted.push(change);
                 }
             }
             (Some(change), _) => {
-                self.evolutions.resting = Some((change, self.now.instant));
+                self.evolutions.resting = Some((change, self.now.instant + PREFETCH_DELAY));
                 self.effects.push(Effect::WakeAfter(PREFETCH_DELAY));
             }
             (None, _) => self.evolutions.resting = None,

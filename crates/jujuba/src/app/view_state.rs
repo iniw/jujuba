@@ -213,6 +213,7 @@ impl App {
 
                 if let Some(commit) = commit {
                     self.selection = commit;
+                    self.prefetch_startup_evolution();
                 }
             }
         }
