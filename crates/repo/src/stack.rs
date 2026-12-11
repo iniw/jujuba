@@ -126,9 +126,14 @@ impl Stack {
                     let recorded = repo.store().get_commit_async(id).await?;
                     let parent_tree = recorded.parent_tree(repo.index()).await?;
                     let tree = recorded.tree();
-                    let copies =
-                        commit_copies(repo.store(), recorded.parent_ids(), slice::from_ref(recorded.id())).await?;
-                    let files: Arc<[_]> = changed_files(&parent_tree, &tree, &copies, options).await?.into();
+                    // The copy records can only affect paths that differ from the merged parents.
+                    let files: Arc<[_]> = if parent_tree.tree_ids() == tree.tree_ids() {
+                        Arc::from([])
+                    } else {
+                        let copies =
+                            commit_copies(repo.store(), recorded.parent_ids(), slice::from_ref(recorded.id())).await?;
+                        changed_files(&parent_tree, &tree, &copies, options).await?.into()
+                    };
 
                     Commit {
                         metadata: CommitMetadata::new(&recorded, &bookmarks, prefixes.as_ref(), &repo).await,
