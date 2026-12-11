@@ -22,6 +22,7 @@ use jj_lib::{
     view::View,
 };
 use model::{ChangeId, CommitId, RepoPath};
+use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
 
 use crate::{
     CopyKind, CopySource, FileVersion, WorkingCopy, WorkingCopyFiles, convert,
@@ -100,7 +101,7 @@ impl Stack {
         let bookmarks = Bookmarks::new(repo.view());
         let options = workspace.conflict_options();
 
-        let commits = futures::future::try_join_all(ids.iter().map(async |id| {
+        let load_commit = async |id: &backend::CommitId| {
             let parents_of = |commit: &jj_lib::commit::Commit| {
                 commit
                     .parent_ids()
@@ -144,8 +145,13 @@ impl Stack {
             };
 
             Ok::<_, LoadError>(Arc::new(commit))
-        }))
-        .await?;
+        };
+
+        // jj's Git backend finds copies and renames synchronously, so each commit needs its own job to run in parallel.
+        let commits = ids
+            .par_iter()
+            .map(|id| pollster::block_on(load_commit(id)))
+            .collect::<Result<Vec<_>, _>>()?;
 
         let base = futures::future::try_join_all(base_ids.iter().map(async |id| {
             let commit = repo.store().get_commit_async(id).await?;
