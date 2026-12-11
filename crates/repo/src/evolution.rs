@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use futures::{StreamExt as _, TryStreamExt as _};
+use futures::{StreamExt as _, TryStreamExt as _, stream::FuturesUnordered};
 use itertools::Itertools as _;
 use jiff::ZonedDateTime;
 use jj_lib::{
@@ -126,6 +126,42 @@ impl Stack {
         })
     }
 
+    /// Keeps the entries that changed the commit at `index`, in their original order. Also returns the newest
+    /// retained entry's interdiff if the check computed it, so the caller can use it to list that entry's files.
+    pub async fn changed_evolution_entries(&self, index: usize, entries: Vec<EvolutionEntry>) -> ListedEvolution {
+        let (changed, newest_interdiff) = {
+            let mut checks: FuturesUnordered<_> = entries
+                .iter()
+                .enumerate()
+                .map(|(position, entry)| async move { (position, self.check_entry(index, entry).await) })
+                .collect();
+            let mut changed = vec![false; entries.len()];
+            let mut newest = entries.len();
+            let mut newest_interdiff = None;
+
+            // Process completed checks as they arrive so that a slow entry can't hold up the release of other diffs.
+            while let Some((position, change)) = checks.next().await {
+                if let EntryChange::Changed(interdiff) = change {
+                    changed[position] = true;
+                    if position < newest {
+                        newest = position;
+                        newest_interdiff = interdiff;
+                    }
+                }
+            }
+            (changed, newest_interdiff)
+        };
+
+        ListedEvolution {
+            entries: entries
+                .into_iter()
+                .zip(changed)
+                .filter_map(|(entry, changed)| changed.then_some(entry))
+                .collect(),
+            newest_interdiff,
+        }
+    }
+
     /// Whether `entry`, an evolution entry of the commit at `index` in [`commits`](Self::commits), changed the
     /// commit: whether its [`interdiff`](Self::interdiff) changed the description or has a file, or failed. The stacks
     /// that load after this one keep the answers for the commits that jj recorded, so only a snapshot's interdiff and
@@ -135,6 +171,10 @@ impl Stack {
     ///
     /// If `index` is outside the stack.
     pub async fn entry_changes_commit(&self, index: usize, entry: &EvolutionEntry) -> bool {
+        matches!(self.check_entry(index, entry).await, EntryChange::Changed(_))
+    }
+
+    async fn check_entry(&self, index: usize, entry: &EvolutionEntry) -> EntryChange {
         let cache = self.commits()[index].evolution_cache().clone();
         let recorded = match &entry.source {
             Source::Recorded { commit, .. } => Some(commit.id().clone()),
@@ -148,10 +188,19 @@ impl Stack {
                 .changes_commit
                 .get(id)
         {
-            return changes;
+            return if changes {
+                EntryChange::Changed(None)
+            } else {
+                EntryChange::Unchanged
+            };
         }
 
-        let changes = !matches!(self.interdiff(entry).await, Ok(interdiff) if interdiff.is_empty());
+        let change = match self.interdiff(entry).await {
+            Ok(interdiff) if interdiff.is_empty() => EntryChange::Unchanged,
+            Ok(interdiff) => EntryChange::Changed(Some(interdiff)),
+            // Keep the entry so its document can show the error when the user opens it.
+            Err(_) => EntryChange::Changed(None),
+        };
 
         if let Some(id) = recorded {
             cache
@@ -159,10 +208,10 @@ impl Stack {
                 .lock()
                 .expect("no thread panics while it holds the lock")
                 .changes_commit
-                .insert(id, changes);
+                .insert(id, matches!(change, EntryChange::Changed(_)));
         }
 
-        changes
+        change
     }
 
     /// Returns the description and the files that `entry` changed against the previous version of its change, the
@@ -459,6 +508,18 @@ impl Interdiff {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.old_description == self.description
     }
+}
+
+/// The evolution entries that change a commit, and any interdiff computed for the first entry.
+#[derive(Debug, Default)]
+pub struct ListedEvolution {
+    pub entries: Vec<EvolutionEntry>,
+    pub newest_interdiff: Option<Interdiff>,
+}
+
+enum EntryChange {
+    Unchanged,
+    Changed(Option<Interdiff>),
 }
 
 /// The evolution entries that jj recorded for a commit of a stack, once a walk found them, which the copies of the

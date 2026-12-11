@@ -1606,7 +1606,7 @@ pub enum Event {
     /// A worker listed the evolution entries of a commit for the request `id`, or failed to.
     EvolutionListed {
         id: u64,
-        result: Result<Vec<repo::EvolutionEntry>, repo::EvolutionError>,
+        result: Result<repo::ListedEvolution, repo::EvolutionError>,
     },
 
     /// A worker resolved the revset of the request `id` for a picker of the range, or failed to.

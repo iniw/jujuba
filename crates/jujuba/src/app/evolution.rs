@@ -27,12 +27,12 @@ use std::{
 use itertools::Itertools as _;
 use keymap::ListKind;
 use model::ChangeId;
-use repo::{EntryId, EvolutionEntry, EvolutionError, Origin, ReviewedCommit, Stack};
+use repo::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, Origin, ReviewedCommit, Stack};
 use review::ReviewedVersion;
 
 use crate::{
     app::{
-        App, CommitRange, DocumentKey, Effect, Selection, Taken,
+        App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken,
         availability::{Place, Unavailability},
         lists::ItemKey,
         notice::Warning,
@@ -58,6 +58,20 @@ impl Evolutions {
     pub(crate) fn get(&self, change: &ChangeId) -> Option<&Evolution> {
         self.listed.iter().find(|evolution| evolution.change == *change)
     }
+
+    /// Passes the newest entry's interdiff to the first document request for it in this stack.
+    pub(super) fn entry_files(&mut self, change: &ChangeId, id: &EntryId, generation: u64) -> Option<FilesSource> {
+        let evolution = self.listed.iter_mut().find(|evolution| evolution.change == *change)?;
+        let index = *evolution.entry_indices.get(id)?;
+        if index == 0
+            && evolution.listed_for.0 == generation
+            && let Some(interdiff) = evolution.newest_interdiff.take()
+        {
+            return Some(FilesSource::Interdiff(interdiff));
+        }
+
+        Some(FilesSource::Entry(Box::new(evolution.entries.as_ref()?[index].clone())))
+    }
 }
 
 /// The evolution of a commit.
@@ -67,6 +81,9 @@ pub(crate) struct Evolution {
     /// The entries, newest first, once a worker listed them. A listing again keeps them until it ends. A failed listing
     /// leaves an empty list of entries.
     pub(crate) entries: Option<Arc<[EvolutionEntry]>>,
+
+    /// The interdiff received with the current listing, until a document asks for the newest entry's files.
+    newest_interdiff: Option<Interdiff>,
 
     /// The position of each entry in the current listing.
     entry_indices: HashMap<EntryId, usize>,
@@ -232,6 +249,7 @@ impl App {
                     self.evolutions.listed.push(Evolution {
                         change: change.clone(),
                         entries: None,
+                        newest_interdiff: None,
                         entry_indices: HashMap::new(),
                         revision: Revision::next(),
                         listed_for: listed_for.clone(),
@@ -254,6 +272,7 @@ impl App {
             let evolution = &mut self.evolutions.listed[listed_index];
             evolution.listed_for = listed_for;
             evolution.listing = Some((request, self.now.instant));
+            evolution.newest_interdiff = None;
 
             if evolution.entries.is_none() {
                 self.effects.push(Effect::WakeAfter(LOADING_DELAY));
@@ -268,7 +287,7 @@ impl App {
     /// review, and its document moves with it. The selection then goes to the version that it awaits, if any. The
     /// documents of the versions whose interdiffs changed list their files again. An evolution that is empty or failed
     /// says so while the app shows it.
-    pub(super) fn evolution_listed(&mut self, id: u64, result: Result<Vec<EvolutionEntry>, EvolutionError>) -> Taken {
+    pub(super) fn evolution_listed(&mut self, id: u64, result: Result<ListedEvolution, EvolutionError>) -> Taken {
         let Some(index) = self
             .evolutions
             .listed
@@ -285,22 +304,22 @@ impl App {
             false => Taken::Unseen,
         };
 
-        let entries: Arc<[EvolutionEntry]> = match result {
-            Ok(entries) => {
-                if entries.is_empty() && shows {
+        let listed = match result {
+            Ok(listed) => {
+                if listed.entries.is_empty() && shows {
                     self.notify(Warning::NoEvolution);
                 }
-
-                entries.into()
+                listed
             }
             Err(error) => {
                 if shows {
                     self.report(&error);
                 }
 
-                Arc::new([])
+                ListedEvolution::default()
             }
         };
+        let entries: Arc<[EvolutionEntry]> = listed.entries.into();
 
         let reviewed = self.reviewed_commit(&change);
         let is_reviewed =
@@ -316,6 +335,7 @@ impl App {
             if *since_review.id() == EntryId::SinceReview && is_reviewed(before));
         let evolution = &mut self.evolutions.listed[index];
         evolution.listing = None;
+        evolution.newest_interdiff = listed.newest_interdiff;
         evolution.entry_indices.clear();
 
         for (index, entry) in entries.iter().enumerate() {

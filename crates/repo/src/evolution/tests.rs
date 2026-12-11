@@ -92,6 +92,25 @@ async fn the_interdiff_of_a_rebase_hides_the_changes_of_the_new_parent() {
     let (mut repo, trunk, change) = repo();
     let other = repo.commit(&[&trunk], "other", &[("b", Some("other\n"))]);
     let rebased = repo.rebase(&change, &other);
+    let rebased_stack = stack(&repo, &rebased).await;
+    let entries = rebased_stack
+        .evolution(0, 10)
+        .await
+        .expect("the evolution can be walked");
+    let listed = rebased_stack.changed_evolution_entries(0, entries).await;
+    assert_eq!(
+        listed
+            .entries
+            .iter()
+            .map(|entry| entry.commit_id.to_string())
+            .collect_vec(),
+        [change.commit_id()]
+    );
+    let interdiff = listed
+        .newest_interdiff
+        .expect("the listing computed the first retained interdiff");
+    assert_eq!(paths(&interdiff.files), ["a"]);
+
     let rewritten = repo.rewrite(&rebased, &[("c", Some("c\n"))]);
 
     let stack = stack(&repo, &rewritten).await;

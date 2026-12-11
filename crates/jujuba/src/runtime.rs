@@ -2,7 +2,6 @@
 
 use std::{
     any::Any,
-    iter,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     sync::{
@@ -168,7 +167,7 @@ impl Runtime {
                     FilesSource::Combined(_) => {
                         let _ = self.combined_listings.send((*request, job));
                     }
-                    FilesSource::Entry(_) => {
+                    FilesSource::Entry(_) | FilesSource::Interdiff(_) => {
                         tokio::spawn(list_files(*request, self.limits, job));
                     }
                 }
@@ -184,19 +183,10 @@ impl Runtime {
                     } = *request;
                     let since_review = reviewed.and_then(|reviewed| stack.since_review(index, &reviewed));
                     let evolution = stack.evolution(index, MAX_EVOLUTION_ENTRIES).await;
-                    let evolution = evolution.map(|entries| since_review.into_iter().chain(entries).collect_vec());
                     let result = match evolution {
-                        // Only the entries that changed the commit's description or files show, rather than those
-                        // that created it empty or only rebased it. An entry whose interdiff failed shows too, and
-                        // its document shows the error.
                         Ok(entries) => {
-                            let changes =
-                                future::join_all(entries.iter().map(|entry| stack.entry_changes_commit(index, entry)))
-                                    .await;
-
-                            Ok(iter::zip(entries, changes)
-                                .filter_map(|(entry, changes)| changes.then_some(entry))
-                                .collect())
+                            let entries = since_review.into_iter().chain(entries).collect();
+                            Ok(stack.changed_evolution_entries(index, entries).await)
                         }
                         Err(error) => Err(error),
                     };
@@ -444,24 +434,24 @@ struct Timer {
 /// Lists the files of `request`, with the diff of the description of an interdiff within `limits`, and sends them to
 /// `job`.
 async fn list_files(FilesRequest { id, stack, files, .. }: FilesRequest, limits: SizeLimits, job: Job) {
-    match files {
+    let interdiff = match files {
         FilesSource::Combined(indices) => {
             let result = stack.diff(indices).await.map(ListedFiles::Combined);
-            job.send(Event::FilesListed { id, result });
+            return job.send(Event::FilesListed { id, result });
         }
-        FilesSource::Entry(entry) => {
-            let result = match stack.interdiff(&entry).await {
-                // Diffing the description is CPU work, which must not block the async threads.
-                Ok(interdiff) => Ok(ListedFiles::Interdiff(
-                    tokio::task::spawn_blocking(move || ListedInterdiff::new(interdiff, limits))
-                        .await
-                        .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic())),
-                )),
-                Err(error) => Err(error),
-            };
-            job.send(Event::FilesListed { id, result });
-        }
-    }
+        FilesSource::Entry(entry) => stack.interdiff(&entry).await,
+        FilesSource::Interdiff(interdiff) => Ok(interdiff),
+    };
+    let result = match interdiff {
+        // Diffing the description is CPU work, which must not block the async threads.
+        Ok(interdiff) => Ok(ListedFiles::Interdiff(
+            tokio::task::spawn_blocking(move || ListedInterdiff::new(interdiff, limits))
+                .await
+                .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic())),
+        )),
+        Err(error) => Err(error),
+    };
+    job.send(Event::FilesListed { id, result });
 }
 
 /// Finds the carried files of the commits of `request`, with the hunks of the commits' diffs and of their steps' diffs

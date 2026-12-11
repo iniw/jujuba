@@ -15,7 +15,7 @@ pub use crate::{
     config::{Config, ConfigError, ConfigId},
     content::{ContentId, Contents, FileKind, FileVersion, InvalidContentId, ReadError},
     copies::{CopyKind, CopySource, CopyTracking, TrackedCopies},
-    evolution::{EntryId, EvolutionEntry, EvolutionError, Interdiff, Origin, ReviewedCommit},
+    evolution::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, Origin, ReviewedCommit},
     fold::{FoldError, FoldStep, FoldedFile},
     live::{LiveStack, Notification},
     range::{Range, RangeEnd, RangeError, Revset, RevsetError},

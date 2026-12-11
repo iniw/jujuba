@@ -345,7 +345,7 @@ async fn a_listing_that_the_app_already_took_draws_no_frame() {
     });
     app.session.handle(Event::EvolutionListed {
         id: evolution,
-        result: Ok(Vec::new()),
+        result: Ok(repo::ListedEvolution::default()),
     });
 
     assert!(!app.session.needs_redraw(), "{}", app.screen());

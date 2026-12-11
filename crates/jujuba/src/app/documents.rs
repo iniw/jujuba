@@ -179,6 +179,9 @@ pub(crate) enum FilesSource {
 
     /// Those that an evolution entry of a commit changed against the entry before it.
     Entry(Box<EvolutionEntry>),
+
+    /// The interdiff that the evolution listing already computed for the entry.
+    Interdiff(repo::Interdiff),
 }
 
 /// A request to trace the commits that changed each hunk of a file of a range of several commits, through the diffs of
@@ -315,24 +318,21 @@ impl App {
         let Some(operation) = self.stack.as_ref().map(|stack| stack.stack.clone()) else {
             return;
         };
-        let (Some(evolution), Some(index)) = (
-            self.evolutions.get(change),
-            self.documents.listed.iter().position(|listed| {
-                matches!(&listed.key, DocumentKey::Entry { change: other, entry: listed_entry }
-                    if other == change && listed_entry == old)
-            }),
-        ) else {
-            return;
-        };
-        let Some((_, listed_entry)) = evolution.entry(entry) else {
+        let Some(index) = self.documents.listed.iter().position(|listed| {
+            matches!(&listed.key, DocumentKey::Entry { change: other, entry: listed_entry }
+                if other == change && listed_entry == old)
+        }) else {
             return;
         };
         if old != entry && self.documents.entry(change, entry).is_some() {
             self.documents.listed.remove(index);
             return;
         }
+        let Some(files) = self.evolutions.entry_files(change, entry, self.generation) else {
+            return;
+        };
 
-        let loading = self.request_files(operation, FilesSource::Entry(Box::new(listed_entry.clone())));
+        let loading = self.request_files(operation, files);
         let listed = &mut self.documents.listed[index];
         listed.key = DocumentKey::Entry {
             change: change.clone(),
@@ -702,9 +702,9 @@ impl App {
             DocumentKey::Stack => return None,
             DocumentKey::Entry { change, entry } => {
                 stack.index_of(change)?;
-                let (_, entry) = self.evolutions.get(change)?.entry(entry)?;
+                let files = self.evolutions.entry_files(change, entry, self.generation)?;
 
-                (FilesSource::Entry(Box::new(entry.clone())), Document::default(), None)
+                (files, Document::default(), None)
             }
             DocumentKey::Combined(range) => {
                 let indices = range.first..=range.last;
