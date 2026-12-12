@@ -32,15 +32,22 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
                             })
                         }
                         .await;
-                        store = Some(opened);
+                        // A store whose review failed to load saves nothing, as one that failed to open: the app
+                        // doesn't know what it holds, so a write such as an unmark could delete a mark that the
+                        // user made in an earlier run.
+                        if review.is_ok() {
+                            store = Some(opened);
+                        } else {
+                            opened.close().await;
+                        }
                         job.send(Event::ReviewLoaded(Box::new(review)));
                     }
                     Err(error) => job.send(Event::ReviewLoaded(Box::new(Err(error)))),
                 },
 
                 StoreCommand::LoadChanges(changes) => {
-                    // Without a store, which failed to open, the review only lives in memory, and the app already
-                    // showed why.
+                    // Without a store, which failed to open or to load the review, the review only lives in memory, and
+                    // the app already showed why.
                     let Some(store) = &store else { continue };
                     let review = async move {
                         Ok(ChangesReview {

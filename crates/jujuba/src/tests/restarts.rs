@@ -1,4 +1,7 @@
+use std::assert_matches;
+
 use crossterm::event::KeyCode;
+use itertools::Itertools as _;
 use keymap::ListKind;
 use repo_fixture::TestRepo;
 use review::Progress;
@@ -7,7 +10,7 @@ use tempfile::TempDir;
 
 use super::{TestApp, parse_keys, support::*};
 use crate::{
-    Event, Focused, Options, Pane, ReviewRange,
+    Event, Focused, Notice, Options, Pane, ReviewRange,
     models::{DiffItem, PaneModel, PathStep},
 };
 
@@ -201,6 +204,42 @@ async fn a_list_opened_before_the_stack_shows_selects_its_item() {
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
+    );
+}
+
+/// A store that opens but fails to load the review keeps the review in memory, as one that fails to open, and leaves
+/// the database as it was, since the app doesn't know what the database holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_that_fails_to_load_leaves_the_database_as_it_was() {
+    let repo = two_files();
+    let state_dir = TempDir::new().expect("the temporary directory can be created");
+    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    app.keys(["ljll"]).await;
+    app.write_comment("Before.").await;
+    app.close().await;
+    // Without the table of the description marks, the store opens, but the review fails to load.
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(TestApp::saved_database(state_dir.path())),
+    )
+    .await
+    .expect("the database opens");
+    sqlx::query("DROP TABLE description_marks")
+        .execute(&pool)
+        .await
+        .expect("the table can be dropped");
+    pool.close().await;
+
+    let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
+    assert_matches!(app.notice(), Some(Notice::Error(_)));
+    assert_eq!(app.comments().count(), 0);
+    app.keys(["ljll"]).await;
+    app.write_comment("After.").await;
+    app.close().await;
+
+    let saved = TestApp::saved_comments(state_dir.path()).await;
+    assert_eq!(
+        saved.iter().map(|comment| comment.body.as_ref()).collect_vec(),
+        ["Before."]
     );
 }
 

@@ -546,16 +546,23 @@ impl TestApp {
 
     /// The comments that the store holds for the app with the state directory `state_dir`.
     pub async fn saved_comments(state_dir: &Path) -> Vec<review::Comment> {
-        let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).expect("the app made the store");
-        let Ok(repo) = repos.exactly_one() else {
-            panic!("the app reviews one repository");
-        };
-        let database = repo.expect("the directory can be read").path().join("review.db");
-        let store = store::Store::open(&database, 1000).await.expect("the store opens");
+        let store = store::Store::open(&Self::saved_database(state_dir), 1000)
+            .await
+            .expect("the store opens");
         let comments = store.comments().await.expect("the store reads");
         store.close().await;
 
         comments
+    }
+
+    /// The path of the database of the one repository that the app with the state directory `state_dir` reviewed.
+    pub fn saved_database(state_dir: &Path) -> PathBuf {
+        let repos = std::fs::read_dir(state_dir.join("jujuba").join("repos")).expect("the app made the store");
+        let Ok(repo) = repos.exactly_one() else {
+            panic!("the app reviews one repository");
+        };
+
+        repo.expect("the directory can be read").path().join("review.db")
     }
 
     /// The progress of the commit with `title` in the stack pane.

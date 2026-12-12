@@ -57,6 +57,7 @@ postcard.workspace = true
 proptest.workspace = true
 repo-fixture.workspace = true
 rstest.workspace = true
+sqlx.workspace = true
 
 [[bench]]
 name = "frame"

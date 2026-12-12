@@ -1825,7 +1825,7 @@ pub(crate) enum StoreState {
 
     Open,
 
-    /// The store failed to open, so the review only lives in memory.
+    /// The store failed to open or to load the review, so the review only lives in memory.
     Unavailable,
 }
 
