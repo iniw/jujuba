@@ -100,7 +100,7 @@ impl App {
         self.next_deleted
             .as_ref()
             .and_then(|next| next.id)
-            .filter(|_| self.availability(Action::DeleteComment).is_ok())
+            .filter(|_| self.applies(Action::DeleteComment))
     }
 
     /// Finds the comment that the next `cd` deletes again, once the selection or the comments changed. Skips the work

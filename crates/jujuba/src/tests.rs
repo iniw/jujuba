@@ -469,7 +469,7 @@ impl TestApp {
 
         state
             .modes()
-            .menu_rows(menu, state.is_extending(), |action| state.availability(action).is_ok())
+            .menu_rows(menu, state.is_extending(), |action| state.applies(action))
     }
 
     /// Presses `code` without waiting until the app is idle, as when the user types ahead.

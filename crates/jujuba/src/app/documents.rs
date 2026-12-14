@@ -108,7 +108,7 @@ pub(crate) enum DocumentKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CombinedRange {
     generation: u64,
-    first: usize,
+    pub(super) first: usize,
     last: usize,
 }
 
@@ -579,34 +579,53 @@ impl App {
         let scope = self.scope(&self.selection)?;
         let tree = &scope.document.tree;
         let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
-        let model = scope.document.commits.first()?;
         let listed = scope.listed?;
         let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
             return None;
         };
 
-        let combined_files = model.combined_files()?;
-        let file_node = |commit_file: &CommitFile| {
-            let index = range.first + commit_file.commit;
-            let commit = self.commits().get(index)?;
-            let file = commit
-                .files()
-                .binary_search_by(|file| file.path.cmp(&commit_file.path))
-                .ok()?;
-
-            self.stack_document
-                .tree
-                .root()
-                .child(index)?
-                .child(commit.file_entry(file))
-        };
-        let entries = nodes
-            .nodes(tree)
-            .filter_map(|entry| combined_files.get(entry.index_in_parent()))
-            .flat_map(|combined_file| combined_file.commit_files.iter().filter_map(file_node))
-            .collect_vec();
+        let mut entries = Vec::new();
+        for entry in nodes.nodes(tree) {
+            self.push_combined_entry_nodes(scope.document, range.first, entry, &mut entries);
+        }
 
         Some(entries)
+    }
+
+    /// Pushes the stack entry nodes that `entry` (an entry of the combined document `document`, starting at stack
+    /// commit `first`) stands for: the file in every commit of the range that changes it, also under an earlier name.
+    pub(super) fn push_combined_entry_nodes<'a>(
+        &'a self,
+        document: &'a Document,
+        first: usize,
+        entry: Node<'_, HunkId>,
+        out: &mut Vec<Node<'a, HunkId>>,
+    ) {
+        let Some(combined_files) = document.commits.first().and_then(CommitModel::combined_files) else {
+            return;
+        };
+        let Some(combined_file) = combined_files.get(entry.index_in_parent()) else {
+            return;
+        };
+
+        for commit_file in &combined_file.commit_files {
+            let index = first + commit_file.commit;
+            let Some(commit) = self.commits().get(index) else {
+                continue;
+            };
+            let Ok(file) = commit.files().binary_search_by(|file| file.path.cmp(&commit_file.path)) else {
+                continue;
+            };
+            if let Some(node) = self
+                .stack_document
+                .tree
+                .root()
+                .child(index)
+                .and_then(|c| c.child(commit.file_entry(file)))
+            {
+                out.push(node);
+            }
+        }
     }
 
     /// Moves the selection inside a range of several commits to the first entry after the selection that isn't

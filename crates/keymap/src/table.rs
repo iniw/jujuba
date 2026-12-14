@@ -175,7 +175,7 @@ static PANES_AND_LISTS: &[Binding] = &[
     Binding::new(Key::char('u'), &[Action::Undo]),
     Binding::new(Key::char('U'), &[Action::Redo]),
     Binding::new(Key::char('c'), &[Action::OpenMenu(Menu::Comments)]),
-    Binding::new(Key::plain(KeyCode::Enter), &[Action::OpenFolder, Action::GoToItems]),
+    Binding::new(Key::plain(KeyCode::Enter), &[Action::GoToItems, Action::OpenFolder]),
     Binding::new(Key::plain(KeyCode::Backspace), &[Action::CloseFolder]),
     Binding::new(Key::plain(KeyCode::Esc), &[Action::Leave]),
     Binding::new(Key::char('o'), &[Action::OpenInEditor]),

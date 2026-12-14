@@ -25,18 +25,18 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
 /// don't apply there, such as the keys that change the review while the panes show a version of a commit.
 #[rstest]
 #[case::files_pane(&["j", "l"], "enter", Some("Open folder"))]
-#[case::diff_pane(&["j", "l", "l"], "enter", None)]
-#[case::full_commit(&["j"], "esc", None)]
+#[case::diff_pane(&["j", "l", "l"], "enter", Some("Open folder"))]
+#[case::full_commit(&["j"], "esc", Some("Close"))]
 #[case::version(&["j", "["], "esc", Some("Close"))]
 #[case::mark_on_a_version(&["j", "["], "r", None)]
 #[case::comments_on_a_version(&["j", "["], "c", None)]
-#[case::undo_on_a_version(&["j", "["], "u", None)]
+#[case::undo_on_a_version(&["j", "["], "u", Some("Undo"))]
 #[case::list(&["sr"], "enter", Some("Go to items"))]
-#[case::version_keys_in_a_list(&["sr"], "[", None)]
-#[case::settings_in_a_list(&["sr"], "space", None)]
+#[case::version_keys_in_a_list(&["sr"], "[", Some("Older version"))]
+#[case::settings_in_a_list(&["sr"], "space", Some("Settings…"))]
 #[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "c", Some("Comments…"))]
-#[case::mark_in_the_comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "r", None)]
-#[case::search_in_the_search_list(&["s/"], "/", None)]
+#[case::mark_in_the_comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "r", Some("Toggle reviewed"))]
+#[case::search_in_the_search_list(&["s/"], "/", Some("Search"))]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_keymaps_menu_lists_what_each_key_means_where_the_focus_is(
     #[case] keys: &[&str],
@@ -56,13 +56,14 @@ async fn the_keymaps_menu_lists_what_each_key_means_where_the_focus_is(
     assert_eq!(listed.as_deref(), label);
 }
 
-/// The settings list only the settings of the pane with the focus, and the panes menu.
+/// The settings menu lists every setting regardless of which pane or list has the focus.
 #[rstest]
-#[case::stack_pane(&[], "b, h, B, w")]
-#[case::files_pane(&["l"], "t")]
-#[case::diff_pane(&["l", "l"], "d, v")]
+#[case::stack_pane(&[])]
+#[case::files_pane(&["l"])]
+#[case::diff_pane(&["l", "l"])]
+#[case::unreviewed_list(&["sr"])]
 #[tokio::test(flavor = "multi_thread")]
-async fn the_settings_list_those_of_the_pane_with_the_focus(#[case] keys: &[&str], #[case] settings: &str) {
+async fn the_settings_list_all_settings_from_every_pane_and_list(#[case] keys: &[&str]) {
     let repo = round_trips();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(keys.iter().copied().chain([" "])).await;
@@ -72,6 +73,6 @@ async fn the_settings_list_those_of_the_pane_with_the_focus(#[case] keys: &[&str
         rows.iter()
             .map(|row| row.keys.iter().map(ToString::to_string).join(", "))
             .join(", "),
-        settings
+        "b, h, B, w, t, d, v"
     );
 }

@@ -7,10 +7,9 @@
 //!
 //! `[` and `]` walk the entries from the full commit to the oldest version and back, and skip the newest version where
 //! it is the same change as the change since the review. `{` goes to the version that the change since the review
-//! starts from, and `}` back to the full commit. These keys work only in the panes, because a list's items decide what
-//! the panes show. When the selection moves to another commit, the change since the review and the version that it
-//! starts from stay what the panes show, in the other commit's evolution, and any other version falls back to the full
-//! commit.
+//! starts from, and `}` back to the full commit. These keys work across panes and lists alike. When the selection moves
+//! to another commit, the change since the review and the version that it starts from stay what the panes show, in the
+//! other commit's evolution, and any other version falls back to the full commit.
 //!
 //! The app keeps the evolutions that it shows or may show next, as a worker listed them: of the commit whose version a
 //! selection names or that a key awaits, and of the commit that the selection rests on, whose newest version the
@@ -29,9 +28,7 @@ use repo::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, 
 use review::ReviewedVersion;
 
 use crate::app::{
-    App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken,
-    availability::{Place, Unavailability},
-    notice::Warning,
+    App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken, availability::Unavailability, notice::Warning,
 };
 
 /// The evolutions that the app keeps, as the module describes.
@@ -182,9 +179,8 @@ impl App {
     /// another stack or reviewed version, once the marks of their changes are loaded.
     pub(super) fn update_evolutions(&mut self) {
         let one = |selection: &Selection| one_commit(selection).cloned();
-        // A version that the panes await is only shown while they show the full commit, outside lists, whose items
-        // decide what the panes show.
-        let selected = one(&self.selection).filter(|_| self.selection.entry().is_none() && self.list().is_none());
+        // A version that the panes await is only shown while they show the full commit.
+        let selected = one(&self.selection).filter(|_| self.selection.entry().is_none());
         self.evolutions
             .awaited
             .take_if(|(change, _)| selected.as_ref() != Some(change));
@@ -194,7 +190,7 @@ impl App {
             .chain(self.evolutions.awaited.as_ref().map(|(change, _)| change.clone()))
             .collect_vec();
 
-        let resting = one(&self.selection).filter(|_| self.list().is_none() && self.selection.entry().is_none());
+        let resting = one(&self.selection).filter(|_| self.selection.entry().is_none());
 
         match (resting, &self.evolutions.resting) {
             (Some(change), Some((rested, ready_at))) if change == *rested => {
@@ -293,12 +289,7 @@ impl App {
         };
 
         let listed = match result {
-            Ok(listed) => {
-                if listed.entries.is_empty() && shows {
-                    self.notify(Warning::NoEvolution);
-                }
-                listed
-            }
+            Ok(listed) => listed,
             Err(error) => {
                 if shows {
                     self.report(&error);
@@ -473,16 +464,14 @@ impl App {
         shows_version || awaits
     }
 
-    /// Whether the keys that walk the versions of a commit apply, and if not, why: they apply in the panes while the
-    /// selection is on one commit.
+    /// Whether the keys that walk the versions of a commit apply, and if not, why: they are blocked only when multiple
+    /// commits are selected.
     pub(super) fn entries_availability(&self) -> Result<(), Unavailability> {
-        if self.list().is_some() {
-            return Err(Unavailability::Only(Place::Panes));
+        if self.selection.commits().is_some_and(|commits| !commits.is_one()) {
+            return Err(Unavailability::VersionsNeedOneCommit);
         }
 
-        one_commit(&self.selection)
-            .map(drop)
-            .ok_or(Unavailability::Only(Place::OneCommit))
+        Ok(())
     }
 
     /// Where [`OlderVersion`](keymap::Action::OlderVersion) goes: from the full commit to the newest entry, which is
@@ -557,8 +546,7 @@ impl App {
             }
             Some(WalkTarget::Await(awaited)) => self.evolutions.awaited = Some((change, awaited)),
             Some(WalkTarget::Loading) => self.notify(Warning::EvolutionLoading),
-            Some(WalkTarget::Empty) => self.notify(Warning::NoEvolution),
-            None => {}
+            Some(WalkTarget::Empty) | None => {}
         }
     }
 
@@ -568,6 +556,11 @@ impl App {
             self.stop_extending();
         }
         self.selection = self.selection.with_entry(None);
+        self.evolutions.awaited = None;
+    }
+
+    /// Drops any evolution entry awaited by an earlier version key.
+    pub(super) fn clear_awaited_evolution(&mut self) {
         self.evolutions.awaited = None;
     }
 

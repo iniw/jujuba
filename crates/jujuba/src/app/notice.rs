@@ -3,16 +3,12 @@
 
 use std::{fmt, time::Duration};
 
-use itertools::Itertools as _;
 use keymap::Key;
 use model::{DiffMode, RepoPath};
 
 use crate::app::text::plural;
 use crate::app::{
-    App, Effect, ErrorChain,
-    availability::{Place, Unavailability},
-    editor::TargetError,
-    marks::MarkCount,
+    App, Effect, ErrorChain, availability::Unavailability, editor::TargetError, marks::MarkCount,
     open::OpenInEditorError,
 };
 
@@ -111,17 +107,12 @@ pub enum Emptied {
 /// Why the app didn't do what a key asked, because of the current state, such as what is selected or still loading.
 #[derive(Debug, derive_more::Display)]
 pub enum Warning {
-    /// The open modes bind the key, but none of its actions applies in the app's state, for this reason.
-    #[display("`{_0}` {_1}")]
-    Unavailable(Key, Unavailability),
-
-    /// The open modes bind the key to several actions, each of which works only in one of these places, and the key
-    /// is in none of them.
-    #[display("`{_0}` works only {}", _1.iter().join(" or "))]
-    OnlyIn(Key, Vec<Place>),
+    /// The open modes bind the key, but its action is blocked in the app's state, for this reason.
+    #[display("{_0}")]
+    Unavailable(Unavailability),
 
     /// The open modes don't bind the key.
-    #[display("`{_0}` isn't mapped · press `?` for the available mappings")]
+    #[display("`{_0}` isn't mapped · press `?` for keymaps")]
     Unmapped(Key),
 
     /// The open menu or view mode doesn't bind the key, and its panel lists the keys that it binds.
@@ -155,14 +146,8 @@ pub enum Warning {
     #[display("Nothing to redo")]
     NothingToRedo,
 
-    #[display("The selection isn't in a folder")]
-    NoFolder,
-
     #[display("No matches for “{_0}”")]
     NoMatches(String),
-
-    #[display("The commit has no earlier versions")]
-    NoEvolution,
 
     #[display("The evolution is still loading")]
     EvolutionLoading,

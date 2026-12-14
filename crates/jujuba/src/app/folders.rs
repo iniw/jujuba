@@ -4,11 +4,15 @@
 use itertools::Itertools as _;
 use outline::Part;
 
-use crate::app::{App, notice::Warning};
+use crate::app::{App, Depth};
 
 impl App {
-    /// Opens the selected folder, if the head of the selection is a folder. The selection stays on it.
+    /// Opens the selected folder in the files pane, if the head of the selection is a folder. The selection stays on
+    /// it. Quietly does nothing outside a folder in the files pane.
     pub(super) fn open_folder(&mut self) {
+        if self.list().is_some() || self.selection.depth() != Depth::Files {
+            return;
+        }
         let Some(key) = self.with_head_part(|part| match part {
             Part::Folder(folder) => Some(folder.key().clone()),
             Part::Node(_) => None,
@@ -18,9 +22,12 @@ impl App {
         self.view_options.folds.open(&key);
     }
 
-    /// Closes the innermost open folder that holds the selection's head, which is the head itself when it is an open
-    /// folder, and selects it.
+    /// Closes the innermost open folder of the files pane that holds the selection's head, which is the head itself
+    /// when it is an open folder, and selects it. Quietly does nothing outside a folder in the files pane.
     pub(super) fn close_folder(&mut self) {
+        if self.list().is_some() || self.selection.depth() != Depth::Files {
+            return;
+        }
         let folds = &self.view_options.folds;
         let folder = self.with_head_part(|part| {
             let folder = match part {
@@ -31,7 +38,7 @@ impl App {
             Some((Part::Folder(folder).id(), folder.key().clone()))
         });
         let Some((id, key)) = folder else {
-            return self.notify(Warning::NoFolder);
+            return;
         };
         self.view_options.folds.close(key);
         self.select_part(id);

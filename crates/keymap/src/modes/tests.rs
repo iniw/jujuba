@@ -191,14 +191,14 @@ fn focusing_the_tree_closes_every_mode_but_a_text_input(#[case] open: fn(&mut Mo
     assert_eq!(modes.iter().collect_vec(), open_modes);
 }
 
-/// A key means the first of its actions that applies, such as `enter`, which opens a folder in the files pane, and
-/// goes to the items in a list. Where none applies, the key is unavailable with all its actions.
+/// A key means the first of its actions that applies, such as `enter`, which goes to the items in a list and opens a
+/// folder in the panes. Where none applies, the key is unavailable with all its actions.
 #[rstest]
-#[case::first(|_: Action| true, Pressed::Action(OpenFolder))]
-#[case::second(|action: Action| action != OpenFolder, Pressed::Action(GoToItems))]
+#[case::first(|_: Action| true, Pressed::Action(GoToItems))]
+#[case::second(|action: Action| action != GoToItems, Pressed::Action(OpenFolder))]
 #[case::neither(
     |_: Action| false,
-    Pressed::Unavailable { key: Key::plain(KeyCode::Enter), actions: vec![OpenFolder, GoToItems] },
+    Pressed::Unavailable { key: Key::plain(KeyCode::Enter), actions: vec![GoToItems, OpenFolder] },
 )]
 fn a_key_means_the_first_of_its_actions_that_applies(#[case] applies: fn(Action) -> bool, #[case] expected: Pressed) {
     let modes = Modes::default();

@@ -150,7 +150,7 @@ pub enum Action {
     /// tree, where there is no list to leave, it shows the full commit again instead of a version of it.
     ///
     /// It is an action of its own rather than [`Close`](Self::Close), because the `?` menu, which `esc` closes, lists
-    /// what `esc` means under it, which is this action, and that applies only where there is something to leave.
+    /// what `esc` means under it, which is this action. When there is nothing to leave, it quietly does nothing.
     #[strum(message = "Close")]
     Leave,
 
@@ -196,8 +196,9 @@ pub enum Action {
     GoToItems,
 
     /// Starts a new search: opens an empty search prompt, which searches as the user types, as a regex, what the pane
-    /// with the focus shows. That is the rows of the open list, or else the descriptions of the commits in the stack
-    /// pane, the paths in the files pane, or the lines that the diff pane shows.
+    /// with the focus shows. That is the rows of the open list (or the current search's scope when the search list
+    /// itself is open), or else the descriptions of the commits in the stack pane, the paths in the files pane, or the
+    /// lines that the diff pane shows.
     #[strum(message = "Search")]
     OpenSearchPrompt,
 

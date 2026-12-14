@@ -4,7 +4,7 @@ use crossterm::event::KeyCode;
 use diff::RowKind;
 use indoc::indoc;
 use itertools::Itertools as _;
-use keymap::{Key, ListKind};
+use keymap::ListKind;
 use model::RepoPath;
 use repo_fixture::TestRepo;
 use review::Progress;
@@ -13,7 +13,7 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, Place, ReviewRange, Unavailability, Warning,
+    Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, ReviewRange, Unavailability, Warning,
     models::{FilesLine, PaneModel, PathStep},
 };
 
@@ -68,10 +68,14 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
     app.keys(["r"]).await;
     assert_matches!(
         app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::Only(Place::FullCommit)
-        ))) if *pressed == Key::char('r')
+        Some(Notice::Warning(Warning::Unavailable(Unavailability::MarkOnVersion)))
+    );
+
+    // Comments belong to the full commit, so `c` is blocked on a historical version.
+    app.keys(["c"]).await;
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Warning(Warning::Unavailable(Unavailability::CommentOnVersion)))
     );
 
     app.keys(["H", "l", "j"]).await;
@@ -589,14 +593,9 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
 
     let expected = places.iter().copied().map(Some).collect_vec();
     assert_eq!(walked, expected);
+    // Past the oldest version, `[` is a quiet no-op.
     app.keys(["["]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::NoOlderVersion
-        ))) if *pressed == Key::char('[')
-    );
+    assert!(!matches!(app.notice(), Some(Notice::Warning(_))), "{:?}", app.notice());
     assert_eq!(app.selection().version, Some(places[places.len() - 1]));
 
     let mut walked = Vec::new();
@@ -614,14 +613,9 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
         .chain([None])
         .collect_vec();
     assert_eq!(walked, back);
+    // Already on the full commit, `]` is a quiet no-op.
     app.keys(["]"]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::NoNewerVersion
-        ))) if *pressed == Key::char(']')
-    );
+    assert!(!matches!(app.notice(), Some(Notice::Warning(_))), "{:?}", app.notice());
 }
 
 /// `{` goes to the version that the change since the review starts from: the reviewed one, or the oldest one of a
@@ -652,14 +646,9 @@ async fn braces_go_to_the_reviewed_version_and_back_to_the_full_commit(
 
     app.keys(["}"]).await;
     assert_eq!(app.selection().version, None);
+    // Already on the full commit, `}` is a quiet no-op.
     app.keys(["}"]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::Only(Place::Version)
-        ))) if *pressed == Key::char('}')
-    );
+    assert!(!matches!(app.notice(), Some(Notice::Warning(_))), "{:?}", app.notice());
 }
 
 /// The change since the review and the reviewed version are the same kind of version in every commit, so they stay
@@ -714,15 +703,12 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
     );
 }
 
-/// A list's items decide what the panes show, so the unreviewed list shows its item in the full commit, also when it
-/// opens while the panes show a version, and the keys that show a version work only in the panes.
+/// Version keys (`[`, `]`, `{`, `}`) work while a list is open, carrying `SinceReview` across items as in the panes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_list_shows_its_item_in_the_full_commit_and_the_version_keys_work_only_in_the_panes() {
+async fn version_keys_work_while_a_list_is_open() {
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
-    app.keys(["["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-
     app.keys(["sr"]).await;
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.selection().version, None);
     assert_eq!(
         app.selection().head.after_commit(),
@@ -733,29 +719,46 @@ async fn a_list_shows_its_item_in_the_full_commit_and_the_version_keys_work_only
     );
 
     app.keys(["["]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::Only(Place::Panes)
-        ))) if *pressed == Key::char('[')
-    );
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+
+    app.keys(["}"]).await;
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.selection().version, None);
-}
 
-/// A version that `[` awaits shows only while the panes show the commit outside lists, so a list that opens before the
-/// evolution arrives keeps showing its item in the full commit.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_version_awaited_before_a_list_opens_doesn_t_show_in_the_list() {
-    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
-
-    // Leave the commit and come back, so that the app drops its evolution, then press `[` and open the unreviewed list
-    // before a worker lists the evolution.
+    // A version awaited before a list opens arrives on the list's item when it belongs to the same commit.
+    app.keys(["<esc>"]).await;
     for code in ['k', 'j', '[', 's', 'r'] {
         app.key_ahead(KeyCode::Char(code));
     }
     app.settle().await;
-
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+}
+
+/// `u` and `U` work even while viewing a historical version, returning to the full commit where the action happened.
+#[tokio::test(flavor = "multi_thread")]
+async fn undo_works_while_viewing_a_historical_version() {
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
+    app.keys(["r"]).await;
+    let progress_after_mark = app.review_progress();
+    app.keys(["["]).await;
+    assert!(app.selection().version.is_some());
+
+    app.keys(["u"]).await;
     assert_eq!(app.selection().version, None);
+    assert_ne!(app.review_progress(), progress_after_mark);
+}
+
+/// Finishing a search while viewing `SinceReview` carries `SinceReview` onto the matched commit instead of dropping
+/// back to the full commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn finishing_a_search_carries_since_review() {
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
+
+    app.keys(["[", "sr", "/a.rs<enter>"]).await;
+    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+
+    app.keys(["<enter>", "H", "/older<enter>"]).await;
+    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 }

@@ -5,7 +5,8 @@
 //! to the node of the item at its head, so the panes show it as they show any selection, without a key to go there. The
 //! items between the cursor's anchor and its head are the list's selected items, which `r`, `cy` and `cd` act on. An
 //! item's selection depends on the item alone, so a list selects the same as it did when the user comes back to it.
-//! The keys that act on what the panes show, such as those that show a version of a commit, work only in the panes.
+//! Actions that act on the selection, such as review marks, comments, versions, settings, search and `$EDITOR`, work
+//! across both panes and lists, while pane-level navigation (`h`, `l`, `H`, `L`) works only in the panes.
 //!
 //! A list can open over another one, and "the open list" in the app means the innermost one, which the keys move.
 //! Leaving a list never moves the selection back to where it was before the list opened, so the user stays on what the
@@ -244,11 +245,6 @@ impl<'a> ListRef<'a> {
         self.kind
     }
 
-    /// The index of the item at the head of the cursor.
-    pub(crate) fn head_index(&self) -> usize {
-        self.head
-    }
-
     /// The item at the head of the cursor, unless the list is empty.
     pub(crate) fn head(&self) -> Option<ListItem> {
         self.items.get(self.head)
@@ -429,14 +425,15 @@ impl App {
         }
     }
 
-    /// Sets the selection to the node of the innermost open list's head, as far as the tree has it.
+    /// Sets the selection to the node of the innermost open list's head, as far as the tree has it, carrying any
+    /// shown evolution entry according to [`carrying_entry`](Self::carrying_entry).
     pub(super) fn select_list_head(&mut self) {
         let Some(selection) = (self.list().and_then(|list| list.head())).and_then(|item| self.item_selection(&item))
         else {
             return;
         };
 
-        self.selection = selection;
+        self.selection = self.carrying_entry(selection);
     }
 
     /// The selection of `item`: its node, as far as the tree has it, in the full commit. A comment on a range of
@@ -654,7 +651,7 @@ impl App {
         self.lists.places[ListKind::Search as usize] = place;
 
         if let Some(selection) = item.and_then(|item| self.item_selection(&item)) {
-            self.selection = selection;
+            self.selection = self.carrying_entry(selection);
         }
     }
 

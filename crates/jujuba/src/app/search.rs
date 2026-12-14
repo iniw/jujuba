@@ -1,8 +1,9 @@
 //! Search: the matches of a query in what the focused pane shows. In the stack pane it looks through the descriptions
 //! of the commits, in the files pane through the paths of the files and folders that the pane lists, in the diff pane
 //! through the lines of the entries that the files pane selects, and in the list panel through the rows of the open
-//! list. What it looks through is fixed when the search starts, as an expression that follows reloads, as the
-//! selection's range does. A query matches fuzzily, ranked as fzf ranks its matches, or as a regex.
+//! list (or the current search's scope when the search list itself is open). What it looks through is fixed when the
+//! search starts, as an expression that follows reloads, as the selection's range does. A query matches fuzzily,
+//! ranked as fzf ranks its matches, or as a regex.
 //!
 //! A worker finds the matches as the user types, and sends them as it finds them. The search prompt shows how many
 //! there are, and the panes highlight them. `enter` opens the search list at the best-ranked match of a fuzzy query, or
@@ -35,7 +36,7 @@ use repo::EntryId;
 
 use crate::{
     app::{
-        App, CommitRange, Depth, Document, DocumentKey, Effect, Inside, Keys, Nodes, OverlayState, Selection,
+        App, Comments, CommitRange, Depth, Document, DocumentKey, Effect, Inside, Keys, Nodes, OverlayState, Selection,
         lists::{ItemKey, ListItem, ListItems, ListPlace},
         models::ListRow,
         notice::Warning,
@@ -253,6 +254,10 @@ pub(crate) struct Search {
     /// The matches that the worker sent last, in `sources`.
     results: SearchResults,
 
+    /// Prefix sum of markable comment matches when `scope == SearchScope::List(ListKind::Comments)`, so `mark_scope`
+    /// checks any selection range in O(1).
+    markable_prefix: Vec<usize>,
+
     /// The revision of the matches, which changes when the worker sends new ones.
     revision: Revision,
 
@@ -263,13 +268,35 @@ pub(crate) struct Search {
 impl Search {
     /// Takes `results`, the matches that the worker found so far, and whether it found all of them, `done`. The first
     /// results of a request replace the matches of the search before it.
-    fn take_results(&mut self, results: SearchResults, done: bool) {
+    fn take_results(&mut self, results: SearchResults, done: bool, comments: &Comments) {
         if let Some(pending) = self.pending.take() {
             self.sources = pending;
         }
 
         self.is_done = done;
         self.results = results;
+        self.markable_prefix.clear();
+        if self.scope == SearchScope::List(ListKind::Comments) {
+            self.markable_prefix.reserve(self.results.matches.len() + 1);
+            let mut markable = 0;
+            self.markable_prefix.push(0);
+            for found in &self.results.matches {
+                let is_markable = self
+                    .sources
+                    .texts
+                    .get(found.source as usize)
+                    .and_then(|source| match source {
+                        Source::Item { item, .. } => item.comment(),
+                        _ => None,
+                    })
+                    .and_then(|id| comments.get(id))
+                    .is_some_and(Comments::is_markable);
+                if is_markable {
+                    markable += 1;
+                }
+                self.markable_prefix.push(markable);
+            }
+        }
         self.revision = Revision::next();
     }
 
@@ -498,11 +525,16 @@ impl App {
         }
     }
 
-    /// Opens an empty search prompt, as a regex, which searches the open list or else what the focused pane shows, and
-    /// whose up and down keys step through the history of the search.
+    /// Opens an empty search prompt, as a regex, which searches the open list (or the current search's scope while in
+    /// the search list) or else what the focused pane shows, and whose up and down keys step through the history of the
+    /// search.
     pub(super) fn open_search_prompt(&mut self) {
-        let scope = match self.list() {
-            Some(list) => SearchScope::List(list.kind()),
+        let scope = match self.list().map(|list| list.kind()) {
+            Some(ListKind::Search) => self
+                .search
+                .as_ref()
+                .map_or_else(|| self.pane_scope(), |search| search.scope.clone()),
+            Some(kind) => SearchScope::List(kind),
             None => self.pane_scope(),
         };
 
@@ -613,9 +645,7 @@ impl App {
         self.search_history.add(&query);
         let destination = match (query.kind, &scope) {
             (SearchKind::Fuzzy, _) => Destination::Best,
-            (SearchKind::Regex, SearchScope::List(_)) => {
-                Destination::FromItem(self.list().map_or(0, |list| list.head_index()))
-            }
+            (SearchKind::Regex, SearchScope::List(kind)) => Destination::FromItem(self.list_place(*kind).index),
             (SearchKind::Regex, _) => Destination::FromFocus(MatchPlace {
                 path: Step::path(self.head_node()),
                 start: 0,
@@ -747,17 +777,18 @@ impl App {
     /// Takes the matches that a worker found so far for the search request `id`, unless a newer search replaced it, and
     /// returns whether it took them. The worker found all of them if `done`.
     pub(super) fn searched(&mut self, id: u64, results: SearchResults, done: bool) -> bool {
-        if let Some(prompt) = self.search_prompt_mut()
+        let comments = &self.comments;
+        if let Some(OverlayState::Search(prompt)) = self.modes.input_mut()
             && let Preview::Search(preview) = &mut prompt.preview
             && preview.request == id
         {
-            preview.take_results(results, done);
+            preview.take_results(results, done, comments);
             return true;
         }
         let Some(search) = self.search.as_mut().filter(|search| search.request == id) else {
             return false;
         };
-        search.take_results(results, done);
+        search.take_results(results, done, comments);
 
         if done {
             self.go_to_destination();
@@ -885,6 +916,32 @@ impl App {
         self.search
             .as_ref()
             .is_some_and(|search| search.sources.document == Some(DocumentKey::Stack))
+    }
+
+    /// The scope of the last search, if there is one.
+    pub(super) fn search_scope(&self) -> Option<&SearchScope> {
+        self.search.as_ref().map(|search| &search.scope)
+    }
+
+    /// The starting stack commit index and combined document of the last search, when it searched a combined document
+    /// that is still loaded.
+    pub(super) fn search_combined_document(&self) -> Option<(usize, &Document)> {
+        let Some(DocumentKey::Combined(range)) = self.search.as_ref()?.sources.document else {
+            return None;
+        };
+
+        Some((range.first, self.document_with_key(&DocumentKey::Combined(range))?))
+    }
+
+    /// Whether any comment match in `range` of the current comments-list search is markable, in O(1).
+    pub(super) fn has_markable_in_search(&self, range: Range<usize>) -> bool {
+        let Some(search) = &self.search else {
+            return false;
+        };
+
+        range.start < range.end
+            && search.markable_prefix.get(range.end).copied().unwrap_or(0)
+                > search.markable_prefix.get(range.start).copied().unwrap_or(0)
     }
 
     /// Whether the last search looks through the comments list.
@@ -1098,14 +1155,19 @@ impl App {
             _ => pending.fingerprint(),
         });
         // The matches of `shown` stay, with the sources that they are in.
-        let (results, sources) = match shown {
-            Some(mut shown) => (mem::take(&mut shown.results), shown.sources.clone()),
+        let (results, sources, markable_prefix) = match shown {
+            Some(mut shown) => (
+                mem::take(&mut shown.results),
+                shown.sources.clone(),
+                mem::take(&mut shown.markable_prefix),
+            ),
             None => (
                 SearchResults::default(),
                 Sources {
                     document: None,
                     texts: Arc::from([]),
                 },
+                Vec::new(),
             ),
         };
 
@@ -1119,6 +1181,7 @@ impl App {
             cancel,
             is_done: false,
             results,
+            markable_prefix,
             revision: Revision::next(),
             destination: None,
             started: self.now.instant,

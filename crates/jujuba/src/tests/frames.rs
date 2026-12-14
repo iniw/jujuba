@@ -54,9 +54,8 @@ async fn every_pane_draws_at_any_size_down_to_one_cell() {
 
         app.resize(120, 40);
     };
-    // The commit, a file, a hunk, the notices of a wrap and of unmapped keys, the comment editor, the comments list and
-    // the keymaps menu. In the diff pane's settings menu, `b` works only in the stack pane and `f` isn't mapped, so
-    // ` b` and ` f` only close the menu.
+    // The commit, a file, a hunk, the notices of a wrap and of unmapped keys, the comment editor, the comments list,
+    // the base picker (` b`), an unmapped key in settings (` f`), and the keymaps menu.
     draw_all_sizes(&mut app);
 
     for keys in ["lj", "l", "j", "[", "<esc>"] {

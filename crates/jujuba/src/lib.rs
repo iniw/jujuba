@@ -22,8 +22,8 @@ pub use crate::{
     },
     app::{
         Emptied, EvolutionPlace, Focused, HighlightedRevset, HunkRef, Info, ListItem, MarkCount, Notice,
-        OpenInEditorError, Pane, Place, Pulse, ReviewTarget, SearchKind, SearchMatch, SearchQuery, SplitMode,
-        TargetError, Unavailability, ViewOptions, Warning,
+        OpenInEditorError, Pane, Pulse, ReviewTarget, SearchKind, SearchMatch, SearchQuery, SplitMode, TargetError,
+        Unavailability, ViewOptions, Warning,
     },
     commits::FileStatus,
     content::SizeLimits,

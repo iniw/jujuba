@@ -325,7 +325,7 @@ pub const NEXT_DELETED_COMMENT_COLOR: Color = Color::LightYellow;
 /// Draws the panel of `menu`, the innermost menu, or of view mode if `None`, with its keys, above the right end of the
 /// statusline. The keys that don't fit the height of the screen continue in another column.
 fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
-    let applies = |action| app.availability(action).is_ok();
+    let applies = |action| app.applies(action);
     let (overlay, name, rows) = match menu {
         Some(menu) => (
             Overlay::Menu(menu),
@@ -580,15 +580,12 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
 
 /// The hints at the end of the input's header, with the first key and label of each action, such as `esc Close`.
 fn hints(app: &App, input: Input) -> impl Iterator<Item = Field> {
-    input
-        .hints(|action| app.availability(action).is_ok())
-        .into_iter()
-        .map(|row| {
-            Field::new(
-                Kind::Hint,
-                vec![(format!("{} {}", row.keys[0], row.label()), theme::DIM)],
-            )
-        })
+    input.hints(|action| app.applies(action)).into_iter().map(|row| {
+        Field::new(
+            Kind::Hint,
+            vec![(format!("{} {}", row.keys[0], row.label()), theme::DIM)],
+        )
+    })
 }
 
 /// Draws the border of a pane in `area` in `border`, with the header of `fields` in its top border, and returns the

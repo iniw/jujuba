@@ -1,20 +1,26 @@
 //! Which actions apply in the app's state, which decides what each key means, and why the others don't.
 
-use keymap::{Action, ListKind, Menu};
+use keymap::{Action, Menu};
 
-use crate::app::{App, Depth};
+use crate::app::App;
 
 impl App {
-    /// Whether `action` makes sense in the app's state, and if not, why: the keys, the hints of the text inputs and the
-    /// `?` menu all ask it. It says whether the action has anything to act on here at all. When it applies but finds
-    /// nothing to do right now, such as nothing to review, the action warns as it runs. The hints and the `?` menu ask
-    /// it for their keys on every frame, so each answer is a cheap check of the state.
-    ///
-    /// Where several reasons hold, it gives the one about where the focus is before the one about what the panes show.
+    /// Whether `action` applies in the app's state: used by key lookup, input hints, and menus.
+    pub(crate) fn applies(&self, action: Action) -> bool {
+        match action {
+            // `enter` opens items when a list is focused and falls back to `OpenFolder` in the panes.
+            Action::GoToItems => self.list().is_some(),
+            _ => self.availability(action).is_ok(),
+        }
+    }
+
+    /// Whether `action` applies in the app's state, and if not, why. Boundary no-ops (such as `]` on the full commit,
+    /// `esc` with nothing to leave, or folder keys outside a folder) are `Ok(())` and quietly do nothing when run; only
+    /// genuine semantic blocks return `Err`. The hints and the `?` menu ask it for their keys on every frame, so each
+    /// answer is a cheap check of the state.
     pub(crate) fn availability(&self, action: Action) -> Result<(), Unavailability> {
         let shows_version = self.selection.entry().is_some();
-        let list = self.list().map(|list| list.kind());
-        let depth = self.selection.depth();
+        let in_list = self.list().is_some();
         let require = |condition: bool, reason| if condition { Ok(()) } else { Err(reason) };
 
         match action {
@@ -31,143 +37,70 @@ impl App {
             | Action::Extend
             | Action::StopExtending
             | Action::Close
+            | Action::Leave
+            | Action::GoToItems
+            | Action::OpenFolder
+            | Action::CloseFolder
+            | Action::OpenInEditor
+            | Action::Undo
+            | Action::Redo
             | Action::OpenView
-            | Action::OpenMenu(Menu::Keymaps | Menu::Lists)
+            | Action::OpenMenu(Menu::Keymaps | Menu::Lists | Menu::Settings)
             | Action::OpenList(_)
+            | Action::OpenSearchPrompt
             | Action::RunSearch
             | Action::ToggleSearchKind
+            | Action::OpenPicker(_)
             | Action::Pick
             | Action::SaveComment
             | Action::InsertNewline
             | Action::Input(_)
+            | Action::ToggleFileTree
+            | Action::CycleDiffMode
+            | Action::CycleSplitMode
             | Action::Suspend
             | Action::Quit => Ok(()),
 
-            Action::Parent | Action::Child | Action::Root | Action::Position | Action::OpenMenu(Menu::Settings) => {
-                require(list.is_none(), Unavailability::Only(Place::Panes))
+            Action::Parent | Action::Child | Action::Root | Action::Position => {
+                require(!in_list, Unavailability::InList)
             }
 
             Action::ToggleReviewed => self.mark_scope().map(drop),
-            Action::Undo
-            | Action::Redo
-            | Action::OpenMenu(Menu::Comments)
-            | Action::Comment
-            | Action::YankComments
-            | Action::DeleteComment => require(!shows_version, Unavailability::Only(Place::FullCommit)),
-
-            Action::OpenFolder | Action::CloseFolder => require(
-                list.is_none() && depth == Depth::Files,
-                Unavailability::Only(Place::FilesPane),
-            ),
-            Action::OpenInEditor => require(
-                self.modes.input().is_some() || list.is_some() || depth > Depth::Stack,
-                Unavailability::Only(Place::Files),
-            ),
-            Action::GoToItems => require(list.is_some(), Unavailability::Only(Place::List)),
-            Action::OpenSearchPrompt => require(list != Some(ListKind::Search), Unavailability::InSearchResults),
-            Action::Leave => require(list.is_some() || shows_version, Unavailability::NothingToLeave),
-            Action::OlderVersion => {
-                self.entries_availability()?;
-
-                require(self.older_entry().is_some(), Unavailability::NoOlderVersion)
-            }
-            Action::NewerVersion => {
-                self.entries_availability()?;
-
-                require(self.newer_entry().is_some(), Unavailability::NoNewerVersion)
-            }
-            Action::ReviewedVersion => self.entries_availability(),
-            Action::FullCommit => {
-                self.entries_availability()?;
-
-                require(shows_version, Unavailability::Only(Place::Version))
+            Action::OpenMenu(Menu::Comments) | Action::Comment | Action::YankComments | Action::DeleteComment => {
+                require(!shows_version, Unavailability::CommentOnVersion)
             }
 
-            Action::OpenPicker(_) => require(depth == Depth::Stack, Unavailability::Only(Place::StackPane)),
-            Action::ToggleFileTree => require(depth == Depth::Files, Unavailability::Only(Place::FilesPane)),
-            Action::CycleDiffMode | Action::CycleSplitMode => {
-                require(depth == Depth::Diff, Unavailability::Only(Place::DiffPane))
+            Action::OlderVersion | Action::NewerVersion | Action::ReviewedVersion | Action::FullCommit => {
+                self.entries_availability()
             }
         }
     }
 }
 
-/// Why an action doesn't apply in the app's state. It displays as what the statusline says after the key of the
-/// action, such as "works only in the Files pane", which tells the user where the key works.
+/// Why an action is blocked in the app's state, displayed directly in the statusline when the user presses its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
 pub enum Unavailability {
-    /// The action works only in this place.
-    #[display("works only {_0}")]
-    Only(Place),
+    /// Pane navigation (`h`, `l`, `H`, `L`) while a list is focused.
+    #[display("In a list · press `enter` to move in the panes")]
+    InList,
 
-    /// A search of the matches of a search would only find them again.
-    #[display("doesn't work in the Search list")]
-    InSearchResults,
+    /// Marks belong to the full commit rather than a historical version of it.
+    #[display("Can't mark a historical version · press `}}` for the full commit")]
+    MarkOnVersion,
 
-    /// No list is open, and the panes show the full commit.
-    #[display("has nothing to leave")]
-    NothingToLeave,
+    /// Comments belong to the full commit rather than a historical version of it.
+    #[display("Can't comment on a historical version · press `}}` for the full commit")]
+    CommentOnVersion,
 
-    /// The panes show the oldest version of the commit.
-    #[display("has no older version to go to")]
-    NoOlderVersion,
+    /// Hunks of a combined diff across several commits belong to no single commit.
+    #[display("Select one commit to mark hunks, or press `h` to mark files")]
+    MarkMultipleCommitsInDiff,
 
-    /// The panes show the full commit, which is newer than all its versions.
-    #[display("has no newer version to go to")]
-    NoNewerVersion,
+    /// Combined diff hunks or comments on them selected from a list (where `h` is unavailable).
+    #[display("Select one commit to mark hunks")]
+    MarkMultipleCommitsInList,
 
-    /// The stack is loaded and has no commits, so the selection is empty.
-    #[display("has no commits to mark")]
-    NoCommits,
-}
-
-/// Where an action works, as the statusline says it after "works only", such as "in the Files pane".
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub enum Place {
-    /// The settings of the stack pane, such as the pickers of the range under review, show only while it has the focus.
-    #[display("in the Stack pane")]
-    StackPane,
-
-    /// The folders and the tree of files are those of the files pane.
-    #[display("in the Files pane")]
-    FilesPane,
-
-    /// The settings of the diff pane, such as the diff mode, show only while it has the focus.
-    #[display("in the Diff pane")]
-    DiffPane,
-
-    /// The stack pane selects commits, which have no file to open.
-    #[display("on files")]
-    Files,
-
-    /// A list has one level, which its items are on, and no settings, which are those of the pane with the focus. The
-    /// comments menu acts on the comments of the panes' selection. The keys that show a version change what the panes
-    /// show, which a list's items decide.
-    #[display("in the panes")]
-    Panes,
-
-    /// Marks and comments belong to the full commit, so the actions on them mean nothing on a version of it.
-    #[display("on the full commit")]
-    FullCommit,
-
-    /// The action leaves a list for the items that its cursor selects.
-    #[display("in a list")]
-    List,
-
-    /// The selection is on several commits, or on none, and only one commit has versions to walk.
-    #[display("on one commit")]
-    OneCommit,
-
-    /// The diff pane shows several commits, or none, and its nodes then belong to no one commit, so they have no
-    /// marks.
-    #[display("on one commit in the Diff pane")]
-    OneCommitInDiffPane,
-
-    /// The comments list lists comments rather than what they are on, so it has nothing to mark.
-    #[display("in the panes, the Unreviewed list and the Search list")]
-    PanesUnreviewedListAndSearchResults,
-
-    /// The panes already show the full commit.
-    #[display("on a version")]
-    Version,
+    /// Versions belong to a single commit rather than a multi-commit range.
+    #[display("Select one commit to browse its versions")]
+    VersionsNeedOneCommit,
 }

@@ -88,11 +88,10 @@ async fn movements_walk_the_review_tree() {
 /// An action followed by its opposite comes back to the exact screen and state from before it, from every pane and
 /// level, in extend mode, in a list, and on one commit or several. Each pair is the keys of an action and of its
 /// opposite, after keys that lead to the state where the pair starts, if any. The test skips a pair when a key of its
-/// action changes nothing, such as `h` in the stack pane, or `space` in a list, where `space` works only in the panes,
-/// and when the whole action changes nothing, such as `space` then `b` in the files pane, where `b` works only in the
-/// stack pane and only closes the menu. In extend mode, an action that moves the focus to another pane or list closes
-/// extend mode, so `v` after its opposite opens extend mode again, on the range that stayed selected. The fixture fits
-/// in every pane, so no key scrolls one.
+/// action changes nothing, such as `h` in the stack pane or in a list, or a boundary no-op such as `backspace` outside
+/// a folder. In extend mode, an action that moves the focus to another pane or list closes extend mode, so `v` after
+/// its opposite opens extend mode again, on the range that stayed selected. The fixture fits in every pane, so no key
+/// scrolls one.
 #[rstest]
 #[case::stack_pane("j", StartingState::Normal)]
 #[case::stack_pane_several_commits("%", StartingState::Range)]

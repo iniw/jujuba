@@ -1,7 +1,6 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use keymap::Key;
 use model::{LineNumber, RepoPath, Side};
 use repo_fixture::TestRepo;
 use review::Progress;
@@ -380,9 +379,9 @@ async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {
     assert_eq!(app.selection(), before);
 }
 
-/// `r` marks the selection, so it does nothing on a range without commits, and says why.
+/// `r` marks the selection, so on a range without commits it warns that there is nothing to review.
 #[tokio::test(flavor = "multi_thread")]
-async fn r_on_a_range_without_commits_says_that_the_stack_has_none() {
+async fn r_on_a_range_without_commits_says_there_is_nothing_to_review() {
     let repo = stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_with(Options {
@@ -396,11 +395,89 @@ async fn r_on_a_range_without_commits_says_that_the_stack_has_none() {
 
     app.keys(["r"]).await;
 
+    assert_matches!(app.notice(), Some(Notice::Warning(Warning::NothingToReview)));
+}
+
+/// `r` in the comments list toggles reviewed on what the selected comment is on without leaving the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn r_in_the_comments_list_marks_the_commented_target() {
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["ljl"]).await;
+    app.write_comment("Check a.rs.").await;
+    app.keys(["sc", "r"]).await;
+
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
+    assert_eq!(app.comments().count(), 1);
+
+    // Pressing `r` again unmarks the hunk while keeping the comments list open.
+    app.keys(["r"]).await;
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(0, 1)));
+    assert_eq!(app.comments().count(), 1);
+}
+
+/// `r` on a multi-commit text comment in the comments list (or a search over it) is blocked with a list-appropriate
+/// warning (not suggesting `h`, which is blocked in lists), and `r` in a search over multi-commit files marks the
+/// matched file across every commit in the range while a search over a multi-commit diff is blocked.
+#[tokio::test(flavor = "multi_thread")]
+async fn r_in_comments_and_search_lists_handles_multi_commit_targets() {
+    let repo = stack();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // Write a comment on a line of the combined diff of both commits.
+    app.keys(["%", "l", "l"]).await;
+    app.write_comment("Combined diff note.").await;
+
+    // In the comments list and a search over it, `r` is blocked with `MarkMultipleCommitsInList`.
+    app.keys(["sc", "r"]).await;
     assert_matches!(
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::NoCommits
-        ))) if *pressed == Key::char('r')
+            Unavailability::MarkMultipleCommitsInList
+        )))
     );
+    app.keys(["/Combined<enter>", "r"]).await;
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            Unavailability::MarkMultipleCommitsInList
+        )))
+    );
+
+    // A search over multi-commit files marks the matched file in its commits, while a search over multi-commit diff
+    // blocks `r` with `MarkMultipleCommitsInList`.
+    app.keys(["<enter>", "H", "%", "l", "/b.rs<enter>", "r"]).await;
+    assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(1, 2)));
+
+    app.keys(["<enter>", "l", "/fn<enter>", "r"]).await;
+    assert_matches!(
+        app.notice(),
+        Some(Notice::Warning(Warning::Unavailable(
+            Unavailability::MarkMultipleCommitsInList
+        )))
+    );
+}
+
+/// `r` in the comments list on a multi-commit file comment follows renames so older commits' earlier paths are marked
+/// too, matching `r` in the combined files pane.
+#[tokio::test(flavor = "multi_thread")]
+async fn r_in_the_comments_list_follows_renames_on_multi_commit_file_comments() {
+    let mut repo = TestRepo::init();
+    let base = ten_lines("old");
+    let first_body = base.replace("line 2 of old", "line 2, edited");
+    let second_body = first_body.replace("line 8 of old", "line 8, renamed");
+    let trunk = repo.commit(&[], "trunk", &[("old.rs", Some(&base))]);
+    repo.set_trunk(&trunk);
+    let first = repo.commit(&[&trunk], "first", &[("old.rs", Some(&first_body))]);
+    let second = repo.commit(&[&first], "second", &[("old.rs", None), ("new.rs", Some(&second_body))]);
+    repo.edit(&second);
+
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["%", "l"]).await;
+    app.write_comment("Check renamed file.").await;
+
+    app.keys(["sc", "r"]).await;
+    assert_eq!(app.commit_progress("first"), Some(Progress::known(1, 2)));
+    assert_eq!(app.commit_progress("second"), Some(Progress::known(1, 2)));
 }

@@ -11,14 +11,16 @@ use itertools::{Either, Itertools as _, MinMaxResult};
 use keymap::ListKind;
 use model::{ChangeId, DiffMode, HunkId};
 use outline::{Key, Level, Node, Part, Tree, Within};
-use review::{ChangeMarks, FileMarks, Marks, ReviewedVersion};
+use review::{ChangeMarks, CommentId, CommentTarget, FileMarks, Marks, ReviewedVersion};
 
 use crate::{
     app::{
         App, ChangesReview, CommitRange, Depth, Effect, ListItem, ReviewProgress, RewritesRequest, StoreState,
-        StoredReview,
-        availability::{Place, Unavailability},
+        StoredReview, TargetId,
+        availability::Unavailability,
+        layout::Under,
         notice::{Emptied, Info, Notice, Warning},
+        search::SearchScope,
         text::plural,
     },
     commits::{CommitModel, DiffState, Entry, file_of},
@@ -215,6 +217,7 @@ impl App {
         let units = match scope {
             MarkScope::ListItems => Some(self.list_units()),
             MarkScope::EntriesInCommits => self.entries_in_commits(),
+            MarkScope::Selection if self.stack.is_some() && self.selection.commits().is_none() => Some(Vec::new()),
             MarkScope::Selection => self
                 .selected_in_stack()
                 .map(|nodes| nodes.nodes(&self.stack_document.tree).collect_vec()),
@@ -255,28 +258,42 @@ impl App {
         self.stop_extending();
     }
 
-    /// Where `r` takes what it marks from, or why it marks nothing: the selected items of the unreviewed list or of the
-    /// search list, the selected entries in each commit of a range of several commits, or else everything under the
-    /// part of the selection that the keys move.
+    /// Where `r` takes what it marks from, or why it is blocked: the selected items of any open list, the selected
+    /// entries in each commit of a range of several commits, or else everything under the part of the selection that
+    /// the keys move.
     ///
-    /// Nothing is marked in the comments list, which lists comments rather than what they are on. Marks belong to the
-    /// full commit, so nothing is marked on an entry of a commit either. Nothing is marked in the diff pane of several
-    /// commits, whose nodes belong to no one commit, or in a stack without commits.
+    /// Marks belong to the full commit, so nothing is marked on a historical version of a commit. Hunks of a combined
+    /// diff across several commits belong to no single commit, so they can't be marked either.
     pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
-        let list = self.list().map(|list| list.kind());
-
-        if list == Some(ListKind::Comments) {
-            return Err(Unavailability::Only(Place::PanesUnreviewedListAndSearchResults));
-        }
-
         if self.selection.entry().is_some() {
-            return Err(Unavailability::Only(Place::FullCommit));
+            return Err(Unavailability::MarkOnVersion);
         }
-        if list.is_some() {
+        if let Some(list) = self.list() {
+            let range = list.selected_range();
+            match list.kind() {
+                ListKind::Comments => {
+                    if !range.is_empty() && !self.comments.has_markable(range) {
+                        return Err(Unavailability::MarkMultipleCommitsInList);
+                    }
+                }
+                ListKind::Search => match self.search_scope() {
+                    Some(SearchScope::List(ListKind::Comments)) => {
+                        if !range.is_empty() && !self.has_markable_in_search(range) {
+                            return Err(Unavailability::MarkMultipleCommitsInList);
+                        }
+                    }
+                    Some(SearchScope::Files { version: Some(_), .. } | SearchScope::Diff { version: Some(_), .. }) => {
+                        return Err(Unavailability::MarkOnVersion);
+                    }
+                    Some(SearchScope::Diff { range, .. }) if !range.is_one() => {
+                        return Err(Unavailability::MarkMultipleCommitsInList);
+                    }
+                    _ => {}
+                },
+                ListKind::Unreviewed => {}
+            }
+
             return Ok(MarkScope::ListItems);
-        }
-        if self.stack.is_some() && self.selection.commits().is_none() {
-            return Err(Unavailability::NoCommits);
         }
 
         match (
@@ -284,7 +301,7 @@ impl App {
             self.selection.commits().map(CommitRange::is_one),
         ) {
             (Depth::Files, Some(false)) => Ok(MarkScope::EntriesInCommits),
-            (Depth::Diff, None | Some(false)) => Err(Unavailability::Only(Place::OneCommitInDiffPane)),
+            (Depth::Diff, Some(false)) => Err(Unavailability::MarkMultipleCommitsInDiff),
             _ => Ok(MarkScope::Selection),
         }
     }
@@ -434,25 +451,133 @@ impl App {
         Some(ToMark { marks, versions })
     }
 
-    /// The stack nodes that the selected unreviewed items or search matches refer to, including the entries of folders.
-    /// Matches in a combined diff or a historical version have no node in the current stack.
+    /// The stack nodes that the selected list items refer to, including the entries of folders, the targets of
+    /// comments, and the stack entries behind combined-files search matches. Matches and text comments on a combined
+    /// diff or a historical version have no node in the current stack.
     fn list_units(&self) -> Vec<Node<'_, HunkId>> {
         let Some(list) = self.list() else {
             return Vec::new();
         };
 
-        let tree = &self.stack_document.tree;
-        let part_nodes = |part: Part<'_, HunkId>| outline::Selection::part(part).nodes(tree).collect_vec();
+        fn push_part<'a>(part: Part<'a, HunkId>, out: &mut Vec<Node<'a, HunkId>>) {
+            match part {
+                Part::Node(node) => out.push(node),
+                Part::Folder(folder) => out.extend(folder.entries()),
+            }
+        }
+        let mut nodes = Vec::new();
+        let combined_files_search = matches!(self.search_scope(), Some(SearchScope::Files { version: None, .. }))
+            .then(|| self.search_combined_document())
+            .flatten();
 
-        list.selected()
-            .flat_map(|item| match self.searched_item(&item) {
-                ListItem::Unreviewed { .. } => self.item_part(&item).map(part_nodes).unwrap_or_default(),
-                ListItem::Match(found) if self.searches_stack() => {
-                    self.match_part(found).map(part_nodes).unwrap_or_default()
+        for item in list.selected() {
+            match self.searched_item(&item) {
+                ListItem::Unreviewed { .. } => {
+                    if let Some(part) = self.item_part(&item) {
+                        push_part(part, &mut nodes);
+                    }
                 }
-                ListItem::Comment(_) | ListItem::Match(_) => Vec::new(),
-            })
-            .collect()
+                ListItem::Comment(id) => self.push_comment_mark_nodes(*id, &mut nodes),
+                ListItem::Match(found) if self.searches_stack() => {
+                    if let Some(part) = self.match_part(found) {
+                        push_part(part, &mut nodes);
+                    }
+                }
+                ListItem::Match(found) => {
+                    if let Some((first, doc)) = combined_files_search
+                        && let Some(part) = self.match_part(found)
+                    {
+                        match part {
+                            Part::Node(entry) => self.push_combined_entry_nodes(doc, first, entry, &mut nodes),
+                            Part::Folder(folder) => {
+                                for entry in folder.entries() {
+                                    self.push_combined_entry_nodes(doc, first, entry, &mut nodes);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        nodes
+    }
+
+    /// Pushes the stack nodes that `r` marks for the comment `id`: every target of the comment that maps to a node in
+    /// the stack's document. Text targets on a multi-commit range belong to a combined diff rather than a single
+    /// commit, so they have no stack node to mark.
+    fn push_comment_mark_nodes<'a>(&'a self, id: CommentId, nodes: &mut Vec<Node<'a, HunkId>>) {
+        let (Some(comment), Some(indices)) = (self.comments.get(id), self.comments.indices(id)) else {
+            return;
+        };
+        let tree = &self.stack_document.tree;
+        let commit = |index: usize| tree.root().child(index);
+
+        for (target_index, target) in comment.targets.iter().enumerate() {
+            match target {
+                CommentTarget::Commits => {
+                    nodes.extend(indices.clone().filter_map(commit));
+                }
+                CommentTarget::Description { change, .. } => {
+                    if let Some(stack) = &self.stack
+                        && let Some(index) = indices.clone().find(|&index| stack.change(index) == change)
+                        && let Some(node) = self.description_node(index)
+                    {
+                        nodes.push(node);
+                    }
+                }
+                CommentTarget::Directory(key) => {
+                    for index in indices.clone() {
+                        if let Some(folder) = commit(index).and_then(|c| c.folders().find(|f| f.key() == key)) {
+                            nodes.extend(folder.entries());
+                        }
+                    }
+                }
+                CommentTarget::File { path, .. } => {
+                    let mut path = path;
+                    for index in indices.clone() {
+                        let model = &self.stack_document.commits[index];
+                        if let Ok(file_index) = model.files().binary_search_by(|file| file.path.cmp(path)) {
+                            if let Some(node) = commit(index).and_then(|c| c.child(model.file_entry(file_index))) {
+                                nodes.push(node);
+                            }
+                            if let Some(source) = &model.files()[file_index].copy_source {
+                                path = &source.path;
+                            }
+                        }
+                    }
+                }
+                CommentTarget::Text { path, .. } if comment.commits.is_one() => {
+                    let target_id = TargetId {
+                        comment: id,
+                        index: target_index,
+                    };
+                    if let Some((commit_index, under)) = self.stack_document.layout.place_of(target_id)
+                        && let Some(commit_node) = commit(commit_index)
+                    {
+                        let node = match under {
+                            Under::Entry(entry) => commit_node.child(entry),
+                            Under::Line { entry, hunk, .. } => commit_node
+                                .child(entry)
+                                .and_then(|entry| entry.child(hunk).or(Some(entry))),
+                        };
+                        if let Some(node) = node {
+                            nodes.push(node);
+                        }
+                    } else {
+                        let index = *indices.start();
+                        let model = &self.stack_document.commits[index];
+                        if let Ok(file) = model.files().binary_search_by(|file| file.path.cmp(path))
+                            && matches!(model.files()[file].diff, DiffState::Pending)
+                            && let Some(node) = commit(index).and_then(|c| c.child(model.file_entry(file)))
+                        {
+                            nodes.push(node);
+                        }
+                    }
+                }
+                CommentTarget::Text { .. } => {}
+            }
+        }
     }
 
     /// Moves the selection to the first node at its level after the selection, in review order, that isn't reviewed,

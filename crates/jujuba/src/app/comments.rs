@@ -127,6 +127,10 @@ pub(crate) struct Comments {
     /// The index of each comment of `order` in it.
     ranks: HashMap<CommentId, usize>,
 
+    /// Prefix sum of markable comments along `order` (`markable_prefix[i]` counts how many of `order[..i]` have at
+    /// least one target that `r` can mark), so `mark_scope` checks any selection range in O(1).
+    markable_prefix: Vec<usize>,
+
     /// The revision of the order, which changes when it does.
     order_revision: Revision,
 }
@@ -181,6 +185,23 @@ impl Comments {
     /// The IDs of the comments in the order of [`in_order`](Self::in_order), which are the items of the comments list.
     pub(crate) fn order(&self) -> &[CommentId] {
         &self.order
+    }
+
+    /// Whether `comment` has at least one target that `r` can mark (anything other than a text comment spanning
+    /// multiple commits, whose hunks belong to no single commit).
+    pub(crate) fn is_markable(comment: &Comment) -> bool {
+        comment.commits.is_one()
+            || comment
+                .targets
+                .iter()
+                .any(|target| !matches!(target, CommentTarget::Text { .. }))
+    }
+
+    /// Whether any comment in `range` of [`order`](Self::order) is markable, in O(1).
+    pub(crate) fn has_markable(&self, range: Range<usize>) -> bool {
+        range.start < range.end
+            && self.markable_prefix.get(range.end).copied().unwrap_or(0)
+                > self.markable_prefix.get(range.start).copied().unwrap_or(0)
     }
 
     /// The revision of [`order`](Self::order).
@@ -402,11 +423,21 @@ impl Comments {
         }
     }
 
-    /// Records the index of each comment of the order.
+    /// Records the index of each comment of the order and its markable prefix sums.
     fn rank_order(&mut self) {
         self.ranks.clear();
         self.ranks
             .extend(self.order.iter().enumerate().map(|(rank, &id)| (id, rank)));
+        self.markable_prefix.clear();
+        self.markable_prefix.reserve(self.order.len() + 1);
+        let mut markable = 0;
+        self.markable_prefix.push(0);
+        for &id in &self.order {
+            if self.get(id).is_some_and(Self::is_markable) {
+                markable += 1;
+            }
+            self.markable_prefix.push(markable);
+        }
     }
 
     /// Records that the comments on `commits` changed.

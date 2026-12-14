@@ -574,6 +574,7 @@ impl App {
     /// that it was on, or the nearest ones, as the list opens at the item that it was left on, and extends as the user
     /// did there.
     fn go_to(&mut self, place: UserPlace) {
+        self.clear_awaited_evolution();
         self.modes.close_lists();
         let selection = self.restored(&place.selection);
         self.selection = selection;

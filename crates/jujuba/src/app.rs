@@ -26,7 +26,7 @@ use crate::{
 
 use self::notice::ShownNotice;
 pub use self::{
-    availability::{Place, Unavailability},
+    availability::Unavailability,
     comment_head::HeadStatus,
     comments::TargetId,
     editor::TargetError,
@@ -874,7 +874,7 @@ impl App {
                 || self
                     .modes
                     .action(keymap::Key::from(key), self.is_extending(), |action| {
-                        self.availability(action).is_ok()
+                        self.applies(action)
                     })
                     == Some(Action::Quit));
 
@@ -913,28 +913,16 @@ impl App {
     fn press(&mut self, key: KeyEvent) {
         let Some(pressed) = self
             .modes
-            .press(key, self.is_extending(), |action| self.availability(action).is_ok())
+            .press(key, self.is_extending(), |action| self.applies(action))
         else {
             return;
         };
         let warning = match pressed {
             Pressed::Action(_) => None,
-            Pressed::Unavailable { key, ref actions } => {
-                let mut reasons = actions.iter().filter_map(|&action| self.availability(action).err());
-                // A key whose actions work in different places, such as `enter`, works in any of them.
-                let places = reasons
-                    .clone()
-                    .map(|reason| match reason {
-                        Unavailability::Only(place) => Some(place),
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>();
-
-                match places {
-                    Some(places) if places.len() > 1 => Some(Warning::OnlyIn(key, places)),
-                    _ => reasons.next().map(|reason| Warning::Unavailable(key, reason)),
-                }
-            }
+            Pressed::Unavailable { ref actions, .. } => actions
+                .iter()
+                .find_map(|&action| self.availability(action).err())
+                .map(Warning::Unavailable),
             // A text input takes every key that it doesn't map, so the overlay that doesn't map the key shows a panel.
             Pressed::Unmapped(key) if self.modes.overlay().is_some() => Some(Warning::UnmappedInPanel(key)),
             Pressed::Unmapped(key) => Some(Warning::Unmapped(key)),
