@@ -1,6 +1,5 @@
 use std::assert_matches;
 
-use crossterm::event::KeyCode;
 use itertools::Itertools as _;
 use keymap::ListKind;
 use model::RepoPath;
@@ -23,8 +22,8 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
 
     // The first items are the description and the hunk of the oldest commit, far below the newest, which the tree
     // selects.
-    for code in [KeyCode::Char('s'), KeyCode::Char('r')] {
-        app.press_checking_frames(code, &mut regressions).await;
+    for key in ["s", "r"] {
+        app.press_checking_frames(key, &mut regressions).await;
     }
 
     assert_eq!(
@@ -36,7 +35,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
         (header.kind, header.head, header.len),
         (ListKind::Unreviewed, Some(0), 24)
     );
-    app.press_checking_frames(KeyCode::Char('r'), &mut regressions).await;
+    app.press_checking_frames("r", &mut regressions).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -55,25 +54,25 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
 
     // `r` marks the item and shows the next one in its place: the description and then the hunk of the next newer
     // commit. `j` and `k` move between the items.
-    for (code, expected) in [
-        (KeyCode::Char('r'), PathStep::Description),
-        (KeyCode::Char('r'), PathStep::File(RepoPath::new("src/c01.rs"))),
-        (KeyCode::Char('r'), PathStep::Description),
-        (KeyCode::Char('r'), PathStep::File(RepoPath::new("src/c02.rs"))),
-        (KeyCode::Char('j'), PathStep::Description),
-        (KeyCode::Char('k'), PathStep::File(RepoPath::new("src/c02.rs"))),
+    for (key, expected) in [
+        ("r", PathStep::Description),
+        ("r", PathStep::File(RepoPath::new("src/c01.rs"))),
+        ("r", PathStep::Description),
+        ("r", PathStep::File(RepoPath::new("src/c02.rs"))),
+        ("j", PathStep::Description),
+        ("k", PathStep::File(RepoPath::new("src/c02.rs"))),
     ] {
-        app.press_checking_frames(code, &mut regressions).await;
+        app.press_checking_frames(key, &mut regressions).await;
         assert_eq!(
             app.selection().head.after_commit(),
             [expected, PathStep::Hunk { index: 0, count: 1 }],
-            "after {code:?}"
+            "after {key:?}"
         );
     }
 
     // `enter` goes to the items: the tree selects the item, and the panes stay, so `j` goes on from there.
     let before_diff_first = app.diff_pane().frame().first;
-    app.press_checking_frames(KeyCode::Enter, &mut regressions).await;
+    app.press_checking_frames("<enter>", &mut regressions).await;
     assert_eq!(app.diff_pane().frame().first, before_diff_first);
     assert_eq!(
         app.selection().head.after_commit(),
@@ -260,10 +259,8 @@ async fn cd_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose
     let mut repo = stack();
     let second = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl"]).await;
-    app.write_comment("On c.").await;
-    app.keys(["Hjljl"]).await;
-    app.write_comment("On b.").await;
+    app.keys(["ljl", "cc", "On c.", "<enter>", "Hjljl", "cc", "On b.", "<enter>"])
+        .await;
     // The list's cursor is on its second comment, and the agent abandons the commit of the first.
     app.keys(["scjsr"]).await;
     repo.abandon(&second);
@@ -291,13 +288,22 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     repo.edit(&second);
     let mut app = TestApp::launch(repo.root()).await;
     // A comment on the hunk of each commit, and one on the second commit.
-    app.keys(["kljl"]).await;
-    app.write_comment("On b.").await;
-    app.keys(["H"]).await;
-    app.write_comment("On the second.").await;
-    app.keys(["jljl"]).await;
-    app.write_comment("On a.").await;
-    app.keys(["H"]).await;
+    app.keys([
+        "kljl",
+        "cc",
+        "On b.",
+        "<enter>",
+        "H",
+        "cc",
+        "On the second.",
+        "<enter>",
+        "jljl",
+        "cc",
+        "On a.",
+        "<enter>",
+        "H",
+    ])
+    .await;
     repo.abandon(&first);
     app.wait_until_state(|app| app.commit_progress("first").is_none()).await;
     app.keys(["sc"]).await;
@@ -318,9 +324,7 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
 async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone_action() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljll"]).await;
-    app.write_comment("Keep me.").await;
-    app.keys(["srsccduj"]).await;
+    app.keys(["ljll", "cc", "Keep me.", "<enter>", "srsccduj"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
@@ -371,8 +375,7 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     );
 
     // `cc` comments on the description, which the list selected, once the list is left.
-    app.keys(["<enter>"]).await;
-    app.write_comment("Say why.").await;
+    app.keys(["<enter>", "cc", "Say why.", "<enter>"]).await;
     assert!(app.comments().any(|model| {
         matches!(model.comment.targets.first(), CommentTarget::Description { .. })
             && model.comment.body.as_ref() == "Say why."

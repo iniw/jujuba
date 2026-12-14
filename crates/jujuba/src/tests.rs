@@ -174,24 +174,18 @@ impl TestApp {
         S: AsRef<str>,
     {
         for group in keys {
-            for (code, modifiers) in parse_keys(group.as_ref()) {
-                self.send_key(code, modifiers);
-            }
-
+            self.keys_ahead(group.as_ref());
             self.settle().await;
         }
     }
 
-    /// Presses `code`, such as [`KeyCode::Esc`], and waits until the app is idle.
-    pub async fn key(&mut self, code: KeyCode) {
-        self.send_key(code, KeyModifiers::NONE);
-        self.settle().await;
-    }
-
-    /// Presses `character` with control held, such as `ctrl-r`, and waits until the app is idle.
-    pub async fn ctrl(&mut self, character: char) {
-        self.send_key(KeyCode::Char(character), KeyModifiers::CONTROL);
-        self.settle().await;
+    /// Presses `keys` without waiting until the app is idle, as when the user types ahead.
+    ///
+    /// Uses the same Neovim-style key syntax as [`keys`](Self::keys).
+    pub fn keys_ahead(&mut self, keys: &str) {
+        for (code, modifiers) in parse_keys(keys) {
+            self.send_key(code, modifiers);
+        }
     }
 
     /// Clicks the first place on the screen that shows `text`, and waits until the app is idle.
@@ -491,11 +485,6 @@ impl TestApp {
             .collect()
     }
 
-    /// Presses `code` without waiting until the app is idle, as when the user types ahead.
-    pub fn key_ahead(&mut self, code: KeyCode) {
-        self.send_key(code, KeyModifiers::NONE);
-    }
-
     /// Handles the events that arrive, but holds back those that `hold` accepts, until an event arrives that `last`
     /// accepts, and returns the held events, oldest first.
     pub async fn hold_events(
@@ -554,13 +543,6 @@ impl TestApp {
         app.settle().await;
 
         app
-    }
-
-    /// Marks every commit of `series` as reviewed, from the oldest commit, where the start is, which leaves the selection
-    /// on the working-copy commit.
-    pub async fn review_the_series(&mut self) {
-        self.keys(["rrrr"]).await;
-        assert_eq!(self.review_progress(), Progress::known(10, 10));
     }
 
     /// The comments that the store holds for the app with the state directory `state_dir`.
@@ -648,11 +630,6 @@ impl TestApp {
                 _ => Vec::new(),
             })
             .collect()
-    }
-
-    /// Writes the comment `body` on the selection.
-    pub async fn write_comment(&mut self, body: &str) {
-        self.keys(["cc", body, "<enter>"]).await;
     }
 
     /// Closes this session and starts a new one in the workspace at `root`, with the state directory `state_dir` where
@@ -822,7 +799,7 @@ impl TestApp {
         }
     }
 
-    pub(super) fn send_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+    fn send_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
         self.handle(Event::Terminal(TerminalEvent::Key(KeyEvent::new(code, modifiers))));
     }
 
@@ -993,27 +970,38 @@ pub struct Pane {
 /// The size of the screen, in columns and rows.
 pub const SIZE: (u16, u16) = (120, 30);
 
-/// Splits a Neovim-style key sequence into `(KeyCode, KeyModifiers)` pairs.
-pub(super) fn parse_keys(keys: &str) -> Vec<(KeyCode, KeyModifiers)> {
-    let mut parsed = Vec::new();
-    let mut rest = keys;
-    while let Some(character) = rest.chars().next() {
-        if character == '<' {
-            let end = rest
-                .find('>')
-                .unwrap_or_else(|| panic!("unterminated key token in {keys:?}"));
-            parsed.push(parse_key_token(&rest[1..end]));
-            rest = &rest[end + 1..];
+/// Splits a Neovim-style key sequence into individual key tokens (plain characters or `<...>` tokens).
+pub(super) fn split_keys(mut keys: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        let character = keys.chars().next()?;
+        let len = if character == '<' {
+            keys.find('>')
+                .unwrap_or_else(|| panic!("unterminated key token in {keys:?}"))
+                + 1
         } else {
-            parsed.push((KeyCode::Char(character), KeyModifiers::NONE));
-            rest = &rest[character.len_utf8()..];
-        }
-    }
+            character.len_utf8()
+        };
+        let (token, rest) = keys.split_at(len);
+        keys = rest;
 
-    parsed
+        Some(token)
+    })
 }
 
-/// Parses the contents of a `<...>` key token, such as `esc`, `enter` or `c-z`.
+/// Splits a Neovim-style key sequence into `(KeyCode, KeyModifiers)` pairs.
+fn parse_keys(keys: &str) -> impl Iterator<Item = (KeyCode, KeyModifiers)> + '_ {
+    split_keys(keys).map(
+        |token| match token.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+            Some(name) => parse_key_token(name),
+            None => (
+                KeyCode::Char(token.chars().next().expect("a non-empty key token")),
+                KeyModifiers::NONE,
+            ),
+        },
+    )
+}
+
+/// Parses the contents of a `<...>` key token, such as `esc`, `enter`, `s-left` or `c-z`.
 fn parse_key_token(token: &str) -> (KeyCode, KeyModifiers) {
     let lower = token.to_ascii_lowercase();
 
@@ -1028,6 +1016,10 @@ fn parse_key_token(token: &str) -> (KeyCode, KeyModifiers) {
         "down" => (KeyCode::Down, KeyModifiers::NONE),
         "left" => (KeyCode::Left, KeyModifiers::NONE),
         "right" => (KeyCode::Right, KeyModifiers::NONE),
+        "s-up" => (KeyCode::Up, KeyModifiers::SHIFT),
+        "s-down" => (KeyCode::Down, KeyModifiers::SHIFT),
+        "s-left" => (KeyCode::Left, KeyModifiers::SHIFT),
+        "s-right" => (KeyCode::Right, KeyModifiers::SHIFT),
         "home" => (KeyCode::Home, KeyModifiers::NONE),
         "end" => (KeyCode::End, KeyModifiers::NONE),
         "pageup" => (KeyCode::PageUp, KeyModifiers::NONE),

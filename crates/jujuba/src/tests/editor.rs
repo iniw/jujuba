@@ -71,12 +71,10 @@ async fn an_externally_edited_query_refreshes_the_search_preview() {
 async fn editing_externally_keeps_the_text_inputs_yank_buffer() {
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ccabc"]).await;
-    app.send_key(KeyCode::Left, KeyModifiers::SHIFT);
-    app.ctrl('x').await;
+    app.keys(["ccabc", "<s-left>", "<c-x>"]).await;
 
     finish_text_edit(&mut app, "xy");
-    app.ctrl('y').await;
+    app.keys(["<c-y>"]).await;
 
     let editor = app.comment_editor().expect("the comment editor stays open");
     assert_eq!(editor.textarea.lines(), ["xyc"]);
@@ -211,7 +209,7 @@ async fn o_locates_the_selection_in_the_working_copy(
     )
     .unwrap();
 
-    app.key_ahead(KeyCode::Char('o'));
+    app.keys_ahead("o");
     app.hold_events(
         |event| matches!(event, Event::StackLoaded(_)),
         |event| matches!(event, Event::OpenChecked(_)),

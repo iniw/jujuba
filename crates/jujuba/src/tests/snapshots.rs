@@ -43,8 +43,7 @@ async fn the_lists() {
     app.keys(["sr"]).await;
     insta::assert_snapshot!("unreviewed_list", app.screen());
 
-    app.keys(["<esc>", "H", "l", "j", "l"]).await;
-    app.write_comment("Why 2?").await;
+    app.keys(["<esc>", "H", "l", "j", "l", "cc", "Why 2?", "<enter>"]).await;
     app.keys(["sc"]).await;
     insta::assert_snapshot!("comments_list", app.screen());
 

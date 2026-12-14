@@ -1,6 +1,5 @@
 use std::assert_matches;
 
-use crossterm::event::KeyCode;
 use itertools::Itertools as _;
 use keymap::ListKind;
 use repo_fixture::TestRepo;
@@ -8,7 +7,7 @@ use review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, parse_keys, support::*};
+use super::{TestApp, support::*};
 use crate::{
     Event, Focused, Notice, Options, Pane, ReviewRange,
     models::{DiffItem, PaneModel, PathStep},
@@ -25,7 +24,7 @@ async fn marks_and_comments_survive_a_restart() {
         "l", "j", "l", "r",
     ])
     .await;
-    app.write_comment("Rename it.").await;
+    app.keys(["cc", "Rename it.", "<enter>"]).await;
     let app = app.restart(repo.root(), state_dir.path()).await;
 
     assert_eq!(app.review_progress(), Progress::known(1, 3));
@@ -179,7 +178,7 @@ async fn a_key_before_the_first_unreviewed_item_is_known_ends_the_start() {
     assert_eq!(app.selection().head.commit(), Some(&newest));
 
     // `l` enters the newest commit.
-    app.key_ahead(KeyCode::Char('l'));
+    app.keys_ahead("l");
     for event in held {
         app.handle(event);
     }
@@ -195,10 +194,7 @@ async fn a_list_opened_before_the_stack_shows_selects_its_item() {
     let repo = stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
-    for (code, _) in parse_keys("sr") {
-        app.key_ahead(code);
-    }
-    app.settle().await;
+    app.keys(["sr"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(
@@ -215,7 +211,7 @@ async fn a_review_that_fails_to_load_leaves_the_database_as_it_was() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys(["ljll"]).await;
-    app.write_comment("Before.").await;
+    app.keys(["cc", "Before.", "<enter>"]).await;
     app.close().await;
     // Without the table of the description marks, the store opens, but the review fails to load.
     let pool = sqlx::SqlitePool::connect_with(
@@ -233,7 +229,7 @@ async fn a_review_that_fails_to_load_leaves_the_database_as_it_was() {
     assert_matches!(app.notice(), Some(Notice::Error(_)));
     assert_eq!(app.comments().count(), 0);
     app.keys(["ljll"]).await;
-    app.write_comment("After.").await;
+    app.keys(["cc", "After.", "<enter>"]).await;
     app.close().await;
 
     let saved = TestApp::saved_comments(state_dir.path()).await;

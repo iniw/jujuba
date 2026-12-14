@@ -248,7 +248,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
 
     // A comment on the added line shows under its row.
-    app.write_comment("Why 2?").await;
+    app.keys(["cc", "Why 2?", "<enter>"]).await;
     let lines = app.diff_pane().lines().collect_vec();
     let added_row = lines.iter().position(|line| {
         matches!(

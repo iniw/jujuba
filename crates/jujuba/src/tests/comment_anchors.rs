@@ -20,11 +20,18 @@ async fn a_comment_on_text_of_a_range_is_listed_after_a_restart() {
     let repo = stack();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys(["zg<esc>vze<esc>lll"]).await;
-    app.write_comment("On a line of two commits.").await;
-    app.keys(["Hzg<esc>"]).await;
-    app.write_comment("On one commit.").await;
-    app.keys(["sc"]).await;
+    app.keys([
+        "zg<esc>vze<esc>lll",
+        "cc",
+        "On a line of two commits.",
+        "<enter>",
+        "Hzg<esc>",
+        "cc",
+        "On one commit.",
+        "<enter>",
+        "sc",
+    ])
+    .await;
     assert_eq!(app.list_panel().header().len, 2);
     app.keys(["<esc>"]).await;
     let mut app = app.restart(repo.root(), state_dir.path()).await;
@@ -41,9 +48,8 @@ async fn a_comment_located_in_an_older_stack_is_located_again_in_the_newer_one()
     let repo = two_hunks();
     let mut app = TestApp::launch(repo.root()).await;
     // From the commit to the file, its second hunk, and the hunk's fifth row, the added line `eighteen`.
-    app.keys(["ljljljjjj"]).await;
-    app.write_comment("Spell it out.").await;
-    app.keys(["sc<enter>"]).await;
+    app.keys(["ljljljjjj", "cc", "Spell it out.", "<enter>", "sc<enter>"])
+        .await;
     assert!(
         app.list_panel()
             .lines()
@@ -89,11 +95,18 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
     let repo = one_file("f", &ten_lines("f"));
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys(["ljlljj"]).await;
-    app.write_comment("Moves down.").await;
-    app.keys(["jjjj"]).await;
-    app.write_comment("Goes away.").await;
-    app.keys(["sc"]).await;
+    app.keys([
+        "ljlljj",
+        "cc",
+        "Moves down.",
+        "<enter>",
+        "jjjj",
+        "cc",
+        "Goes away.",
+        "<enter>",
+        "sc",
+    ])
+    .await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     assert!(
         rows.iter().any(|row| row.contains("open f:3")) && rows.iter().any(|row| row.contains("open f:7")),
@@ -144,8 +157,8 @@ async fn a_comment_on_a_token_follows_it_when_the_agent_edits_its_line() {
     let repo = two_files();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys(["ljllljj"]).await;
-    app.write_comment("Name it after what it does.").await;
+    app.keys(["ljllljj", "cc", "Name it after what it does.", "<enter>"])
+        .await;
 
     repo.write("a.rs", "pub fn a(x: u8) {}\n");
     app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "pub fn a(x: u8) {}"))
@@ -190,9 +203,7 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
     // A comment on the file, from the commit to its first file.
-    app.keys(["lj"]).await;
-    app.write_comment("Keep this file?").await;
-    app.keys(["sc<enter>"]).await;
+    app.keys(["lj", "cc", "Keep this file?", "<enter>", "sc<enter>"]).await;
 
     let shows_renamed = |app: &TestApp, from: &str, to: &str| {
         let diff = app.diff_pane();
@@ -260,9 +271,7 @@ async fn comments_follow_a_file_that_the_commit_adds_to_another_path() {
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
     // A comment on the file's first line, from the commit, which the comments list shows in the list panel.
-    app.keys(["ljll"]).await;
-    app.write_comment("Why this line?").await;
-    app.keys(["sc<enter>"]).await;
+    app.keys(["ljll", "cc", "Why this line?", "<enter>", "sc<enter>"]).await;
     assert!(
         app.list_panel()
             .lines()
@@ -321,9 +330,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // Up from the oldest commit, where the start is, to the hunk of `a.rs` in `commented`. Then send the comment.
-    app.keys(["kkkkkljl"]).await;
-    app.write_comment("Why 1?").await;
-    app.keys(["sc%cy<enter>"]).await;
+    app.keys(["kkkkkljl", "cc", "Why 1?", "<enter>", "sc%cy<enter>"]).await;
     app.close().await;
 
     repo.rewrite(
@@ -361,7 +368,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
         "ll", "j",
     ])
     .await;
-    app.write_comment("Why Y18?").await;
+    app.keys(["cc", "Why Y18?", "<enter>"]).await;
     let shows_inline = |app: &TestApp| {
         app.diff_pane().lines().any(|line| {
             matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Why Y18?")
@@ -409,8 +416,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     };
 
     // The newest and the middle commit, then the file `m`.
-    app.keys(["zg<esc>vj<esc>l"]).await;
-    app.write_comment("Why m?").await;
+    app.keys(["zg<esc>vj<esc>l", "cc", "Why m?", "<enter>"]).await;
     assert!(shows_in_files(&app));
 
     // All three commits.
@@ -445,8 +451,7 @@ async fn an_abandoned_end_of_a_comment_s_range_steps_inward() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // A comment on all three commits.
-    app.keys(["zg<esc>vjj<esc>"]).await;
-    app.write_comment("Why?").await;
+    app.keys(["zg<esc>vjj<esc>", "cc", "Why?", "<enter>"]).await;
 
     repo.abandon(&repo.find("newest"));
     app.wait_until_state(|app| app.commit_progress("newest").is_none())
@@ -471,8 +476,7 @@ async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
     let head = repo.commit(&[&source], "working copy", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl"]).await;
-    app.write_comment("Replace this value.").await;
+    app.keys(["ljl", "cc", "Replace this value.", "<enter>"]).await;
     assert!(!app.comments().next().unwrap().is_outdated);
 
     repo.write("f", "inserted\noriginal\n");
@@ -488,9 +492,7 @@ async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
     let is_head_check = |event: &Event| matches!(event, Event::CommentHeadChecked { .. });
     let held = app.hold_events(is_head_check, is_head_check).await;
     assert!(app.diff_texts().iter().any(|line| line.text == "original"));
-    for key in ['s', 'c', 'c', 'y'] {
-        app.key_ahead(crate::tests::KeyCode::Char(key));
-    }
+    app.keys_ahead("sccy");
     assert!(app.yanked().is_empty());
     for event in held {
         app.handle(event);
@@ -562,8 +564,7 @@ async fn a_live_rename_at_the_head_keeps_the_comment_current(#[case] before: Str
     let head = repo.commit(&[&source], "head", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl"]).await;
-    app.write_comment("Keep this wording.").await;
+    app.keys(["ljl", "cc", "Keep this wording.", "<enter>"]).await;
     std::fs::rename(repo.root().join("f"), repo.root().join("g")).unwrap();
     app.wait_for_event(|event| matches!(event, Event::CommentHeadChecked { .. }))
         .await;
@@ -585,9 +586,8 @@ async fn a_shared_comment_is_reconciled_after_undo_redo_squash_and_restart() {
     repo.edit(&head);
     let state = TempDir::new().unwrap();
     let mut app = TestApp::launch_in(repo.root(), state.path()).await;
-    app.keys(["ljvjlvjj"]).await;
-    app.write_comment("These outputs should agree.").await;
-    app.keys(["sccy<esc>"]).await;
+    app.keys(["ljvjlvjj", "cc", "These outputs should agree.", "<enter>", "sccy<esc>"])
+        .await;
     let id = app.comments().next().unwrap().comment.id;
     let count = |app: &TestApp| app.state().comment_outdated_count(id);
     assert_eq!(count(&app), 0);
@@ -628,8 +628,7 @@ async fn a_comment_stays_in_the_list_when_its_file_moves_to_another_commit() {
     let head = repo.commit(&[&source], "head", &[]);
     repo.edit(&head);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl"]).await;
-    app.write_comment("Explain this value.").await;
+    app.keys(["ljl", "cc", "Explain this value.", "<enter>"]).await;
     let id = app.comments().next().unwrap().comment.id;
 
     // Move the file's addition from the source commit to its child, keeping both changes.

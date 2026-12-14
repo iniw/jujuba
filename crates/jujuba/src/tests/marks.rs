@@ -325,9 +325,7 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // Yanks a comment on the line of `a.rs`, then marks its hunk and the hunk of `b.rs`.
-    app.keys(["ljll"]).await;
-    app.write_comment("Sent.").await;
-    app.keys(["sccy<enter>hrr"]).await;
+    app.keys(["ljll", "cc", "Sent.", "<enter>", "sccy<enter>hrr"]).await;
     // The review progress and the number of comments.
     let reviewed = |app: &TestApp| {
         (
@@ -404,9 +402,7 @@ async fn r_in_the_comments_list_marks_the_commented_target() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(["ljl"]).await;
-    app.write_comment("Check a.rs.").await;
-    app.keys(["sc", "r"]).await;
+    app.keys(["ljl", "cc", "Check a.rs.", "<enter>", "sc", "r"]).await;
 
     assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
     assert_eq!(app.comments().count(), 1);
@@ -426,8 +422,7 @@ async fn r_in_comments_and_search_lists_handles_multi_commit_targets() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // Write a comment on a line of the combined diff of both commits.
-    app.keys(["%", "l", "l"]).await;
-    app.write_comment("Combined diff note.").await;
+    app.keys(["%", "l", "l", "cc", "Combined diff note.", "<enter>"]).await;
 
     // In the comments list and a search over it, `r` is blocked with `MarkMultipleCommitsInList`.
     app.keys(["sc", "r"]).await;
@@ -474,8 +469,7 @@ async fn r_in_the_comments_list_follows_renames_on_multi_commit_file_comments() 
     repo.edit(&second);
 
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["%", "l"]).await;
-    app.write_comment("Check renamed file.").await;
+    app.keys(["%", "l", "cc", "Check renamed file.", "<enter>"]).await;
 
     app.keys(["sc", "r"]).await;
     assert_eq!(app.commit_progress("first"), Some(Progress::known(1, 2)));

@@ -1,6 +1,5 @@
 use std::assert_matches;
 
-use crossterm::event::KeyCode;
 use diff::RowKind;
 use indoc::indoc;
 use itertools::Itertools as _;
@@ -313,7 +312,7 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
     // when `r` marks it.
     repo.write("a.rs", "fn a() { changed(); }\n");
     let held = app.reload_holding_diffs().await;
-    app.key_ahead(KeyCode::Char('r'));
+    app.keys_ahead("r");
 
     for event in held {
         app.handle(event);
@@ -440,7 +439,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     let mut app = TestApp::launch(repo.root()).await;
     // The reviewer writes a comment on the older commit's hunk, marks every commit, and sends the comment.
     app.keys(["l", "j", "l"]).await;
-    app.write_comment("Spell out the number.").await;
+    app.keys(["cc", "Spell out the number.", "<enter>"]).await;
     app.keys(["H", "%", "r"]).await;
     assert_eq!(app.review_progress(), Progress::known(4, 4));
     app.keys(["sc", "%", "cy"]).await;
@@ -727,11 +726,7 @@ async fn version_keys_work_while_a_list_is_open() {
     assert_eq!(app.selection().version, None);
 
     // A version awaited before a list opens arrives on the list's item when it belongs to the same commit.
-    app.keys(["<esc>"]).await;
-    for code in ['k', 'j', '[', 's', 'r'] {
-        app.key_ahead(KeyCode::Char(code));
-    }
-    app.settle().await;
+    app.keys(["<esc>", "kj[sr"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
 }

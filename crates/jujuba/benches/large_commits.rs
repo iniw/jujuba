@@ -63,11 +63,7 @@ fn search_a_large_diff(bencher: Bencher) {
     bencher
         .with_inputs(|| {
             let mut harness = harness.borrow_mut();
-            runtime.block_on(async {
-                harness.key(KeyCode::Backspace).await;
-                harness.key(KeyCode::Backspace).await;
-                harness.keys(["v"]).await;
-            });
+            runtime.block_on(harness.keys(["<bs>", "<bs>", "v"]));
             harness.handle(key(KeyCode::Char('a')));
 
             runtime.block_on(harness.next_result())

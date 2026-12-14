@@ -62,11 +62,18 @@ async fn r_keeps_the_comments_under_what_it_marks(
 async fn open_and_yanked_comments(repo: &TestRepo) -> TestApp {
     let mut app = TestApp::launch(repo.root()).await;
     // The comments list has the comment on the whole file first, and yanks the one on the line.
-    app.keys(["lj"]).await;
-    app.write_comment("On the file.").await;
-    app.keys(["ll"]).await;
-    app.write_comment("On the line.").await;
-    app.keys(["scjcy<esc>"]).await;
+    app.keys([
+        "lj",
+        "cc",
+        "On the file.",
+        "<enter>",
+        "ll",
+        "cc",
+        "On the line.",
+        "<enter>",
+        "scjcy<esc>",
+    ])
+    .await;
     assert!(
         app.comments()
             .any(|model| model.comment.body.as_ref() == "On the line." && model.comment.yanked)
@@ -80,9 +87,7 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
     let repo = two_files();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys(["ljll"]).await;
-    app.write_comment("Keep me.").await;
-    app.keys(["sccycd"]).await;
+    app.keys(["ljll", "cc", "Keep me.", "<enter>", "sccycd"]).await;
     assert_eq!(app.list_panel().header().len, 0);
 
     // From the tree, `u` goes back to the comments list, on the comment.
@@ -129,11 +134,9 @@ async fn cd_deletes_the_comments_on_the_selection_and_below_it_before_those_abov
 ) {
     let repo = one_file("f", &ten_lines("f"));
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl"]).await;
-    app.write_comment("On the hunk.").await;
+    app.keys(["ljl", "cc", "On the hunk.", "<enter>"]).await;
     // The line 3, or with `keys`, its first token.
-    app.keys(["ljj", keys]).await;
-    app.write_comment(body).await;
+    app.keys(["ljj", keys, "cc", body, "<enter>"]).await;
     // The hunk, or the line.
     app.keys(["h"]).await;
 
@@ -157,12 +160,21 @@ async fn cd_in_the_files_pane_deletes_only_the_comment_on_the_selected_row() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
     // The folder `a/`, the file `x.rs` in it, and the line of the file `y.rs` after it.
-    app.keys(["ljjj"]).await;
-    app.write_comment("On a.").await;
-    app.keys(["j"]).await;
-    app.write_comment("On x.").await;
-    app.keys(["jll"]).await;
-    app.write_comment("On y's line.").await;
+    app.keys([
+        "ljjj",
+        "cc",
+        "On a.",
+        "<enter>",
+        "j",
+        "cc",
+        "On x.",
+        "<enter>",
+        "jll",
+        "cc",
+        "On y's line.",
+        "<enter>",
+    ])
+    .await;
 
     let bodies = |app: &TestApp| {
         app.comments()
@@ -201,9 +213,8 @@ async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
     // The removed lines 6 to 16, after the three lines of context.
-    app.keys(["ljlljjjvjjjjjjjjjj"]).await;
-    app.write_comment("Across.").await;
-    app.keys(["<esc>"]).await;
+    app.keys(["ljlljjjvjjjjjjjjjj", "cc", "Across.", "<enter>", "<esc>"])
+        .await;
 
     // The agent changes the lines 7 to 15 back, which leaves a hunk for each of the lines 6 and 16, and the comment
     // shows under the removed line 16, in the second hunk.
@@ -254,9 +265,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     let mut repo = one_file("a.rs", "fn a() {}\n");
     let commit = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljll"]).await;
-    app.write_comment("Name it better.").await;
-    app.keys(["sccycd"]).await;
+    app.keys(["ljll", "cc", "Name it better.", "<enter>", "sccycd"]).await;
     assert_eq!(app.list_panel().header().len, 0);
 
     // The agent adds a line above the line of the comment, which changes the hunk.

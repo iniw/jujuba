@@ -4,7 +4,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::KeyCode;
 use indoc::formatdoc;
 use itertools::Itertools as _;
 use model::RepoPath;
@@ -259,14 +258,13 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
             |event| matches!(event, Event::StackLoaded(loaded) if loaded.is_ok()),
         )
         .await;
-    app.key_ahead(KeyCode::Char('v'));
-    app.key_ahead(KeyCode::Char('k'));
+    app.keys_ahead("vk");
 
     for event in held {
         app.handle(event);
     }
 
-    app.key_ahead(KeyCode::Char('j'));
+    app.keys_ahead("j");
     app.settle().await;
 
     app.keys([

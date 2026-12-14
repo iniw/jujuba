@@ -20,9 +20,7 @@ async fn s_c_percent_c_y_c_d_yanks_the_comments_as_markdown_and_clears_them() {
     let change = repo.working_copy().change_id();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(["ljll"]).await;
-    app.write_comment("Why not a macro?").await;
-    app.keys(["sc%cycd"]).await;
+    app.keys(["ljll", "cc", "Why not a macro?", "<enter>", "sc%cycd"]).await;
 
     let id: &str = change.as_ref();
     assert_eq!(
@@ -45,8 +43,7 @@ async fn ce_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     for (keys, body) in [("ljll", "first"), ("hhjll", "second")] {
-        app.keys([keys]).await;
-        app.write_comment(body).await;
+        app.keys([keys, "cc", body, "<enter>"]).await;
     }
 
     // Top-level `y` and `d` aren't mapped anywhere.
@@ -97,9 +94,8 @@ async fn ce_in_the_comments_list_edits_the_selected_comment() {
     assert!(app.comment_editor().is_none());
 
     // Write a comment, edit it from the comments list, then yank it and reopen it via `ce`.
-    app.keys(["<esc>ljll"]).await;
-    app.write_comment("first").await;
-    app.keys(["scce", " edited", "<enter>"]).await;
+    app.keys(["<esc>ljll", "cc", "first", "<enter>", "scce", " edited", "<enter>"])
+        .await;
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["first edited"]
@@ -119,8 +115,8 @@ async fn a_comment_on_a_token_shows_under_its_line_and_marks_the_token() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // From the commit to the line of `a.rs`, and its third token, the name `a`.
-    app.keys(["ljllljj"]).await;
-    app.write_comment("Name it after what it does.").await;
+    app.keys(["ljllljj", "cc", "Name it after what it does.", "<enter>"])
+        .await;
 
     let lines = app.diff_pane().lines().collect_vec();
     let row = lines
@@ -154,8 +150,7 @@ async fn a_comment_on_tokens_of_two_lines_shows_under_the_second_and_marks_the_t
 
     // From the commit to the first line of `r.rs` and its token `x`, and in extend mode to the next line and its token
     // `y`.
-    app.keys(["ljllljjvhjljj"]).await;
-    app.write_comment("Swap these.").await;
+    app.keys(["ljllljjvhjljj", "cc", "Swap these.", "<enter>"]).await;
 
     let lines = app.diff_pane().lines().collect_vec();
     let second = lines
@@ -186,8 +181,8 @@ async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column() {
     let repo = two_files();
     let change = repo.working_copy().change_id();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljllljj"]).await;
-    app.write_comment("Name it after what it does.").await;
+    app.keys(["ljllljj", "cc", "Name it after what it does.", "<enter>"])
+        .await;
 
     app.keys(["sc%cy"]).await;
 
@@ -239,7 +234,7 @@ async fn ce_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: 
         keys, "vjj",
     ])
     .await;
-    app.write_comment("On the three.").await;
+    app.keys(["cc", "On the three.", "<enter>"]).await;
     // Out of extend mode, `k` moves from the head, the third line or commit, to the second one.
     app.keys(["vkce"]).await;
     let editor = app.comment_editor().expect("the comment editor is open");
@@ -260,18 +255,31 @@ async fn ce_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: 
 async fn cy_yanks_the_comments_that_cd_deletes_one_per_press(#[case] keys: &str, #[case] reached: &[&str]) {
     let repo = one_file("f", &ten_lines("f"));
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["lj"]).await;
-    app.write_comment("On the file.").await;
-    app.keys(["l"]).await;
-    app.write_comment("On the hunk.").await;
+    app.keys([
+        "lj",
+        "cc",
+        "On the file.",
+        "<enter>",
+        "l",
+        "cc",
+        "On the hunk.",
+        "<enter>",
+    ])
+    .await;
     // The line 3, and its first token.
-    app.keys(["ljj"]).await;
-    app.write_comment("On line 3.").await;
-    app.keys(["l"]).await;
-    app.write_comment("On a token.").await;
+    app.keys([
+        "ljj",
+        "cc",
+        "On line 3.",
+        "<enter>",
+        "l",
+        "cc",
+        "On a token.",
+        "<enter>",
+    ])
+    .await;
     // The line 4.
-    app.keys(["hj"]).await;
-    app.write_comment("On line 4.").await;
+    app.keys(["hj", "cc", "On line 4.", "<enter>"]).await;
     let all = [
         "On the file.",
         "On the hunk.",
@@ -324,8 +332,7 @@ async fn cy_yanks_the_comments_that_cd_deletes_one_per_press(#[case] keys: &str,
 async fn a_yank_sends_the_comments_only_when_a_clipboard_took_them(#[case] terminal_fails: bool) {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljll"]).await;
-    app.write_comment("Send me later.").await;
+    app.keys(["ljll", "cc", "Send me later.", "<enter>"]).await;
     app.set_clipboard(move |_| {
         let system = arboard::Error::ClipboardNotSupported;
 
@@ -367,11 +374,18 @@ async fn each_yank_result_applies_to_its_own_comments(#[case] first_succeeds: bo
 
     let repo = one_file("f", &ten_lines("f"));
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljlljj"]).await;
-    app.write_comment("First comment.").await;
-    app.keys(["j"]).await;
-    app.write_comment("Second comment.").await;
-    app.keys(["sczg<esc>"]).await;
+    app.keys([
+        "ljlljj",
+        "cc",
+        "First comment.",
+        "<enter>",
+        "j",
+        "cc",
+        "Second comment.",
+        "<enter>",
+        "sczg<esc>",
+    ])
+    .await;
     let yank = |app: &mut TestApp| {
         app.session
             .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
@@ -423,9 +437,7 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
 
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljll"]).await;
-    app.write_comment("Original").await;
-    app.keys(["sc"]).await;
+    app.keys(["ljll", "cc", "Original", "<enter>", "sc"]).await;
     app.session
         .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
             KeyCode::Char('c'),
@@ -462,11 +474,18 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
 async fn repeated_cy_changes_nothing_after_the_first() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["lj"]).await;
-    app.write_comment("On the file.").await;
-    app.keys(["ll"]).await;
-    app.write_comment("On the line.").await;
-    app.keys(["sccy"]).await;
+    app.keys([
+        "lj",
+        "cc",
+        "On the file.",
+        "<enter>",
+        "ll",
+        "cc",
+        "On the line.",
+        "<enter>",
+        "sccy",
+    ])
+    .await;
     let first_selection = app.selection();
     let first_header = {
         let header = app.list_panel().header();
@@ -528,8 +547,7 @@ async fn ce_inside_an_entry_without_text_opens_the_comment_that_cc_wrote_there(#
     let commit = repo.commit(&[&trunk], "", &[("empty", Some(""))]);
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys([select]).await;
-    app.write_comment("On it.").await;
+    app.keys([select, "cc", "On it.", "<enter>"]).await;
 
     app.keys(["ce"]).await;
     let editor = app.comment_editor().expect("the comment editor is open");
@@ -553,9 +571,16 @@ async fn a_comment_on_a_commit_or_a_file_shows_under_its_row() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.write_comment("Split this commit.").await;
-    app.keys(["lj"]).await;
-    app.write_comment("Rename this file.").await;
+    app.keys([
+        "cc",
+        "Split this commit.",
+        "<enter>",
+        "lj",
+        "cc",
+        "Rename this file.",
+        "<enter>",
+    ])
+    .await;
 
     let stack_lines = app.stack_pane().lines().collect_vec();
     assert_matches!(&stack_lines[0], StackLine::Commit { title: "two files", .. });
@@ -584,8 +609,7 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
     let repo = folders();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.keys(["ljjj"]).await;
-    app.write_comment("Split this module.").await;
+    app.keys(["ljjj", "cc", "Split this module.", "<enter>"]).await;
     let mut app = app.restart(repo.root(), state_dir.path()).await;
 
     // The comment shows under the folder's row, and the comments list selects the folder.
@@ -632,7 +656,8 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
     if text {
         app.keys(["vjj"]).await;
     }
-    app.write_comment("Use the same default in both places.").await;
+    app.keys(["cc", "Use the same default in both places.", "<enter>"])
+        .await;
     assert_eq!(app.comments().count(), 1);
     assert_eq!(app.comments().next().unwrap().comment.targets.len(), 2);
 
@@ -664,9 +689,14 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
 async fn a_files_range_includes_every_file_under_its_folded_endpoint() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljjj<bs>jvk"]).await;
-    app.write_comment("Use the same names across these files.").await;
-    app.keys(["sccy"]).await;
+    app.keys([
+        "ljjj<bs>jvk",
+        "cc",
+        "Use the same names across these files.",
+        "<enter>",
+        "sccy",
+    ])
+    .await;
 
     let yanked = app.yanked().last().unwrap();
     for path in ["src/a/x.rs", "src/a/y.rs", "src/b.rs"] {
@@ -683,8 +713,7 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // In the unreviewed list, write, yank, and delete a comment on the selected hunk.
-    app.keys(["sr", "j"]).await;
-    app.write_comment("From unreviewed.").await;
+    app.keys(["sr", "j", "cc", "From unreviewed.", "<enter>"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
     assert_eq!(
@@ -705,8 +734,8 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
     assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
 
     // In the search list, write, yank, and delete a comment on the matched item.
-    app.keys(["<esc>", "/", "a.rs", "<enter>"]).await;
-    app.write_comment("From search.").await;
+    app.keys(["<esc>", "/", "a.rs", "<enter>", "cc", "From search.", "<enter>"])
+        .await;
     assert_eq!(app.list_panel().header().kind, ListKind::Search);
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
@@ -724,9 +753,8 @@ async fn cc_adds_multiple_comments_per_item_and_ce_edits_them_one_by_one() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // Write two comments on the same line of `a.rs`.
-    app.keys(["ljll"]).await;
-    app.write_comment("First note.").await;
-    app.write_comment("Second note.").await;
+    app.keys(["ljll", "cc", "First note.", "<enter>", "cc", "Second note.", "<enter>"])
+        .await;
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["First note.", "Second note."]
@@ -789,9 +817,8 @@ async fn comment_chords_in_search_of_comments_act_on_matched_comments() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.keys(["ljll"]).await;
-    app.write_comment("First note.").await;
-    app.write_comment("Second note.").await;
+    app.keys(["ljll", "cc", "First note.", "<enter>", "cc", "Second note.", "<enter>"])
+        .await;
 
     // Search the comments list for the second comment alone.
     app.keys(["sc/Second<enter>"]).await;

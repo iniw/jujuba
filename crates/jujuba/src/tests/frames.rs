@@ -1,13 +1,13 @@
 use std::{assert_matches, time::Instant};
 
-use crossterm::event::{Event as TerminalEvent, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event as TerminalEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
 use keymap::{Menu, Mode, Overlay};
 use model::RepoPath;
 use repo_fixture::TestRepo;
 use rstest::rstest;
 
-use super::{TIMEOUT, TestApp, parse_keys, support::*};
+use super::{TIMEOUT, TestApp, split_keys, support::*};
 use crate::{
     Event,
     models::{DiffBody, PathStep},
@@ -81,20 +81,13 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The files of every commit, whose listing the app doesn't take until the test settles.
-    for code in ['%', 'l', 'j'] {
-        app.key_ahead(KeyCode::Char(code));
-    }
-
-    app.key_ahead(KeyCode::Esc);
-    app.settle().await;
+    app.keys(["%lj<esc>"]).await;
     assert_eq!(
         app.selection().head.after_commit(),
         [PathStep::File(RepoPath::new("m"))]
     );
 
-    for code in ['%', 'l', 'j', 'q'] {
-        app.key_ahead(KeyCode::Char(code));
-    }
+    app.keys_ahead("%ljq");
 
     assert!(app.has_quit());
 }
@@ -106,7 +99,7 @@ async fn a_range_whose_files_failed_to_list_shows_the_error() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
 
-    app.key_ahead(KeyCode::Char('%'));
+    app.keys_ahead("%");
     let is_listing = |event: &Event| matches!(event, Event::FilesListed { .. });
     let held = app.hold_events(is_listing, is_listing).await;
     let Some(Event::FilesListed { id, .. }) = held.into_iter().next() else {
@@ -137,8 +130,8 @@ async fn moving_to_another_file_or_rewriting_the_shown_one_draws_it_with_its_syn
 
     // Up to the newest commit, down its description, folder and files to its last file, back up three files, and then
     // between the commits.
-    for key in "kljjjjjjkkkhjk".chars() {
-        app.key_ahead(KeyCode::Char(key));
+    for key in split_keys("kljjjjjjkkkhjk") {
+        app.keys_ahead(key);
         app.record_frame_without_syntax(&mut frames);
         app.settle_checking(|app| app.record_frame_without_syntax(&mut frames))
             .await;
@@ -211,8 +204,8 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
 
     let mut regressions = Vec::new();
     for (keys, expected) in steps {
-        for (code, _) in parse_keys(keys) {
-            app.press_checking_frames(code, &mut regressions).await;
+        for key in split_keys(keys) {
+            app.press_checking_frames(key, &mut regressions).await;
         }
 
         let screen = app.screen();
@@ -277,7 +270,7 @@ async fn a_mouse_event_that_changes_nothing_draws_no_frame(#[case] kind: MouseEv
 async fn a_wake_that_changes_nothing_on_the_screen_draws_no_frame() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
-    app.send_key(KeyCode::Char('j'), KeyModifiers::NONE);
+    app.keys_ahead("j");
 
     while let Some(event) = tokio::time::timeout(TIMEOUT, app.session.next_event_or_idle())
         .await
@@ -480,20 +473,20 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
     let _held = app.reload_holding_diffs().await;
-    app.key_ahead(KeyCode::Char('l'));
+    app.keys_ahead("l");
     assert_eq!(panes(&mut app), before);
     assert_ne!(app.selection(), selection);
 
-    app.key_ahead(KeyCode::Char('s'));
+    app.keys_ahead("s");
     assert!(
         app.state()
             .open_modes()
             .any(|mode| mode == Mode::Overlay(Overlay::Menu(Menu::Lists)))
     );
-    app.key_ahead(KeyCode::Esc);
+    app.keys_ahead("<esc>");
     assert_eq!(panes(&mut app), before);
 
-    app.key_ahead(KeyCode::Char('q'));
+    app.keys_ahead("q");
     assert!(app.has_quit());
 }
 
@@ -553,18 +546,18 @@ impl TestApp {
         }
     }
 
-    /// Presses `code` as the event loop gets it, and until the app is idle, adds to `regressions` each frame that is
+    /// Presses `key` as the event loop gets it, and until the app is idle, adds to `regressions` each frame that is
     /// less complete than the frame before it.
-    pub(super) async fn press_checking_frames(&mut self, code: KeyCode, regressions: &mut Vec<String>) {
+    pub(super) async fn press_checking_frames(&mut self, key: &str, regressions: &mut Vec<String>) {
         let mut complete = self.incompleteness().is_none();
-        self.key_ahead(code);
+        self.keys_ahead(key);
         let mut check = |app: &mut Self| {
             let incomplete = app.incompleteness();
 
             if let Some(reason) = &incomplete
                 && complete
             {
-                regressions.push(format!("after {code:?}, {reason}"));
+                regressions.push(format!("after {key:?}, {reason}"));
             }
 
             complete = incomplete.is_none();

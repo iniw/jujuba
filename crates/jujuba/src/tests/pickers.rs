@@ -1,6 +1,5 @@
 use std::assert_matches;
 
-use crossterm::event::KeyCode;
 use itertools::Itertools as _;
 use keymap::ListKind;
 use repo_fixture::TestRepo;
@@ -43,7 +42,7 @@ async fn a_picked_base_changes_no_stored_comment() {
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.resize(200, 40);
     app.keys(["%"]).await;
-    app.write_comment("On all three.").await;
+    app.keys(["cc", "On all three.", "<enter>"]).await;
     app.keys(["sc"]).await;
     let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
     app.keys(["<esc>"]).await;
@@ -68,12 +67,7 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
 
     app.keys([" h"]).await;
     // The keys arrive before the worker resolved the query, as when the user types ahead.
-    for character in "@-".chars() {
-        app.key_ahead(KeyCode::Char(character));
-    }
-
-    app.key_ahead(KeyCode::Enter);
-    app.settle().await;
+    app.keys(["@-<enter>"]).await;
     assert_eq!(range_label(&app), "trunk()..@-");
 
     // The picker is closed, so the keys reach the tree rather than a query.

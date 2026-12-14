@@ -59,9 +59,19 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     app.resize(160, 40);
     // Write a comment on each commit and mark its file reviewed.
     for commit in 0..3 {
-        app.keys(["H", "zg", "<esc>", &"j".repeat(commit)]).await;
-        app.write_comment("On the commit.").await;
-        app.keys(["l", "j", "r"]).await;
+        app.keys([
+            "H",
+            "zg",
+            "<esc>",
+            &"j".repeat(commit),
+            "cc",
+            "On the commit.",
+            "<enter>",
+            "l",
+            "j",
+            "r",
+        ])
+        .await;
     }
 
     // Leave the list panel showing the comments list.
@@ -175,10 +185,17 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     app.resize(160, 30);
 
     // Comment on the newer copy and then on its description, which both copies have.
-    app.keys(["k"]).await;
-    app.write_comment("On the commit.").await;
-    app.keys(["ll"]).await;
-    app.write_comment("On the description.").await;
+    app.keys([
+        "k",
+        "cc",
+        "On the commit.",
+        "<enter>",
+        "ll",
+        "cc",
+        "On the description.",
+        "<enter>",
+    ])
+    .await;
     assert!(app.diff_pane().lines().any(|line| {
         matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
     }));
@@ -254,7 +271,7 @@ async fn review_the_child(app: &mut TestApp) {
         "k", "l", "j", "l",
     ])
     .await;
-    app.write_comment("On the child.").await;
+    app.keys(["cc", "On the child.", "<enter>"]).await;
     assert!(app.diff_pane().lines().any(|line| {
         matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the child.")
     }));
@@ -316,7 +333,8 @@ fn file_progress(app: &TestApp, path: &str) -> Option<Progress> {
 async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.review_the_series().await;
+    app.keys(["rrrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(10, 10));
 
     let first = repo.find("first");
 
@@ -344,7 +362,8 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
     let mut repo = series();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    app.review_the_series().await;
+    app.keys(["rrrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(10, 10));
     app.close().await;
 
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
@@ -364,7 +383,8 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
 async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.review_the_series().await;
+    app.keys(["rrrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(10, 10));
     app.keys([
         // Move from the working-copy commit to the third commit, to the hunk of `a.rs`, and unmark it.
         "j", "l", "j", "l", "r",
@@ -406,7 +426,8 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
 async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.review_the_series().await;
+    app.keys(["rrrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(10, 10));
 
     repo.squash(&[&repo.find("third")], &repo.find("first"));
     app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
@@ -423,7 +444,8 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
 async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
     let mut repo = series();
     let mut app = TestApp::launch(repo.root()).await;
-    app.review_the_series().await;
+    app.keys(["rrrr"]).await;
+    assert_eq!(app.review_progress(), Progress::known(10, 10));
     repo.squash(&[&repo.find("second"), &repo.find("third")], &repo.find("first"));
     app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
 
@@ -461,7 +483,7 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
             app.keys(["j"]).await;
         }
 
-        app.write_comment(&format!("On commit {commit}.")).await;
+        app.keys(["cc", &format!("On commit {commit}."), "<enter>"]).await;
     }
 
     app.keys([

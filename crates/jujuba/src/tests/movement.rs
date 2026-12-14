@@ -9,7 +9,7 @@ use repo_fixture::TestRepo;
 use review::Progress;
 use rstest::rstest;
 
-use super::{TestApp, parse_keys, support::*};
+use super::{TestApp, split_keys, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
     models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel, StackLine},
@@ -173,10 +173,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         let mut app = TestApp::launch(repo.root()).await;
         app.resize(120, 60);
 
-        for (code, modifiers) in parse_keys(start) {
-            app.send_key(code, modifiers);
-            app.settle().await;
-        }
+        app.keys(split_keys(start)).await;
 
         app
     };
@@ -200,9 +197,8 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         let focus = app.selection().focused;
         let mut changes = true;
         let mut last = RoundTrip::of(&mut app).await;
-        for (code, modifiers) in parse_keys(action) {
-            app.send_key(code, modifiers);
-            app.settle().await;
+        for key in split_keys(action) {
+            app.keys([key]).await;
             let now = RoundTrip::of(&mut app).await;
             changes &= now != last;
             last = now;
