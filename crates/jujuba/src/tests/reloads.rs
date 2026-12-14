@@ -15,7 +15,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Event, Info, Notice,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, RowSides, SideLine, StackLine},
+    models::{DiffItem, PaneModel, PathStep, RowSides, SideLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -40,11 +40,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The start selects the oldest of the six commits, where the review starts.
-    assert!(
-        app.files_pane()
-            .lines()
-            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "file1.rs"))
-    );
+    assert_eq!(app.selection().head.commit(), Some(&commits[1].change_id()));
 
     // The agent writes a file, and the trunk moves up to the fourth commit, as after a merge of the older commits.
     repo.write("new.rs", "fn new() {}\n");
@@ -52,11 +48,7 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     app.wait_until_state(|app| app.review_progress() == Progress::known(0, 5))
         .await;
 
-    assert!(
-        app.stack_pane()
-            .lines()
-            .any(|line| matches!(line, StackLine::Commit { title, .. } if title == "commit 6"))
-    );
+    assert!(app.state().commits().iter().any(|commit| commit.title() == "commit 6"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

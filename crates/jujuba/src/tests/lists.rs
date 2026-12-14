@@ -11,12 +11,13 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget,
-    models::{FilesLine, PaneModel, PathStep, StackLine},
+    models::{PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_through_it_in_review_order() {
     let repo = rust_stack();
+    let [commit_00, commit_01] = ["commit 00", "commit 01"].map(|title| repo.find(title).change_id());
     let mut app = TestApp::launch(repo.root()).await;
     let mut regressions = Vec::new();
 
@@ -45,12 +46,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     );
     assert!(app.diff_shows_file("src/c00.rs"));
     assert!(app.diff_texts().iter().any(|line| line.text == "fn c00_0() {}"));
-    assert!(app.stack_pane().lines().any(|line| {
-        matches!(
-            line,
-            StackLine::Commit { title: "commit 00", state, .. } if state.is_selected
-        )
-    }));
+    assert_eq!(app.selection().head.commit(), Some(&commit_00));
 
     // `r` marks the item and shows the next one in its place: the description and then the hunk of the next newer
     // commit. `j` and `k` move between the items.
@@ -83,12 +79,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Diff));
     app.keys(["hhj"]).await;
-    assert!(app.stack_pane().lines().any(|line| {
-        matches!(
-            line,
-            StackLine::Commit { title: "commit 01", state, .. } if state.is_selected
-        )
-    }));
+    assert_eq!(app.selection().head.commit(), Some(&commit_01));
 
     assert!(
         regressions.is_empty(),
@@ -173,23 +164,16 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
 
     // The hunks of `a.rs` and `b.rs`, after the commit's description.
     app.keys(["srjvj"]).await;
+    let selection = app.selection();
     assert_eq!(
-        app.selection().head.after_commit(),
+        selection.head.after_commit(),
         [
             PathStep::File(RepoPath::new("b.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    let is_held = |expected: &str| {
-        app.files_pane().lines().any(|line| {
-            matches!(
-                line,
-                FilesLine::File { path, row, .. }
-                    if path.as_ref() == expected && (row.state.is_selected || row.state.holds_position)
-            )
-        })
-    };
-    assert!(!is_held("a.rs") && is_held("b.rs"));
+    assert_eq!(selection.anchor, selection.head);
+    assert_eq!(selection.position, selection.head);
     assert!(!app.diff_shows_file("a.rs") && app.diff_shows_file("b.rs"));
 
     app.keys(["r"]).await;

@@ -302,24 +302,11 @@ pub(crate) struct FilesPaneLines<'a> {
 }
 
 impl<'a> FilesPaneLines<'a> {
-    /// The commit whose entries the files pane lists, with its model: the commit of the position in the document that
-    /// the files and diff panes show, or the document's first commit while the position is above the commits.
-    pub(crate) fn commit(app: &'a App) -> Option<(Node<'a, HunkId>, &'a CommitModel)> {
-        let document = app.document();
-        let commit = app
-            .position()
-            .node()
-            .ancestor(Level::Commit)
-            .or_else(|| document.tree.nodes(Level::Commit).next())?;
-
-        Some((commit, document.commits.get(commit.index_in_parent())?))
-    }
-
     /// The lines of the files pane, with the lines of the position and the selection, which the app keeps from its
     /// last [`App::update_files_pane`] while what they show is the same, and else finds in time in proportion to the
     /// number of rows.
     pub(crate) fn new(app: &'a App) -> Option<Self> {
-        let (commit, model) = Self::commit(app)?;
+        let (commit, model) = app.shown_commit()?;
         let tree = &app.document().tree;
         let cache = &app.files_pane;
         let shows = cache.shows(commit.id(), &app.view_options().folds, app.comments.all_revision());
@@ -517,6 +504,19 @@ impl FilesPaneCache {
 }
 
 impl App {
+    /// The commit whose entries are listed, with its model: the commit of the position in the document that the files
+    /// and diff panes show, or the document's first commit while the position is above the commits.
+    pub(crate) fn shown_commit(&self) -> Option<(Node<'_, HunkId>, &CommitModel)> {
+        let document = self.document();
+        let commit = self
+            .position()
+            .node()
+            .ancestor(Level::Commit)
+            .or_else(|| document.tree.nodes(Level::Commit).next())?;
+
+        Some((commit, document.commits.get(commit.index_in_parent())?))
+    }
+
     /// The lines of the stack pane, which the app keeps from its last [`App::update_stack_pane`] while what they show
     /// is the same, and else builds in time in proportion to the number of commits.
     pub(crate) fn stack_pane_lines(&self) -> Cow<'_, StackPaneLines> {
@@ -551,7 +551,7 @@ impl App {
     /// Builds the lines of the files pane again if what they show changed since it last built them, and finds the
     /// lines of the position and the selection again if they or the lines changed.
     pub(super) fn update_files_pane(&mut self) {
-        let Some((commit, model)) = FilesPaneLines::commit(self) else {
+        let Some((commit, model)) = self.shown_commit() else {
             return;
         };
         let commit_index = commit.index_in_parent();

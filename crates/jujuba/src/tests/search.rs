@@ -11,7 +11,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
-    models::{PaneModel, PathStep, SearchTarget, StackLine},
+    models::{PaneModel, PathStep, SearchTarget},
     view::MATCH_BACKGROUND,
 };
 
@@ -170,12 +170,8 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     }
 
     if let Some(expected) = expected_title {
-        assert!(app.stack_pane().lines().any(|line| {
-            matches!(
-                line,
-                StackLine::Commit { title, state, .. } if title == expected && state.is_selected
-            )
-        }));
+        let change = repo.find(expected).change_id();
+        assert_eq!(app.selection().head.commit(), Some(&change));
     }
 }
 

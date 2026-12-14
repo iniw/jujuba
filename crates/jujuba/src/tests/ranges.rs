@@ -7,7 +7,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Pane,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, RowState, Shown, StackLine},
+    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown},
 };
 
 /// A selection of several commits shows as one revision. The files pane lists only the files that the commits change
@@ -154,18 +154,14 @@ async fn a_selection_of_commits_follows_the_agent_s_rewrites(
         _ => repo.abandon(&middle),
     }
 
+    let expected_commit = selected_title.map(|title| repo.find(title).change_id());
     app.wait_until_state(|app| {
         let count_matches = app.files_pane().header().shown.map(|shown| shown.count) == count;
-        let title_matches = selected_title.is_none_or(|expected| {
-            app.stack_pane().lines().any(|line| {
-                matches!(
-                    line,
-                    StackLine::Commit { title, state, .. } if title == expected && state.is_selected
-                )
-            })
-        });
+        let commit_matches = expected_commit
+            .as_ref()
+            .is_none_or(|expected| app.selection().head.commit() == Some(expected));
 
-        count_matches && title_matches
+        count_matches && commit_matches
     })
     .await;
 }
@@ -198,24 +194,17 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
             PathStep::Hunk { index: hunk, count: 2 },
         ]
     );
-    let state_of = |expected: &str| {
-        app.stack_pane().lines().find_map(|line| match line {
-            StackLine::Commit { title, state, .. } if title == expected => Some(state),
-            _ => None,
-        })
-    };
+    let position_titles = app
+        .state()
+        .position_commits()
+        .into_iter()
+        .map(|index| app.state().commits()[index].title())
+        .collect_vec();
+    assert_eq!(position_titles, [titles[0]]);
+    let selected = app.selection().commits.expect("a range is selected");
     assert_eq!(
-        titles.map(state_of),
-        [
-            Some(RowState {
-                is_selected: true,
-                holds_position: true,
-            }),
-            Some(RowState {
-                is_selected: true,
-                holds_position: false,
-            }),
-        ]
+        selected,
+        (repo.find("second").change_id(), repo.find("first").change_id())
     );
 }
 
@@ -225,9 +214,5 @@ async fn combined_files_show_their_own_hunk_counts() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["%"]).await;
 
-    let count = app.files_pane().lines().find_map(|line| match line {
-        FilesLine::File { path, row, .. } if path.as_ref() == "src/a.rs" => row.progress,
-        _ => None,
-    });
-    assert_eq!(count, Some(Progress::known(0, 2)));
+    assert_eq!(app.file_progress("src/a.rs"), Some(Progress::known(0, 2)));
 }

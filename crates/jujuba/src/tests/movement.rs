@@ -12,7 +12,8 @@ use rstest::rstest;
 use super::{TestApp, split_keys, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel, StackLine},
+    commits::CommitModel,
+    models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -21,14 +22,7 @@ async fn opening_a_repository_shows_its_stack() {
 
     let app = TestApp::launch(repo.root()).await;
 
-    let titles = app
-        .stack_pane()
-        .lines()
-        .filter_map(|line| match line {
-            StackLine::Commit { title, .. } => Some(title),
-            _ => None,
-        })
-        .collect_vec();
+    let titles = app.state().commits().iter().map(CommitModel::title).collect_vec();
     assert_eq!(titles, ["second: add c", "first: add b"]);
 
     // The diff pane shows the oldest commit, where the review starts: its description, then its file with its hunk.
@@ -939,12 +933,8 @@ async fn j_steps_over_a_closed_folder() {
 async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pane() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
-    let folder_closed = |app: &TestApp, expected: &str| {
-        app.files_pane().lines().find_map(|line| match line {
-            FilesLine::Folder { path, is_closed, .. } if path.as_ref() == expected => Some(is_closed),
-            _ => None,
-        })
-    };
+    let folder_closed =
+        |app: &TestApp, expected: &str| app.state().view_options().folds.is_closed(&RepoPath::new(expected));
 
     // From `x.rs` in the files pane, Backspace closes `a/` and selects it.
     app.keys(["ljjjj<bs>"]).await;
@@ -952,28 +942,24 @@ async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pan
         app.selection().head.after_commit(),
         [PathStep::Folder(RepoPath::new("src/a"))]
     );
-    assert_eq!(folder_closed(&app, "src/a"), Some(true));
+    assert!(folder_closed(&app, "src/a"));
 
     // In the diff pane, on the hunk of `b.rs`, it does nothing.
     app.keys(["jl"]).await;
     let before = app.selection();
     app.keys(["<bs>"]).await;
     assert_eq!(app.selection(), before);
-    assert_eq!(folder_closed(&app, "src"), Some(false));
+    assert!(!folder_closed(&app, "src"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     let repo = folders();
     let mut app = TestApp::launch(repo.root()).await;
-    let folder_closed = |app: &TestApp, expected: &str| {
-        app.files_pane().lines().find_map(|line| match line {
-            FilesLine::Folder { path, is_closed, .. } if path.as_ref() == expected => Some(is_closed),
-            _ => None,
-        })
-    };
+    let folder_closed =
+        |app: &TestApp, expected: &str| app.state().view_options().folds.is_closed(&RepoPath::new(expected));
     app.keys(["ljj<bs>"]).await;
-    assert_eq!(folder_closed(&app, "src"), Some(true));
+    assert!(folder_closed(&app, "src"));
 
     // The unreviewed list's items are the description and the hunks of `Cargo.toml` and `x.rs`.
     app.keys(["srjj"]).await;
@@ -985,8 +971,8 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    assert_eq!(folder_closed(&app, "src"), Some(false));
-    assert_eq!(folder_closed(&app, "src/a"), Some(false));
+    assert!(!folder_closed(&app, "src"));
+    assert!(!folder_closed(&app, "src/a"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

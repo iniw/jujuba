@@ -11,7 +11,8 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Options, SizeLimits,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown, StackLine},
+    commits::CommitModel,
+    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -127,17 +128,10 @@ async fn a_merge_commit_shows_its_diff_against_its_merged_parents() {
     let mut app = TestApp::launch(repo.root()).await;
     // The merge, the newest commit, shows only the file that it changes against the merge of its parents.
     app.keys(["zg<esc>"]).await;
-    let titles = app
-        .stack_pane()
-        .lines()
-        .filter_map(|line| match line {
-            StackLine::Commit { title, state, .. } => Some((title, state.is_selected)),
-            _ => None,
-        })
-        .collect_vec();
-    assert!(titles.contains(&("merge", true)), "{titles:?}");
+    assert_eq!(app.selection().head.commit(), Some(&merge.change_id()));
+    let titles = app.state().commits().iter().map(CommitModel::title).collect_vec();
     assert!(
-        titles.iter().any(|(title, _)| *title == "left") && titles.iter().any(|(title, _)| *title == "right"),
+        titles.contains(&"merge") && titles.contains(&"left") && titles.contains(&"right"),
         "both parents are in the stack: {titles:?}"
     );
     assert!(app.diff_shows_file("shared"));

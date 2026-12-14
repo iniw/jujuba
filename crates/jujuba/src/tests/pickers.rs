@@ -10,7 +10,8 @@ use super::{TestApp, support::*};
 use crate::{
     Focused, Options, Pane, ReviewRange,
     app::{PickerRow, PickerState},
-    models::{FilesLine, PaneModel, RangeLabel, StackLine},
+    commits::CommitModel,
+    models::{PaneModel, RangeLabel},
 };
 
 /// The range label of the stack pane header as a plain string.
@@ -22,14 +23,20 @@ fn range_label(app: &TestApp) -> String {
     }
 }
 
-/// The titles of the commits and base commits shown in the stack pane, in display order.
+/// The titles of the commits and base commits in the stack, newest first.
 fn stack_titles(app: &TestApp) -> Vec<&str> {
-    app.stack_pane()
-        .lines()
-        .filter_map(|line| match line {
-            StackLine::Commit { title, .. } | StackLine::Base { title, .. } => Some(title),
-            StackLine::Comment { .. } => None,
-        })
+    let state = app.state();
+
+    state
+        .commits()
+        .iter()
+        .map(CommitModel::title)
+        .chain(
+            state
+                .shown_base()
+                .iter()
+                .map(|base| base.description.lines().next().unwrap_or_default()),
+        )
         .collect()
 }
 
@@ -81,14 +88,11 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
 #[tokio::test(flavor = "multi_thread")]
 async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack() {
     let (repo, _other) = long_stack_and_a_short_one();
+    let oldest = repo.find("commit 1").change_id();
     let mut app = TestApp::launch(repo.root()).await;
 
     // The start selects the oldest of the six commits, where the review starts.
-    assert!(
-        app.files_pane()
-            .lines()
-            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "file1.rs"))
-    );
+    assert_eq!(app.selection().head.commit(), Some(&oldest));
 
     app.keys([" w", "oth", "<enter>"]).await;
 

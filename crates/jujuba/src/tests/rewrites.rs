@@ -338,14 +338,6 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     assert_eq!(snapshot(&app), before);
 }
 
-/// The progress that the files pane shows for `path`, if it lists that file.
-fn file_progress(app: &TestApp, path: &str) -> Option<Progress> {
-    app.files_pane().lines().find_map(|line| match line {
-        FilesLine::File { path: file, row, .. } if file.as_ref() == path => row.progress,
-        _ => None,
-    })
-}
-
 /// A fold of a series that the user reviewed whole stays reviewed, whether one squash moves the second and the third
 /// commit into the first, or one squash after the other does, although the fold combines the hunks of `lib.rs` and
 /// `a.rs` into hunks that the user never saw.
@@ -373,8 +365,8 @@ async fn a_fold_of_reviewed_commits_stays_reviewed(#[case] in_one_squash: bool) 
 
     assert_eq!(app.review_progress(), Progress::known(5, 5));
     assert_eq!(app.commit_progress("first"), Some(Progress::known(4, 4)));
-    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
-    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
+    assert_eq!(app.file_progress("lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
     assert!(!matches!(app.notice(), Some(Notice::Info(Info::Unreviewed(_)))));
 }
 
@@ -395,8 +387,8 @@ async fn a_fold_of_commits_reviewed_in_an_earlier_run_stays_reviewed() {
     app.keys(["j"]).await;
 
     assert_eq!(app.commit_progress("first"), Some(Progress::known(4, 4)));
-    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
-    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
+    assert_eq!(app.file_progress("lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
 }
 
 /// A fold of a series with a hunk that the user left unreviewed leaves the file of the hunk unreviewed, and the other
@@ -427,8 +419,8 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     app.wait_until_state(|app| app.commit_progress("third").is_none()).await;
     app.keys(["j"]).await;
     assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
-    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
-    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(0, 1)));
+    assert_eq!(app.file_progress("lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(0, 1)));
 
     repo.undo();
     app.wait_until_state(|app| app.commit_progress("third").is_some()).await;
@@ -457,8 +449,8 @@ async fn a_fold_whose_steps_dont_line_up_leaves_their_combined_file_unreviewed()
     app.keys(["jj"]).await;
 
     assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 4)));
-    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(2, 2)));
-    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(0, 1)));
+    assert_eq!(app.file_progress("lib.rs"), Some(Progress::known(2, 2)));
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(0, 1)));
 }
 
 /// `r` on a hunk that the fold keeps reviewed unmarks it, and only it: the other hunk of its file stays reviewed. `u`
@@ -485,8 +477,8 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
         ]
     );
     assert_eq!(app.review_progress(), Progress::known(4, 5));
-    assert_eq!(file_progress(&app, "lib.rs"), Some(Progress::known(1, 2)));
-    assert_eq!(file_progress(&app, "a.rs"), Some(Progress::known(1, 1)));
+    assert_eq!(app.file_progress("lib.rs"), Some(Progress::known(1, 2)));
+    assert_eq!(app.file_progress("a.rs"), Some(Progress::known(1, 1)));
 
     app.keys(["u"]).await;
     assert_eq!(app.review_progress(), Progress::known(5, 5));
@@ -527,16 +519,10 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
     for (branch, expected_head, expected_len) in [("echo", Some(0), 1), ("charlie", Some(2), 3)] {
         repo.edit(&repo.find(branch));
         app.wait_until_state(|app| {
-            app.stack_pane().lines().any(|line| {
-                matches!(
-                    line,
-                    StackLine::Commit {
-                        title,
-                        is_working_copy: true,
-                        ..
-                    } if title == branch
-                )
-            })
+            app.state()
+                .commits()
+                .iter()
+                .any(|commit| commit.title() == branch && commit.details.is_working_copy)
         })
         .await;
         app.settle().await;

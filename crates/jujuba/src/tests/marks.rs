@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Emptied, HunkRef, Info, ListItem, Notice, Options, ReviewRange, ReviewTarget, Unavailability, Warning,
-    models::{DiffItem, PaneModel, PathStep, StackLine},
+    models::{DiffItem, PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,17 +200,16 @@ async fn an_empty_working_copy_has_nothing_to_review() {
     repo.edit(&empty);
     let change = empty.change_id().clone();
     let mut app = TestApp::launch(repo.root()).await;
-    assert!(app.stack_pane().lines().any(|line| {
-        matches!(
-            line,
-            StackLine::Commit {
-                change: label,
-                is_working_copy: true,
-                progress: Some(shown),
-                ..
-            } if *label.id == change && shown == Progress::known(0, 0)
-        )
-    }));
+    let state = app.state();
+    let index = state
+        .commits()
+        .iter()
+        .position(|commit| commit.change == change && commit.details.is_working_copy)
+        .expect("the empty working copy is in the stack");
+    assert_eq!(
+        state.progress().commit(index).map(|progress| progress.total),
+        Some(Progress::known(0, 0))
+    );
     let unreviewed = app.list_panel();
     assert!(!unreviewed.is_empty());
     assert!(unreviewed.items().all(|item| {

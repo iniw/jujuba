@@ -44,8 +44,8 @@ use crate::{
     App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
     YankError,
     models::{
-        CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesLine, FilesPane, ListPanel, PaneModel, RowSides,
-        SearchModel, SelectionModel, Shown, SideLine, StackLine, StackPane,
+        CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesPane, ListPanel, PaneModel, RowSides, SearchModel,
+        SelectionModel, SideLine, StackPane,
     },
     view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
 };
@@ -575,44 +575,44 @@ impl TestApp {
         repo.expect("the directory can be read").path().join("review.db")
     }
 
-    /// The progress of the commit with `title` in the stack pane.
+    /// The progress of the commit with `title` in the stack.
     pub fn commit_progress(&self, title: &str) -> Option<Progress> {
-        self.stack_pane().lines().find_map(|line| match line {
-            StackLine::Commit {
-                title: shown, progress, ..
-            } if shown == title => progress,
-            _ => None,
+        let state = self.state();
+
+        state.commits().iter().enumerate().find_map(|(index, commit)| {
+            (commit.title() == title)
+                .then(|| state.progress().commit(index).map(|progress| progress.total))
+                .flatten()
         })
     }
 
-    /// The progress of the file at `path` in the files pane.
+    /// The progress of the file at `path` in the shown commit.
     pub fn file_progress(&self, path: &str) -> Option<Progress> {
-        self.files_pane().lines().find_map(|line| match line {
-            FilesLine::File { path: shown, row, .. } if shown.as_ref() == path => row.progress,
-            _ => None,
-        })
+        let state = self.state();
+        let (commit, model) = state.shown_commit()?;
+        let progress = state.document_progress(commit.index_in_parent())?;
+        let file = model.files().iter().position(|file| file.path.as_ref() == path)?;
+
+        Some(progress.files[file])
     }
 
-    /// The progress of the folder at `path` in the files pane.
+    /// The progress of the folder at `path` in the shown commit.
     pub fn folder_progress(&self, path: &str) -> Option<Progress> {
-        self.files_pane().lines().find_map(|line| match line {
-            FilesLine::Folder { path: shown, row, .. } if shown.as_ref() == path => row.progress,
-            _ => None,
-        })
+        let state = self.state();
+        let (commit, _) = state.shown_commit()?;
+        let progress = state.document_progress(commit.index_in_parent())?;
+        let folder = commit.folders().find(|folder| folder.key().as_ref() == path)?;
+        let first = folder.first().index_in_parent();
+
+        Some(progress.entries(first..first + folder.entries().len()))
     }
 
-    /// Whether the diff pane shows the file at `path`, either alone in its header or as a file header line.
+    /// Whether the diff pane's shown entries include the file at `path`.
     pub fn diff_shows_file(&self, path: &str) -> bool {
-        let diff = self.diff_pane();
-        if matches!(diff.header().shown, Shown::File(file) if file.path.as_ref() == path) {
-            return true;
-        }
+        self.diff_shows_entry(|model| {
+            let file = model.files().iter().position(|file| file.path.as_ref() == path)?;
 
-        diff.lines().any(|line| {
-            matches!(
-                line.item,
-                DiffItem::FileHeader { file, .. } if file.path.as_ref() == path
-            )
+            Some(model.file_entry(file))
         })
     }
 
@@ -824,6 +824,28 @@ impl TestApp {
     fn expect_position_of(&mut self, text: &str) -> Position {
         self.position_of(text)
             .unwrap_or_else(|| panic!("the screen doesn't show {text:?}:\n{}", self.screen()))
+    }
+
+    /// Whether the diff pane's body currently includes the entry returned by `entry_index` for the head commit.
+    fn diff_shows_entry(&self, entry_index: impl FnOnce(&crate::commits::CommitModel) -> Option<usize>) -> bool {
+        let state = self.state();
+        let document = state.document();
+        match state.document_loading() {
+            Some(crate::app::Loading::Failed(_)) => return false,
+            Some(crate::app::Loading::Listing { .. }) if !document.has_entries() => return false,
+            _ => {}
+        }
+        let Some(commit) = state.head_node().ancestor(outline::Level::Commit) else {
+            return false;
+        };
+        let Some(model) = document.commits.get(commit.index_in_parent()) else {
+            return false;
+        };
+        let Some(entry) = entry_index(model).and_then(|index| commit.child(index)) else {
+            return false;
+        };
+
+        state.selected_entries().is_none_or(|entries| entries.covers(entry))
     }
 
     /// Returns the next event that arrives before `deadline`: the event of the app's next timer, whose time the

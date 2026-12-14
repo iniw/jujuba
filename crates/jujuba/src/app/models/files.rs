@@ -158,7 +158,7 @@ impl<'a> PaneModel for FilesPane<'a> {
         };
 
         FilesHeader {
-            shown: FilesPaneLines::commit(self.app).map(|(commit, model)| {
+            shown: self.app.shown_commit().map(|(commit, model)| {
                 let changes = model.changes();
 
                 ShownCommits {
