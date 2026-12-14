@@ -48,22 +48,12 @@ impl App {
             }
 
             Action::ToggleReviewed => self.mark_scope().map(drop),
-            Action::Undo | Action::Redo | Action::Comment => {
-                require(!shows_version, Unavailability::Only(Place::FullCommit))
-            }
-            Action::OpenMenu(Menu::Comments) | Action::YankCommentsOfSelection | Action::DeleteNearestComment => {
-                require(list.is_none(), Unavailability::Only(Place::Panes))?;
-
-                require(!shows_version, Unavailability::Only(Place::FullCommit))
-            }
-            Action::YankComments | Action::DeleteComments | Action::EditComment => {
-                require(
-                    list == Some(ListKind::Comments),
-                    Unavailability::Only(Place::CommentsList),
-                )?;
-
-                require(!shows_version, Unavailability::Only(Place::FullCommit))
-            }
+            Action::Undo
+            | Action::Redo
+            | Action::OpenMenu(Menu::Comments)
+            | Action::Comment
+            | Action::YankComments
+            | Action::DeleteComment => require(!shows_version, Unavailability::Only(Place::FullCommit)),
 
             Action::OpenFolder | Action::CloseFolder => require(
                 list.is_none() && depth == Depth::Files,
@@ -155,11 +145,6 @@ pub enum Place {
     /// show, which a list's items decide.
     #[display("in the panes")]
     Panes,
-
-    /// `c`, `y` and `d` only edit, yank and delete in the comments list, which shows the comments, so that a stray key
-    /// acts on nothing. The comments menu edits, yanks and deletes the comments of the panes' selection.
-    #[display("in the Comments list")]
-    CommentsList,
 
     /// Marks and comments belong to the full commit, so the actions on them mean nothing on a version of it.
     #[display("on the full commit")]

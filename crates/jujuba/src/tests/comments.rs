@@ -10,19 +10,19 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Focused, Info, Notice, Pane, Place, Unavailability, Warning, YankError,
+    Focused, Info, Notice, Pane, Warning, YankError,
     models::{DiffItem, FilesLine, PaneModel, PathStep, RowSides, SideLine, StackLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s_c_percent_y_d_yanks_the_comments_as_markdown_and_clears_them() {
+async fn s_c_percent_c_y_c_d_yanks_the_comments_as_markdown_and_clears_them() {
     let repo = two_files();
     let change = repo.working_copy().change_id();
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys(["ljll"]).await;
     app.write_comment("Why not a macro?").await;
-    app.keys(["sc%yd"]).await;
+    app.keys(["sc%cycd"]).await;
 
     let id: &str = change.as_ref();
     assert_eq!(
@@ -49,15 +49,12 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
         app.write_comment(body).await;
     }
 
-    // In the tree, `y` and `d` don't apply.
+    // Top-level `y` and `d` aren't mapped anywhere.
     app.keys(["yd"]).await;
     assert!(app.yanked().is_empty());
     assert_matches!(
         app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            pressed,
-            Unavailability::Only(Place::CommentsList)
-        ))) if *pressed == Key::char('d')
+        Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == Key::char('d')
     );
 
     // `sc` opens the list on the first comment, `j` selects the second one, and `enter` goes to its line. `cc` there
@@ -72,8 +69,8 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     app.keys(["sck<enter>cc<bs><bs><bs><bs><bs><enter>"]).await;
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first", "second and more"]);
-    // `y` yanks the selected comment, and `d` deletes it.
-    app.keys(["scjy"]).await;
+    // `cy` yanks the selected comment, and `cd` deletes it.
+    app.keys(["scjcy"]).await;
     assert!(
         app.yanked()
             .iter()
@@ -82,29 +79,29 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
         "{:?}",
         app.yanked()
     );
-    app.keys(["d"]).await;
+    app.keys(["cd"]).await;
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first"]);
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
 }
 
-/// `c` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
+/// `cc` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
 /// reopens a yanked comment, and warns when the list is empty.
 #[tokio::test(flavor = "multi_thread")]
-async fn c_in_the_comments_list_edits_the_selected_comment() {
+async fn cc_in_the_comments_list_edits_the_selected_comment() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // On an empty comments list, `c` warns that there are no comments.
-    app.keys(["scc"]).await;
+    // On an empty comments list, `cc` warns that there are no comments.
+    app.keys(["sccc"]).await;
     assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoComments)));
     assert!(app.comment_editor().is_none());
 
-    // Write a comment, edit it from the comments list, then yank it and reopen it via `c`.
+    // Write a comment, edit it from the comments list, then yank it and reopen it via `cc`.
     app.keys(["<esc>ljll"]).await;
     app.write_comment("first").await;
-    app.keys(["scc"]).await;
+    app.keys(["sccc"]).await;
     app.type_text(" edited").await;
     app.keys(["<enter>"]).await;
     assert_eq!(
@@ -114,7 +111,7 @@ async fn c_in_the_comments_list_edits_the_selected_comment() {
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
 
-    app.keys(["yc"]).await;
+    app.keys(["cycc"]).await;
     app.type_text(" again").await;
     app.keys(["<enter>"]).await;
     let comment = app.comments().exactly_one().ok().expect("one comment");
@@ -198,7 +195,7 @@ async fn the_markdown_of_a_comment_on_a_token_names_its_line_and_column() {
     app.keys(["ljllljj"]).await;
     app.write_comment("Name it after what it does.").await;
 
-    app.keys(["sc%y"]).await;
+    app.keys(["sc%cy"]).await;
 
     let id: &str = change.as_ref();
     assert_eq!(
@@ -363,7 +360,7 @@ async fn a_yank_sends_the_comments_only_when_a_clipboard_took_them(#[case] termi
         })
     });
 
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
 
     assert_eq!(
         app.comments().next().map(|model| model.comment.yanked),
@@ -397,6 +394,11 @@ async fn each_yank_result_applies_to_its_own_comments(#[case] first_succeeds: bo
     app.write_comment("Second comment.").await;
     app.keys(["sczg<esc>"]).await;
     let yank = |app: &mut TestApp| {
+        app.session
+            .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
+                KeyCode::Char('c'),
+                KeyModifiers::NONE,
+            ))));
         app.session
             .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
                 KeyCode::Char('y'),
@@ -445,6 +447,11 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
     app.keys(["ljll"]).await;
     app.write_comment("Original").await;
     app.keys(["sc"]).await;
+    app.session
+        .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::NONE,
+        ))));
     let requests = app
         .session
         .handle(crate::Event::Terminal(TerminalEvent::Key(KeyEvent::new(
@@ -453,7 +460,7 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
         ))));
     assert_matches!(requests.as_slice(), [crate::HostRequest::Yank(text)] if text.contains("Original"));
 
-    app.keys(["c"]).await;
+    app.keys(["cc"]).await;
     app.type_text(" edited").await;
 
     if before_saving {
@@ -471,17 +478,17 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
     assert!(!comment.yanked);
 }
 
-/// A `y` on comments that an earlier `y` yanked yanks them again and changes nothing else: the comments stay yanked in the
-/// list and under their lines, the list stays on them, and one `u` still reopens them.
+/// A `cy` on comments that an earlier `cy` yanked yanks them again and changes nothing else: the comments stay yanked
+/// in the list and under their lines, the list stays on them, and one `u` still reopens them.
 #[tokio::test(flavor = "multi_thread")]
-async fn repeated_y_changes_nothing_after_the_first() {
+async fn repeated_cy_changes_nothing_after_the_first() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["lj"]).await;
     app.write_comment("On the file.").await;
     app.keys(["ll"]).await;
     app.write_comment("On the line.").await;
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
     let first_selection = app.selection();
     let first_header = {
         let header = app.list_panel().header();
@@ -489,7 +496,7 @@ async fn repeated_y_changes_nothing_after_the_first() {
         (header.kind, header.head, header.len)
     };
 
-    app.keys(["yyy"]).await;
+    app.keys(["cycycy"]).await;
 
     assert!(
         app.yanked().len() == 4
@@ -619,7 +626,7 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
         app.selection().head.after_commit(),
         [PathStep::Folder(RepoPath::new("src/a"))]
     );
-    app.keys(["y"]).await;
+    app.keys(["cy"]).await;
     assert!(
         app.yanked()
             .last()
@@ -653,7 +660,7 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
     assert_eq!(app.comments().next().unwrap().comment.targets.len(), 2);
 
     app = app.restart(repo.root(), state.path()).await;
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
     let [yanked] = app.yanked() else {
         panic!("expected one yank")
     };
@@ -670,7 +677,7 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
 
     // The selection can reach the comment from either path but the list has one item.
     assert_eq!(app.list_panel().header().len, 1);
-    app.keys(["d"]).await;
+    app.keys(["cd"]).await;
     assert_eq!(app.comments().count(), 0);
     app.keys(["u"]).await;
     assert_eq!(app.comments().next().unwrap().comment.targets.len(), 2);
@@ -682,11 +689,52 @@ async fn a_files_range_includes_every_file_under_its_folded_endpoint() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljjj<bs>jvk"]).await;
     app.write_comment("Use the same names across these files.").await;
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
 
     let yanked = app.yanked().last().unwrap();
     for path in ["src/a/x.rs", "src/a/y.rs", "src/b.rs"] {
         assert!(yanked.contains(&format!("- {path}")), "{yanked}");
     }
     assert!(yanked.contains("## Comment on 3 locations"), "{yanked}");
+}
+
+/// `cc`, `cy`, and `cd` work while the unreviewed list or the search list is focused, acting on the item that the list
+/// selects without leaving the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // In the unreviewed list, write, yank, and delete a comment on the selected hunk.
+    app.keys(["sr", "j"]).await;
+    app.write_comment("From unreviewed.").await;
+    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["From unreviewed."]
+    );
+
+    app.keys(["cy"]).await;
+    assert!(
+        app.yanked()
+            .last()
+            .is_some_and(|yanked| yanked.contains("From unreviewed.")),
+        "{:?}",
+        app.yanked()
+    );
+    app.keys(["cd"]).await;
+    assert_eq!(app.comments().count(), 0);
+    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
+
+    // In the search list, write, yank, and delete a comment on the matched item.
+    app.keys(["<esc>", "/", "a.rs", "<enter>"]).await;
+    app.write_comment("From search.").await;
+    assert_eq!(app.list_panel().header().kind, ListKind::Search);
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["From search."]
+    );
+    app.keys(["cy", "cd"]).await;
+    assert_eq!(app.comments().count(), 0);
 }

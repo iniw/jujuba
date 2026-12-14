@@ -1030,11 +1030,8 @@ impl App {
             action,
             Action::ToggleReviewed
                 | Action::Comment
-                | Action::EditComment
                 | Action::YankComments
-                | Action::YankCommentsOfSelection
-                | Action::DeleteComments
-                | Action::DeleteNearestComment
+                | Action::DeleteComment
                 | Action::Undo
                 | Action::Redo
                 | Action::OpenMenu(Menu::Comments)
@@ -1077,8 +1074,13 @@ impl App {
 
             Action::ToggleReviewed => self.toggle_reviewed(),
             Action::CycleDiffMode => self.cycle_diff_mode(),
-            Action::Comment => self.open_editor(),
-            Action::EditComment => self.edit_selected_comment(),
+            Action::Comment => {
+                if self.is_comments_list() {
+                    self.edit_selected_comment();
+                } else {
+                    self.open_editor();
+                }
+            }
             Action::SaveComment => self.save_comment(),
             Action::Align(alignment) => self.align(alignment),
             Action::InsertNewline => {
@@ -1106,22 +1108,14 @@ impl App {
             Action::OpenList(ListKind::Search) => self.open_search_list(),
             Action::YankComments => {
                 let ids = self
-                    .list()
-                    .map_or_else(Vec::new, |list| list.selected_comments().to_vec());
+                    .selected_comments_in_list()
+                    .unwrap_or_else(|| self.comments_of_selection());
                 self.yank_comments(ids);
             }
-            Action::YankCommentsOfSelection => {
-                let ids = self.comments_of_selection();
-                self.yank_comments(ids);
-            }
-            Action::DeleteComments => {
+            Action::DeleteComment => {
                 let ids = self
-                    .list()
-                    .map_or_else(Vec::new, |list| list.selected_comments().to_vec());
-                self.delete_comments(&ids);
-            }
-            Action::DeleteNearestComment => {
-                let ids = Vec::from_iter(self.comment_to_delete());
+                    .selected_comments_in_list()
+                    .unwrap_or_else(|| Vec::from_iter(self.comment_to_delete()));
                 self.delete_comments(&ids);
             }
             Action::Undo => self.undo(),

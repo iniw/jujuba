@@ -23,7 +23,7 @@ pub enum Table {
 
     ListsMenu,
 
-    /// The keys of the comments menu, which act on the comments of the panes' selection.
+    /// The keys of the comments menu, which act on the comments of the selection or of the comments list.
     CommentsMenu,
 
     /// The settings of the app.
@@ -174,9 +174,7 @@ static PANES_AND_LISTS: &[Binding] = &[
     Binding::new(Key::char('r'), &[Action::ToggleReviewed]),
     Binding::new(Key::char('u'), &[Action::Undo]),
     Binding::new(Key::char('U'), &[Action::Redo]),
-    Binding::new(Key::char('c'), &[Action::OpenMenu(Menu::Comments), Action::EditComment]),
-    Binding::new(Key::char('y'), &[Action::YankComments]),
-    Binding::new(Key::char('d'), &[Action::DeleteComments]),
+    Binding::new(Key::char('c'), &[Action::OpenMenu(Menu::Comments)]),
     Binding::new(Key::plain(KeyCode::Enter), &[Action::OpenFolder, Action::GoToItems]),
     Binding::new(Key::plain(KeyCode::Backspace), &[Action::CloseFolder]),
     Binding::new(Key::plain(KeyCode::Esc), &[Action::Leave]),
@@ -205,9 +203,9 @@ static LISTS_MENU: &[Binding] = &[
 ];
 
 static COMMENTS_MENU: &[Binding] = &[
-    Binding::new(Key::char('y'), &[Action::YankCommentsOfSelection]),
-    Binding::new(Key::char('d'), &[Action::DeleteNearestComment]),
     Binding::new(Key::char('c'), &[Action::Comment]),
+    Binding::new(Key::char('y'), &[Action::YankComments]),
+    Binding::new(Key::char('d'), &[Action::DeleteComment]),
 ];
 
 static SETTINGS_MENU: &[Binding] = &[

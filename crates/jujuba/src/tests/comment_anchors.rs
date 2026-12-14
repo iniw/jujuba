@@ -323,7 +323,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     // Up from the oldest commit, where the start is, to the hunk of `a.rs` in `commented`. Then send the comment.
     app.keys(["kkkkkljl"]).await;
     app.write_comment("Why 1?").await;
-    app.keys(["sc%y<enter>"]).await;
+    app.keys(["sc%cy<enter>"]).await;
     app.close().await;
 
     repo.rewrite(
@@ -385,7 +385,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     );
 
     // The exported heading names the hunk's lines in the combined diff, after the newer commit removed `tmp`.
-    app.keys(["%y"]).await;
+    app.keys(["%cy"]).await;
     let yanked = app.yanked().join("");
     assert!(
         yanked.contains("(2 commits)") && yanked.contains("## f:15-20\n") && yanked.contains("Why Y18?"),
@@ -488,7 +488,7 @@ async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
     let is_head_check = |event: &Event| matches!(event, Event::CommentHeadChecked { .. });
     let held = app.hold_events(is_head_check, is_head_check).await;
     assert!(app.diff_texts().iter().any(|line| line.text == "original"));
-    for key in ['s', 'c', 'y'] {
+    for key in ['s', 'c', 'c', 'y'] {
         app.key_ahead(crate::tests::KeyCode::Char(key));
     }
     assert!(app.yanked().is_empty());
@@ -536,7 +536,7 @@ async fn a_new_comment_can_have_one_target_already_outdated_at_the_head() {
         "{screen}"
     );
     app.type_text("These outputs should agree.").await;
-    app.keys(["<enter>scy"]).await;
+    app.keys(["<enter>sccy"]).await;
     assert_eq!(
         app.session
             .app
@@ -569,7 +569,7 @@ async fn a_live_rename_at_the_head_keeps_the_comment_current(#[case] before: Str
     app.wait_for_event(|event| matches!(event, Event::CommentHeadChecked { .. }))
         .await;
     app.settle().await;
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
     let yanked = app.yanked().last().unwrap();
     assert!(yanked.contains("## g:1"), "{yanked}");
     assert!(!app.comments().next().unwrap().is_outdated);
@@ -588,7 +588,7 @@ async fn a_shared_comment_is_reconciled_after_undo_redo_squash_and_restart() {
     let mut app = TestApp::launch_in(repo.root(), state.path()).await;
     app.keys(["ljvjlvjj"]).await;
     app.write_comment("These outputs should agree.").await;
-    app.keys(["scy<esc>"]).await;
+    app.keys(["sccy<esc>"]).await;
     let id = app.comments().next().unwrap().comment.id;
     let count = |app: &TestApp| app.state().comment_outdated_count(id);
     assert_eq!(count(&app), 0);
@@ -645,6 +645,6 @@ async fn a_comment_stays_in_the_list_when_its_file_moves_to_another_commit() {
 
     assert_eq!(app.comments().next().unwrap().comment.id, id);
     assert!(!app.comments().next().unwrap().is_outdated);
-    app.keys(["scy"]).await;
+    app.keys(["sccy"]).await;
     assert!(app.yanked().last().unwrap().contains("## f:1"));
 }

@@ -356,7 +356,7 @@ pub enum Menu {
 
     Lists,
 
-    /// The actions on the comments of the tree's selection: writing one, yanking them and deleting them.
+    /// The actions on comments of the selection or of the comments list: writing, yanking and deleting them.
     Comments,
 
     /// The settings of the app.

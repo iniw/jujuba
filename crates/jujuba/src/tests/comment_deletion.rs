@@ -66,7 +66,7 @@ async fn open_and_yanked_comments(repo: &TestRepo) -> TestApp {
     app.write_comment("On the file.").await;
     app.keys(["ll"]).await;
     app.write_comment("On the line.").await;
-    app.keys(["scjy<esc>"]).await;
+    app.keys(["scjcy<esc>"]).await;
     assert!(
         app.comments()
             .any(|model| model.comment.body.as_ref() == "On the line." && model.comment.yanked)
@@ -76,13 +76,13 @@ async fn open_and_yanked_comments(repo: &TestRepo) -> TestApp {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn u_after_d_brings_the_comment_back_into_the_list_and_the_store() {
+async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
     let repo = two_files();
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys(["ljll"]).await;
     app.write_comment("Keep me.").await;
-    app.keys(["scyd"]).await;
+    app.keys(["sccycd"]).await;
     assert_eq!(app.list_panel().header().len, 0);
 
     // From the tree, `u` goes back to the comments list, on the comment.
@@ -256,7 +256,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll"]).await;
     app.write_comment("Name it better.").await;
-    app.keys(["scyd"]).await;
+    app.keys(["sccycd"]).await;
     assert_eq!(app.list_panel().header().len, 0);
 
     // The agent adds a line above the line of the comment, which changes the hunk.

@@ -1,7 +1,7 @@
 //! The changes that the user's review actions make, and their undo with `u`.
 //!
 //! Every action that changes the review goes through [`Review`]: `r` marks, and deletes the yanked comments under what it
-//! marks, or unmarks, `d` and `cd` delete, a yank sends, and saving the comment editor adds, edits or reopens a
+//! marks, or unmarks, `cd` deletes, a yank sends, and saving the comment editor adds, edits or reopens a
 //! comment. Each method of `Review` makes one change, writes it to the store, and returns it as a [`ReviewEdit`], a
 //! value that records exactly what changed: the marks that were missing and are set now, but not those that were set
 //! already; the comments that it deleted, whole, with their IDs, targets, anchors, bodies and yanked states; the body

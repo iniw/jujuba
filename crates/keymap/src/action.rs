@@ -89,47 +89,30 @@ pub enum Action {
     #[strum(message = "Toggle reviewed")]
     ToggleReviewed,
 
-    /// Opens the comment editor on the comment at the selection's level that holds all of the selection, such as a
-    /// comment on lines 3 to 5 while line 4 is selected, or a comment on a range of commits on one of them. If the user
-    /// yanked that comment to the agent, saving marks it open again, so that it goes to the agent with the next comments.
-    /// Without one, opens the editor on a new comment on the selection, at its level.
+    /// Opens the comment editor on the comment at the head of the comments list, or on the comment at the selection's
+    /// level that holds all of the selection, such as a comment on lines 3 to 5 while line 4 is selected, or a comment
+    /// on a range of commits on one of them. If the user yanked that comment to the agent, saving marks it open again,
+    /// so that it goes to the agent with the next comments. Without one, opens the editor on a new comment on the
+    /// selection, at its level.
     #[strum(message = "Comment")]
     Comment,
-
-    /// Opens the comment editor on the comment at the head of the comments list, reopening it on save if it was yanked.
-    #[strum(message = "Edit")]
-    EditComment,
 
     /// Opens the focused text at its cursor, or the selected file at the matching hunk or line in the working copy.
     #[strum(message = "Open in $EDITOR")]
     OpenInEditor,
 
-    /// Copies the selected comments of the comments list to the clipboard, as Markdown, and marks them yanked once the
-    /// clipboard has them.
+    /// Copies the selected comments of the comments list, or else the comments of the selection that repeated presses
+    /// of [`DeleteComment`](Self::DeleteComment) would delete, to the clipboard as Markdown, and marks them yanked
+    /// once the clipboard has them.
     #[strum(message = "Yank comments")]
     YankComments,
 
-    /// Copies the comments that repeated presses of [`DeleteNearestComment`](Self::DeleteNearestComment)
-    /// would delete to the clipboard, as Markdown, and marks them yanked once the clipboard has them. So on a line, it
-    /// yanks the comments on the line, on its tokens and on its hunk, and in the files pane, only the comments on the
-    /// selected folder or files.
-    #[strum(message = "Yank comments")]
-    YankCommentsOfSelection,
-
-    /// Deletes the selected comments of the comments list, and closes extend mode, because the deleted comments can't
-    /// stay a range of items.
-    #[strum(message = "Delete")]
-    DeleteComments,
-
-    /// Deletes the nearest comment that the pane with the focus shows, among the levels that `h` and `l` move between
-    /// there: one at the selection's level that touches the selection, or else one at the nearest level below that
-    /// touches it, or else one at the nearest level above that holds all of the selection. So on a hunk, it deletes
-    /// the comment on the hunk, and then the comments on its lines, one per press, and on a line without comments on
-    /// it or its tokens, the comment on its hunk. The stack pane has one level, the commits, and the files pane one
-    /// level, its rows, so there it deletes only the comments on the selected commits, or on the selected folder or
-    /// files.
+    /// Deletes the selected comments of the comments list, or else the nearest comment that the pane with the focus
+    /// shows, among the levels that `h` and `l` move between there: one at the selection's level that touches the
+    /// selection, or else one at the nearest level below that touches it, or else one at the nearest level above that
+    /// holds all of the selection. Closes extend mode.
     #[strum(message = "Delete comment")]
-    DeleteNearestComment,
+    DeleteComment,
 
     /// Undoes the last review action that isn't undone yet: a mark, a deletion, a yank or a saved comment. It goes back
     /// to where the action was taken, with the list that was open then and extend mode as it was there.
@@ -286,11 +269,8 @@ impl Action {
 
             Self::OpenMenu(crate::Menu::Comments)
             | Self::Comment
-            | Self::EditComment
             | Self::YankComments
-            | Self::YankCommentsOfSelection
-            | Self::DeleteComments
-            | Self::DeleteNearestComment
+            | Self::DeleteComment
             | Self::SaveComment
             | Self::InsertNewline => Group::Comments,
 

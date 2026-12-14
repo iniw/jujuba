@@ -143,10 +143,10 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", "r", "u"),
         ("r", "u", "U"),
         ("ru", "U", "u"),
-        ("", "d", "u"),
-        ("d", "u", "U"),
-        ("", "y", "u"),
-        ("y", "u", "U"),
+        ("", "cd", "u"),
+        ("cd", "u", "U"),
+        ("", "cy", "u"),
+        ("cy", "u", "U"),
     ];
     // `j` and `k` from several nodes outside extend mode move from the head and drop the rest, and from a version at
     // the commit level, they move to another commit and drop the version, which no key brings back.
@@ -335,8 +335,8 @@ impl RoundTrip {
 #[case::blank_comment_enter("jljjllvj", "cc<enter>", Focused::Pane(Pane::Diff), true)]
 #[case::yank_comments_of_selection("jljjllccNote<enter>vj", "cy", Focused::Pane(Pane::Diff), false)]
 #[case::delete_nearest_comment("jljjllccNote<enter>vj", "cd", Focused::Pane(Pane::Diff), false)]
-#[case::yank_in_comments_list("jljjllccNote<enter>scv", "y", Focused::Pane(Pane::List), false)]
-#[case::delete_in_comments_list("jljjllccNote<enter>scv", "d", Focused::Pane(Pane::List), false)]
+#[case::yank_in_comments_list("jljjllccNote<enter>scv", "cy", Focused::Pane(Pane::List), false)]
+#[case::delete_in_comments_list("jljjllccNote<enter>scv", "cd", Focused::Pane(Pane::List), false)]
 #[case::open_in_editor("jljjlvj", "o", Focused::Pane(Pane::Diff), false)]
 #[case::select_level("jljjllvj", "%", Focused::Pane(Pane::Diff), false)]
 #[case::close_folder("jljjv", "<bs>", Focused::Pane(Pane::Files), false)]

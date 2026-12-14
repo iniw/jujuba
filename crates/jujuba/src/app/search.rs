@@ -887,6 +887,13 @@ impl App {
             .is_some_and(|search| search.sources.document == Some(DocumentKey::Stack))
     }
 
+    /// Whether the last search looks through the comments list.
+    pub(super) fn searches_comments(&self) -> bool {
+        self.search
+            .as_ref()
+            .is_some_and(|search| search.scope == SearchScope::List(ListKind::Comments))
+    }
+
     /// The source of `found`, a match of the last search.
     pub(crate) fn match_source(&self, found: &SearchMatch) -> Option<&Source> {
         self.search.as_ref()?.sources.texts.get(found.source as usize)

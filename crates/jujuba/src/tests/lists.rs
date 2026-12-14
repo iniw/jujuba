@@ -164,7 +164,7 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
 }
 
-/// The panes show the item at the head of a list's cursor alone, and `r` marks every selected item, as `y` and `d`
+/// The panes show the item at the head of a list's cursor alone, and `r` marks every selected item, as `cy` and `cd`
 /// act on every selected comment, and goes on to the item after them.
 #[tokio::test(flavor = "multi_thread")]
 async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
@@ -253,10 +253,10 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     );
 }
 
-/// The comments list under another list keeps its cursor on its comments when they change, so `d` after `esc` deletes
+/// The comments list under another list keeps its cursor on its comments when they change, so `cd` after `esc` deletes
 /// the comment that the list shows at its cursor.
 #[tokio::test(flavor = "multi_thread")]
-async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_comments_changed() {
+async fn cd_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_comments_changed() {
     let mut repo = stack();
     let second = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
@@ -273,13 +273,13 @@ async fn d_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, Some(0), 1));
 
-    app.keys(["d"]).await;
+    app.keys(["cd"]).await;
 
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
 }
 
-/// The comments list counts the comments in view, which leave out a comment on a commit that left the stack, and `d`
+/// The comments list counts the comments in view, which leave out a comment on a commit that left the stack, and `cd`
 /// deletes each of them.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
@@ -305,7 +305,7 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     for count in [2, 1] {
         let panel = app.list_panel();
         assert_eq!((panel.header().len, panel.len()), (count, count));
-        app.keys(["d"]).await;
+        app.keys(["cd"]).await;
     }
 
     let header = app.list_panel().header();
@@ -320,7 +320,7 @@ async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll"]).await;
     app.write_comment("Keep me.").await;
-    app.keys(["srscduj"]).await;
+    app.keys(["srsccduj"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);

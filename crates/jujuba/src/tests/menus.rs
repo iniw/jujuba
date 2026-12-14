@@ -34,7 +34,7 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
 #[case::list(&["sr"], "enter", Some("Go to items"))]
 #[case::version_keys_in_a_list(&["sr"], "[", None)]
 #[case::settings_in_a_list(&["sr"], "space", None)]
-#[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "y", Some("Yank comments"))]
+#[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "c", Some("Comments…"))]
 #[case::mark_in_the_comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "r", None)]
 #[case::search_in_the_search_list(&["s/"], "/", None)]
 #[tokio::test(flavor = "multi_thread")]

@@ -439,7 +439,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.write_comment("Spell out the number.").await;
     app.keys(["H", "%", "r"]).await;
     assert_eq!(app.review_progress(), Progress::known(4, 4));
-    app.keys(["sc", "%", "y"]).await;
+    app.keys(["sc", "%", "cy"]).await;
     assert!(
         app.yanked()
             .last()
@@ -479,12 +479,12 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
         "{texts:?}"
     );
 
-    // The yanked comment says that the code under it changed, and `d` deletes it, and `r` marks the new hunk.
+    // The yanked comment says that the code under it changed, and `cd` deletes it, and `r` marks the new hunk.
     app.keys(["<esc>", "sc"]).await;
     assert!(app.comments().any(|model| {
         model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated
     }));
-    app.keys(["d", "<enter>"]).await;
+    app.keys(["cd", "<enter>"]).await;
     let header = app.list_panel().header();
     assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
 

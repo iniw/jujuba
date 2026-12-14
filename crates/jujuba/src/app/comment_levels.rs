@@ -90,16 +90,27 @@ pub(super) struct NextDeleted {
 }
 
 impl App {
-    /// The comment that the next `cd` deletes, which the panes highlight, or `None` where `cd` doesn't apply.
+    /// The comment that the next `cd` deletes, which the panes highlight, or `None` where `cd` doesn't apply or in the
+    /// comments list (or a search over it), whose own selection shows the comments to delete.
     pub(crate) fn next_deleted(&self) -> Option<CommentId> {
+        if self.is_comments_list() {
+            return None;
+        }
+
         self.next_deleted
             .as_ref()
             .and_then(|next| next.id)
-            .filter(|_| self.availability(Action::DeleteNearestComment).is_ok())
+            .filter(|_| self.availability(Action::DeleteComment).is_ok())
     }
 
-    /// Finds the comment that the next `cd` deletes again, once the selection or the comments changed.
+    /// Finds the comment that the next `cd` deletes again, once the selection or the comments changed. Skips the work
+    /// while the comments list (or a search over it) is open or while viewing a historical version, where `next_deleted`
+    /// is never highlighted.
     pub(super) fn find_next_deleted(&mut self) {
+        if self.is_comments_list() || self.selection.entry().is_some() {
+            return;
+        }
+
         let comments = (self.comments.all_revision(), self.comments.order_revision());
         if (self.next_deleted.as_ref())
             .is_some_and(|next| next.selection == self.selection && next.comments == comments)

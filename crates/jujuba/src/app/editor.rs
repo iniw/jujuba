@@ -89,16 +89,21 @@ impl App {
         }
     }
 
-    /// Opens the comment editor on the comment at the head of the comments list, or warns that the list has none.
+    /// Opens the comment editor on the comment at the head of the comments list (or a search of it), or warns that the
+    /// list has none.
     pub(super) fn edit_selected_comment(&mut self) {
-        match self.list().and_then(|list| list.head()).and_then(|item| item.comment()) {
+        match self
+            .list()
+            .and_then(|list| list.head())
+            .and_then(|item| self.searched_item(&item).comment())
+        {
             Some(id) => self.open_existing_comment(id),
             None => self.notify(Warning::NoComments),
         }
     }
 
     /// Saves the comment of the editor, and opens a yanked one again. A blank text has nothing to save, so it closes the
-    /// editor as `esc` does, also on an existing comment, because `d` and `cd` are what delete a comment.
+    /// editor as `esc` does, also on an existing comment, because `cd` is what deletes a comment.
     pub(super) fn save_comment(&mut self) {
         let Some(OverlayState::Editor(editor)) = self.modes.close_overlays() else {
             return;

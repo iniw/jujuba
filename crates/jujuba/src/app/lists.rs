@@ -3,7 +3,7 @@
 //!
 //! A list is a cursor over the tree rather than a selection of its own: each move of the cursor sets the one selection
 //! to the node of the item at its head, so the panes show it as they show any selection, without a key to go there. The
-//! items between the cursor's anchor and its head are the list's selected items, which `r`, `y` and `d` act on. An
+//! items between the cursor's anchor and its head are the list's selected items, which `r`, `cy` and `cd` act on. An
 //! item's selection depends on the item alone, so a list selects the same as it did when the user comes back to it.
 //! The keys that act on what the panes show, such as those that show a version of a commit, work only in the panes.
 //!
@@ -394,6 +394,30 @@ impl App {
             anchor: list.anchor.index,
             head: self.lists.places[kind as usize].index,
         })
+    }
+
+    /// Whether the innermost open list lists comments (either the comments list itself or a search of it).
+    pub(super) fn is_comments_list(&self) -> bool {
+        match self.list().map(|list| list.kind()) {
+            Some(ListKind::Comments) => true,
+            Some(ListKind::Search) => self.searches_comments(),
+            _ => false,
+        }
+    }
+
+    /// The selected comments of the comments list (or of a search over it), or `None` when another list or pane has
+    /// focus.
+    pub(super) fn selected_comments_in_list(&self) -> Option<Vec<CommentId>> {
+        let list = self.list()?;
+        match list.kind() {
+            ListKind::Comments => Some(list.selected_comments().to_vec()),
+            ListKind::Search if self.searches_comments() => Some(
+                list.selected()
+                    .filter_map(|item| self.searched_item(&item).comment())
+                    .collect(),
+            ),
+            _ => None,
+        }
     }
 
     /// The items of the list of `kind`.

@@ -328,7 +328,7 @@ async fn undos_and_as_many_redos_leave_the_review_as_it_was() {
     // Yanks a comment on the line of `a.rs`, then marks its hunk and the hunk of `b.rs`.
     app.keys(["ljll"]).await;
     app.write_comment("Sent.").await;
-    app.keys(["scy<enter>hrr"]).await;
+    app.keys(["sccy<enter>hrr"]).await;
     // The review progress and the number of comments.
     let reviewed = |app: &TestApp| {
         (
