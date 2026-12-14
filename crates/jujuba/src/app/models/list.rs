@@ -12,10 +12,10 @@ use unicode_width::UnicodeWidthStr as _;
 
 use crate::{
     app::{
-        App, ListItem, ListItems, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery, Source,
-        models::{ChangeLabel, PaneFrame, PaneModel, Piece},
+        App, ListItem, ListItems, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery,
+        models::{ChangeLabel, PaneFrame, PaneModel, Piece, search::SearchTarget},
     },
-    commits::{CommitModel, Entry},
+    commits::CommitModel,
 };
 
 /// What the list panel shows.
@@ -149,16 +149,15 @@ impl ListRow {
     /// The cells of a match of the search: its commit, its place, and the text that it was found in with the matched
     /// characters highlighted, or the row of the list's item that it was found in.
     fn match_cells(app: &App, found: &SearchMatch) -> Vec<ListCell> {
-        let Some(source) = app.match_source(found) else {
+        let Some(target) = SearchTarget::resolve(app, found) else {
             return Vec::new();
         };
 
         let document = app.search_document();
         // A match names its commit by its index, and the matches before a reload stay until the new ones arrive, so
         // the document may have no commit at the index.
-        let model = |commit: u32| document.and_then(|document| document.commits.get(commit as usize));
-        let commit = |commit: u32| {
-            model(commit).map_or_else(
+        let commit = |commit: usize| {
+            document.and_then(|document| document.commits.get(commit)).map_or_else(
                 || ListCell::new([]),
                 |model| match model.changes() {
                     [newest, .., oldest] => ListCell::range(app, oldest, newest),
@@ -166,38 +165,29 @@ impl ListRow {
                 },
             )
         };
-        let line = |text: &str, line: u32| text.lines().nth(line as usize).unwrap_or_default().to_owned();
-        let (commit, place, text): (_, Cow<'static, str>, _) = match source {
-            Source::Item { item, .. } => return Self::of(app, item).highlighted(&found.ranges).cells,
-            Source::Description { entry, text } => (commit(entry.commit), "description".into(), line(text, found.line)),
-            Source::Path { entry, path } => (commit(entry.commit), "path".into(), path.to_string()),
-            Source::Folder { commit: index, .. } => (
-                commit(*index),
-                "folder".into(),
-                source.line().map(String::from).unwrap_or_default(),
-            ),
-            Source::Diff { entry, key, .. } => {
-                let file = model(entry.commit).and_then(|model| match model.entry(entry.entry? as usize)? {
-                    Entry::File(file) => Some(file),
-                    Entry::Description(_) => None,
-                });
-                let row = file
-                    .filter(|file| file.shown_key() == key)
-                    .and_then(|file| file.full.as_ref()?.text.as_ref())
-                    .and_then(|text| text.diff.hunk(found.hunk as usize)?.row(found.line as usize));
-                let name = file.map_or("", |file| file.path.file_name());
+        let (commit, place, text): (_, Cow<'static, str>, _) = match target {
+            SearchTarget::ListItem(item) => return Self::of(app, item).highlighted(&found.ranges).cells,
+            SearchTarget::Description { commit: index, text } => (commit(index), "description".into(), text.to_owned()),
+            SearchTarget::Path { commit: index, path } => (commit(index), "path".into(), path.to_string()),
+            SearchTarget::Folder { commit: index, path } => (commit(index), "folder".into(), format!("{path}/")),
+            SearchTarget::Diff {
+                commit: index,
+                path,
+                row,
+            } => {
+                let name = path.file_name();
                 let (place, text) = match row {
-                    Some(row) => {
-                        let line = match row.kind {
+                    Some((kind, text)) => {
+                        let line = match kind {
                             RowKind::Context { new, .. } | RowKind::Added { new } => new.to_string(),
                             RowKind::Removed { old } => format!("-{old}"),
                         };
 
-                        (format!("{name}:{line}"), row.text.to_owned())
+                        (format!("{name}:{line}"), text.to_owned())
                     }
                     None => (name.to_owned(), String::new()),
                 };
-                (commit(entry.commit), place.into(), text)
+                (commit(index), place.into(), text)
             }
         };
 
