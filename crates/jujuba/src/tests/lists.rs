@@ -155,10 +155,11 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) 
 
     app.keys([keys]).await;
 
-    let header = app.list_panel().header();
+    let panel = app.list_panel();
+    let header = panel.header();
     assert_eq!(
-        (header.kind, header.head, header.len, header.is_open),
-        (kind, None, 0, true)
+        (header.kind, header.head, panel.selected(), header.len, header.is_open),
+        (kind, None, None, 0, true)
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
 }
@@ -244,7 +245,7 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
         (ListKind::Unreviewed, Some(1), 2)
     );
     assert_matches!(
-        app.list_panel().line(1).map(|line| line.item),
+        app.list_panel().item(1),
         Some(ListItem::Unreviewed {
             target: ReviewTarget::Hunk(HunkRef { path, .. }),
             ..
@@ -355,8 +356,8 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     app.keys(["sr"]).await;
     let places = app
         .list_panel()
-        .lines()
-        .map(|line| match line.item {
+        .items()
+        .map(|item| match item {
             ListItem::Unreviewed {
                 target: ReviewTarget::Description(_),
                 ..
@@ -504,12 +505,7 @@ async fn esc_to_an_outer_list_of_the_same_kind_selects_only_the_item_at_its_plac
 
     app.keys(["sr", "sc", "sr", "jj", "<esc>", "<esc>"]).await;
 
-    let selected = app
-        .list_panel()
-        .lines()
-        .positions(|line| line.is_selected)
-        .collect_vec();
-    assert_eq!(selected, [2]);
+    assert_eq!(app.list_panel().selected(), Some(2..3));
     app.keys(["r"]).await;
     assert_eq!(app.list_panel().header().len, 3);
 }

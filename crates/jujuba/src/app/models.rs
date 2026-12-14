@@ -10,6 +10,8 @@
 //! changes update snapshots without breaking behaviour tests. Each model is made from the [`App`](crate::App) with its
 //! constructor, such as [`StackPane::new`].
 
+#[cfg(test)]
+pub(crate) use self::search::SearchTarget;
 pub(crate) use self::pane::CHANGE_ID_LEN;
 pub use self::{
     comment::CommentModel,

@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Event, Info, Notice,
+    Event, HunkRef, Info, ListItem, Notice, ReviewTarget,
     models::{DiffItem, FilesLine, PaneModel, PathStep, StackLine},
 };
 
@@ -239,15 +239,32 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     }));
 
     app.keys(["sr"]).await;
-    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_eq!(
-        rows.iter().filter(|shown| shown.contains("description")).count(),
-        3,
-        "{rows:?}"
-    );
+    let items = app.list_panel().items().collect_vec();
+    let descriptions = items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                ListItem::Unreviewed {
+                    target: ReviewTarget::Description(_),
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(descriptions, 3, "{items:?}");
 
     for file in ["w.txt", "x.txt"] {
-        assert!(rows.iter().any(|shown| shown.contains(file)), "{file}: {rows:?}");
+        assert!(
+            items.iter().any(|item| matches!(
+                item,
+                ListItem::Unreviewed {
+                    target: ReviewTarget::Hunk(HunkRef { path, .. }),
+                    ..
+                } if path.as_ref() == file
+            )),
+            "{file}: {items:?}"
+        );
     }
 }
 

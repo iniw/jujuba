@@ -1057,6 +1057,12 @@ impl App {
         self.search.as_ref().map_or(&[], |search| &search.results.matches)
     }
 
+    /// Whether the last search stopped at its match limit.
+    #[cfg(test)]
+    pub(crate) fn search_is_truncated(&self) -> bool {
+        self.search.as_ref().is_some_and(|search| search.results.is_truncated)
+    }
+
     /// The revision of the matches of the search, while there is one.
     pub(super) fn search_revision(&self) -> Option<Revision> {
         self.search.as_ref().map(|search| search.revision)

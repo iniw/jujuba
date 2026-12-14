@@ -40,15 +40,6 @@ impl<'a> ListPanel<'a> {
 }
 
 impl ListRow {
-    /// The text of every cell in this row, joined by spaces.
-    #[cfg(test)]
-    pub(crate) fn plain_text(&self) -> String {
-        self.cells
-            .iter()
-            .map(|cell| cell.text.iter().map(|piece| piece.text.as_ref()).join(""))
-            .join(" ")
-    }
-
     /// The item at `index` and its row, with empty cells for an item that is gone.
     pub(crate) fn at(app: &App, items: ListItems<'_>, index: usize) -> Option<(ListItem, Self)> {
         let item = items.get(index)?;
@@ -294,6 +285,24 @@ impl<'a> ListPanel<'a> {
     /// scrolls.
     pub fn columns(&self) -> &'a Columns {
         self.app.list_panel_columns()
+    }
+
+    /// The item at `index`, without formatting its row.
+    #[cfg(test)]
+    pub(crate) fn item(&self, index: usize) -> Option<ListItem> {
+        self.list.items.get(index)
+    }
+
+    /// All items of the list, in order, without formatting their rows.
+    #[cfg(test)]
+    pub(crate) fn items(&self) -> impl Iterator<Item = ListItem> + '_ {
+        (0..self.list.items.len()).filter_map(|index| self.list.items.get(index))
+    }
+
+    /// The indices of the items selected by the open list, or `None` when the list is closed or empty.
+    #[cfg(test)]
+    pub(crate) fn selected(&self) -> Option<Range<usize>> {
+        self.list.selected.clone().filter(|range| !range.is_empty())
     }
 }
 

@@ -9,8 +9,11 @@ use crate::{
 };
 
 /// The last search, whose matches the search list lists.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy)]
 pub struct SearchModel<'a> {
+    #[cfg(test)]
+    app: &'a App,
+
     pub query: &'a SearchQuery,
 
     /// The matches that the search found so far, in the order of the search list.
@@ -21,9 +24,29 @@ impl<'a> SearchModel<'a> {
     /// The last search of `app`, if the user searched.
     pub fn last(app: &'a App) -> Option<Self> {
         Some(Self {
+            #[cfg(test)]
+            app,
             query: app.search_query()?,
             matches: app.search_matches(),
         })
+    }
+
+    /// Whether the search stopped at its match limit.
+    #[cfg(test)]
+    pub(crate) fn is_truncated(&self) -> bool {
+        self.app.search_is_truncated()
+    }
+
+    /// What `found` points to in the search's scope, if its source is still available.
+    #[cfg(test)]
+    pub(crate) fn resolve(&self, found: &SearchMatch) -> Option<SearchTarget<'a>> {
+        SearchTarget::resolve(self.app, found)
+    }
+
+    /// The resolved targets of [`matches`](Self::matches), in order.
+    #[cfg(test)]
+    pub(crate) fn targets(&self) -> impl Iterator<Item = SearchTarget<'a>> + '_ {
+        self.matches.iter().filter_map(|found| self.resolve(found))
     }
 }
 

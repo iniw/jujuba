@@ -154,7 +154,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
         ]
     );
     assert_eq!(app.review_progress(), Progress::known(0, 1));
-    let items = app.list_panel().lines().map(|line| line.item).collect_vec();
+    let items = app.list_panel().items().collect_vec();
     assert_matches!(
         &items[..],
         [ListItem::Unreviewed {
@@ -213,9 +213,9 @@ async fn an_empty_working_copy_has_nothing_to_review() {
     }));
     let unreviewed = app.list_panel();
     assert!(!unreviewed.is_empty());
-    assert!(unreviewed.lines().all(|line| {
+    assert!(unreviewed.items().all(|item| {
         !matches!(
-            line.item,
+            item,
             ListItem::Unreviewed {
                 target: ReviewTarget::Description(ref id),
                 ..

@@ -1,5 +1,6 @@
 use std::assert_matches;
 
+use diff::RowKind;
 use itertools::Itertools as _;
 use keymap::ListKind;
 use model::{LineNumber, RepoPath, Side};
@@ -10,7 +11,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
-    models::{PaneModel, PathStep, StackLine},
+    models::{PaneModel, PathStep, SearchTarget, StackLine},
     view::MATCH_BACKGROUND,
 };
 
@@ -236,7 +237,20 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
         "{listed:?}"
     );
 
-    app.keys(["<esc>Hjs/"]).await;
+    app.keys(["<esc>Hj"]).await;
+    // Leaving the range drops its combined document, yet resolved search targets keep their paths without loaded rows.
+    let actual = app
+        .search()
+        .expect("a search ran")
+        .targets()
+        .map(|target| match target {
+            SearchTarget::Diff { path, row: None, .. } => path.as_ref(),
+            other => panic!("expected unloaded diff target, got {other:?}"),
+        })
+        .collect_vec();
+    assert_eq!(actual, ["src/c.rs", "src/lib.rs", "src/lib.rs"]);
+
+    app.keys(["s/"]).await;
 
     assert_eq!(app.list_panel().header().search_place, listed);
 }
@@ -299,8 +313,8 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
     })
     .await;
     app.keys(["<enter>"]).await;
-    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_matches!(&rows[..], [row] if row.ends_with("path m"));
+    let targets = app.search().expect("a search ran").targets().collect_vec();
+    assert_matches!(targets.as_slice(), [SearchTarget::Path { path, .. }] if path.as_ref() == "m");
 }
 
 /// A search keeps its first matches in the order of the rows, up to its limit, and says that it has more. A regex that
@@ -326,15 +340,16 @@ async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["l%l/x<enter>"]).await;
 
-    let place = app.list_panel().header().search_place;
-    assert!(
-        place.as_deref().is_some_and(|place| place.ends_with("/10000+")),
-        "{place:?}"
-    );
-    let first_row = app.list_panel().line(0).map(|line| line.row.plain_text());
-    assert!(
-        first_row.as_deref().is_some_and(|row| row.contains("a.txt:1 ")),
-        "{first_row:?}"
+    let search = app.search().expect("a search ran");
+    assert_eq!(search.matches.len(), 10_000);
+    assert!(search.is_truncated());
+    assert_matches!(
+        search.targets().next(),
+        Some(SearchTarget::Diff {
+            path,
+            row: Some((RowKind::Added { new }, _)),
+            ..
+        }) if path.as_ref() == "a.txt" && new == LineNumber::new(1)
     );
 }
 
