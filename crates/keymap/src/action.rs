@@ -89,13 +89,15 @@ pub enum Action {
     #[strum(message = "Toggle reviewed")]
     ToggleReviewed,
 
-    /// Opens the comment editor on the comment at the head of the comments list, or on the comment at the selection's
-    /// level that holds all of the selection, such as a comment on lines 3 to 5 while line 4 is selected, or a comment
-    /// on a range of commits on one of them. If the user yanked that comment to the agent, saving marks it open again,
-    /// so that it goes to the agent with the next comments. Without one, opens the editor on a new comment on the
-    /// selection, at its level.
+    /// Opens the comment editor on a new comment on the selection, at its level. Multiple comments can be written on
+    /// the same item.
     #[strum(message = "Comment")]
     Comment,
+
+    /// Opens the comment editor on the selected comment(s), one at a time: the selected comments of the comments list,
+    /// or else the comments of the selection. Saving a yanked comment marks it open again.
+    #[strum(message = "Edit comment")]
+    EditComment,
 
     /// Opens the focused text at its cursor, or the selected file at the matching hunk or line in the working copy.
     #[strum(message = "Open in $EDITOR")]
@@ -270,6 +272,7 @@ impl Action {
 
             Self::OpenMenu(crate::Menu::Comments)
             | Self::Comment
+            | Self::EditComment
             | Self::YankComments
             | Self::DeleteComment
             | Self::SaveComment

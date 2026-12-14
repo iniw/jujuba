@@ -112,10 +112,7 @@ fn save_a_comment_among_comments(bencher: Bencher) {
     bencher
         .with_inputs(|| {
             let mut harness = harness.borrow_mut();
-            runtime.block_on(async {
-                harness.keys(["cc"]).await;
-                harness.type_text(" Again.").await;
-            });
+            runtime.block_on(harness.keys(["ce", " Again."]));
         })
         .bench_local_values(|()| harness.borrow_mut().handle(key(KeyCode::Enter)));
 }

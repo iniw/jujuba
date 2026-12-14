@@ -204,6 +204,7 @@ static LISTS_MENU: &[Binding] = &[
 
 static COMMENTS_MENU: &[Binding] = &[
     Binding::new(Key::char('c'), &[Action::Comment]),
+    Binding::new(Key::char('e'), &[Action::EditComment]),
     Binding::new(Key::char('y'), &[Action::YankComments]),
     Binding::new(Key::char('d'), &[Action::DeleteComment]),
 ];

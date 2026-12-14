@@ -1,7 +1,7 @@
-//! Which comment `cc` edits, which `cd` deletes and which `cy` yanks. Each comment is on one level of the review tree,
-//! the one that it was written at: commits, entries, hunks, lines or tokens. A comment on a folder is at the level of
-//! entries, because the files pane shows folders and entries as rows of one level, and `h` and `l` don't move between a
-//! folder and its entries. `cc` edits the comment at the selection's level that holds all of the selection.
+//! Which comments `ce` edits, `cd` deletes, and `cy` yanks. Each comment is on one level of the review tree, the one
+//! that it was written at: commits, entries, hunks, lines or tokens. A comment on a folder is at the level of entries,
+//! because the files pane shows folders and entries as rows of one level, and `h` and `l` don't move between a folder
+//! and its entries.
 //!
 //! An entry without text to comment on, which is an empty description or a file whose diff shows no text, such as a
 //! binary file, only has comments on it as a whole, on the commit or on the file, which `cc` writes at any level inside
@@ -13,9 +13,10 @@
 //! selection. In the files pane, a comment touches the selection when it is on a selected file or on the selected
 //! folder, so on a folder, the folder's comment is one of them and those on the files under it aren't.
 //!
-//! `cy` yanks all the comments of the selection. `cd` deletes one of them per press: one at the selection's level, or
-//! else one at the nearest level below, or else one at the nearest level above. Within a level, it takes the first in
-//! the order of the comments list. So repeated presses of `cd` delete the comments that `cy` yanks.
+//! `ce` edits and `cy` yanks all the comments of the selection. `cd` deletes one of them per press: one at the
+//! selection's level, or else one at the nearest level below, or else one at the nearest level above. Within a level,
+//! it takes the first in the order of the comments list. So repeated presses of `cd` delete the comments that `cy`
+//! yanks.
 
 use std::{cmp::Reverse, collections::HashMap, iter, ops::RangeInclusive};
 
@@ -34,7 +35,7 @@ use crate::{
     commits::{CommitModel, Revision},
 };
 
-/// The selection, as `cc`, `cd` and `cy` look at the comments around it.
+/// The selection, as `ce`, `cd` and `cy` look at the comments around it.
 struct Here<'a> {
     app: &'a App,
 
@@ -125,27 +126,8 @@ impl App {
         });
     }
 
-    /// The comment that `cc` edits: the first, in the order of the comments list, at the selection's level that holds
-    /// all of the selection, such as a comment on lines 3 to 5 on line 4, or a comment on a range of commits on one of
-    /// them.
-    pub(super) fn comment_to_edit(&self) -> Option<CommentId> {
-        let here = self.here()?;
-
-        (here.candidates())
-            .find(|comment| {
-                comment.targets.iter().enumerate().any(|(index, _)| {
-                    here.extent(TargetId {
-                        comment: comment.id,
-                        index,
-                    })
-                    .is_some_and(|(level, extent)| level == here.level && here.holds(&extent))
-                })
-            })
-            .map(|comment| comment.id)
-    }
-
-    /// The comments that `cy` yanks: those of the selection, as the module describes, in the order of the comments
-    /// list.
+    /// The comments that `ce` edits and `cy` yanks: those of the selection, as the module describes, in the order of
+    /// the comments list.
     pub(super) fn comments_of_selection(&self) -> Vec<CommentId> {
         self.here().map_or_else(Vec::new, |here| {
             here.comments_of_selection().map(|(_, comment)| comment.id).collect()

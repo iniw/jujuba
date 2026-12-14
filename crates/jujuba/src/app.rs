@@ -1018,6 +1018,7 @@ impl App {
             action,
             Action::ToggleReviewed
                 | Action::Comment
+                | Action::EditComment
                 | Action::YankComments
                 | Action::DeleteComment
                 | Action::Undo
@@ -1062,12 +1063,12 @@ impl App {
 
             Action::ToggleReviewed => self.toggle_reviewed(),
             Action::CycleDiffMode => self.cycle_diff_mode(),
-            Action::Comment => {
-                if self.is_comments_list() {
-                    self.edit_selected_comment();
-                } else {
-                    self.open_editor();
-                }
+            Action::Comment => self.open_editor(),
+            Action::EditComment => {
+                let ids = self
+                    .selected_comments_in_list()
+                    .unwrap_or_else(|| self.comments_of_selection());
+                self.edit_comments(ids);
             }
             Action::SaveComment => self.save_comment(),
             Action::Align(alignment) => self.align(alignment),

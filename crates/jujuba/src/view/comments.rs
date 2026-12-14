@@ -76,8 +76,8 @@ pub(super) fn draw_line(
 }
 
 /// Draws the comment editor: a panel next to the selected rows of the focused pane, which are what the comment is on.
-/// Its header says what the comment is on, shows `yanked` for a yanked comment, because saving the comment opens it again,
-/// and ends with the editor's keys.
+/// Its header says what the comment is on, shows `i/n` when editing several comments in a batch, shows `yanked` for a
+/// yanked comment (because saving opens it again), and ends with the editor's keys.
 pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, frame: &mut Frame) {
     let pane = app.focus_pane();
     let body = panes.body(pane);
@@ -86,6 +86,10 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
         .selected_lines(pane, u32::from(body.height))
         .map_or(body.y..body.bottom(), |lines| row(lines.start)..row(lines.end));
     let mut header = vec![Field::name("Comment"), Field::text(Kind::Subject, editor.place.clone())];
+
+    if let Some((index, total)) = editor.batch_progress() {
+        header.push(Field::text(Kind::Count, format!("{index}/{total}")));
+    }
 
     let outdated = editor.outdated_count(app);
     if outdated > 0 {

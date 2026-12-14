@@ -66,9 +66,11 @@ impl App {
             }
 
             Action::ToggleReviewed => self.mark_scope().map(drop),
-            Action::OpenMenu(Menu::Comments) | Action::Comment | Action::YankComments | Action::DeleteComment => {
-                require(!shows_version, Unavailability::CommentOnVersion)
-            }
+            Action::OpenMenu(Menu::Comments)
+            | Action::Comment
+            | Action::EditComment
+            | Action::YankComments
+            | Action::DeleteComment => require(!shows_version, Unavailability::CommentOnVersion),
 
             Action::OlderVersion | Action::NewerVersion | Action::ReviewedVersion | Action::FullCommit => {
                 self.entries_availability()

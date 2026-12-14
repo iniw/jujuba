@@ -1,6 +1,6 @@
 //! The comment editor, and what a new comment refers to.
 
-use std::ops::Range;
+use std::{collections::VecDeque, ops::Range};
 
 use itertools::Itertools as _;
 use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side, TextPosition};
@@ -24,12 +24,27 @@ pub(crate) struct CommentEditor {
     pub(crate) place: String,
 
     written: Written,
+
+    /// Remaining comments to edit one after another when `ce` edits several comments.
+    batch: Option<EditBatch>,
+}
+
+/// Progress through a sequence of comments opened one at a time by `ce`.
+struct EditBatch {
+    index: usize,
+    total: usize,
+    remaining: VecDeque<CommentId>,
 }
 
 impl CommentEditor {
     /// Whether saving the comment opens it again, as it was yanked.
     pub(crate) fn reopens(&self) -> bool {
         matches!(self.written, Written::Existing { reopens: true, .. })
+    }
+
+    /// Position in a multi-comment edit sequence (`1`-based index and total), if editing more than one comment.
+    pub(crate) fn batch_progress(&self) -> Option<(usize, usize)> {
+        self.batch.as_ref().map(|batch| (batch.index, batch.total))
     }
 
     pub(super) fn draft(&self) -> Option<(CommentId, &CommitId, &CommentTargets)> {
@@ -51,23 +66,21 @@ impl CommentEditor {
     }
 
     /// The editor of the comment `written`, which is on `place`, with `text`.
-    fn new(written: Written, place: String, text: &str) -> Self {
+    fn new(written: Written, place: String, text: &str, batch: Option<EditBatch>) -> Self {
         Self {
             textarea: text_area(text),
             place,
             written,
+            batch,
         }
     }
 }
 
 impl App {
-    /// Opens the comment editor on the comment that `cc` edits, if there is one: on an open comment to edit it, and on
-    /// a yanked one to reopen it, rather than adding a second comment. Otherwise opens the editor on a new comment on the
-    /// selection, in the document of its range.
+    /// Opens the comment editor on a new comment on the selection, in the document of its range.
     pub(super) fn open_editor(&mut self) {
-        match self.comment_target() {
-            Ok(Commented::Existing(id)) => self.open_existing_comment(id),
-            Ok(Commented::New((commits, targets))) => {
+        match self.new_comment_target() {
+            Ok((commits, targets)) => {
                 let place = place(&commits, &targets);
                 let stack = self.stack.as_ref().expect("a new comment is on commits of the stack");
                 // The selection's newest commit tells which copy of a divergent change the comment is on.
@@ -82,77 +95,89 @@ impl App {
                     commits,
                     targets,
                 };
-                let editor = CommentEditor::new(written, place, "");
+                let editor = CommentEditor::new(written, place, "", None);
                 self.modes.open_input(OverlayState::Editor(Box::new(editor)));
             }
             Err(reason) => self.notify(Warning::CantComment(reason)),
         }
     }
 
-    /// Opens the comment editor on the comment at the head of the comments list (or a search of it), or warns that the
-    /// list has none.
-    pub(super) fn edit_selected_comment(&mut self) {
-        match self
-            .list()
-            .and_then(|list| list.head())
-            .and_then(|item| self.searched_item(&item).comment())
-        {
-            Some(id) => self.open_existing_comment(id),
-            None => self.notify(Warning::NoComments),
-        }
+    /// Opens the comment editor on `ids`, one comment at a time, or warns that there are no comments to edit.
+    pub(super) fn edit_comments(&mut self, ids: Vec<CommentId>) {
+        let mut queue: VecDeque<CommentId> = ids.into_iter().filter(|&id| self.comments.get(id).is_some()).collect();
+        let total = queue.len();
+        let Some(first) = queue.pop_front() else {
+            return self.notify(Warning::NoComments);
+        };
+        let batch = (total > 1).then_some(EditBatch {
+            index: 1,
+            total,
+            remaining: queue,
+        });
+        self.open_existing_comment(first, batch);
     }
 
-    /// Saves the comment of the editor, and opens a yanked one again. A blank text has nothing to save, so it closes the
-    /// editor as `esc` does, also on an existing comment, because `cd` is what deletes a comment.
+    /// Saves the comment of the editor, and opens a yanked one again. A blank text has nothing to save, so it keeps the
+    /// existing comment untouched (because `cd` is what deletes a comment). When editing a batch of comments via `ce`,
+    /// advances to the next comment in the batch.
     pub(super) fn save_comment(&mut self) {
         let Some(OverlayState::Editor(editor)) = self.modes.close_overlays() else {
             return;
         };
-        let Some(body) = Body::new(&editor.textarea.lines().join("\n")) else {
-            return;
-        };
+        let CommentEditor {
+            textarea,
+            written,
+            mut batch,
+            ..
+        } = *editor;
 
-        let place = self.user_place();
-
-        let (summary, changes) = self.change_review(|review| match editor.written {
-            Written::New {
-                id,
-                commits,
-                written_on,
-                targets,
-            } => {
-                let added = review.add(Comment {
+        if let Some(body) = Body::new(&textarea.lines().join("\n")) {
+            let place = self.user_place();
+            let (summary, changes) = self.change_review(|review| match written {
+                Written::New {
                     id,
                     commits,
                     written_on,
                     targets,
-                    body,
-                    yanked: false,
-                });
+                } => {
+                    let added = review.add(Comment {
+                        id,
+                        commits,
+                        written_on,
+                        targets,
+                        body,
+                        yanked: false,
+                    });
 
-                ("writing the comment", vec![added])
-            }
-            Written::Existing { id, .. } => {
-                let reopened = review.reopen(id);
-                let summary = if reopened.is_some() {
-                    "reopening the comment"
-                } else {
-                    "editing the comment"
-                };
-                (summary, review.edit(id, body).into_iter().chain(reopened).collect())
-            }
-        });
-        self.record(summary.to_owned(), changes, place);
-        self.stop_extending();
-    }
-
-    /// The comment that `cc` edits, as [`comment_to_edit`](Self::comment_to_edit) finds it, or else what a new comment
-    /// on the selection refers to.
-    fn comment_target(&self) -> Result<Commented, TargetError> {
-        if let Some(id) = self.comment_to_edit() {
-            return Ok(Commented::Existing(id));
+                    ("writing the comment", vec![added])
+                }
+                Written::Existing { id, .. } => {
+                    let reopened = review.reopen(id);
+                    let summary = if reopened.is_some() {
+                        "reopening the comment"
+                    } else {
+                        "editing the comment"
+                    };
+                    (summary, review.edit(id, body).into_iter().chain(reopened).collect())
+                }
+            });
+            self.record(summary.to_owned(), changes, place);
+            self.stop_extending();
         }
 
+        if let Some(ref mut batch_state) = batch {
+            while let Some(next) = batch_state.remaining.pop_front() {
+                batch_state.index += 1;
+                if self.comments.get(next).is_some() {
+                    self.open_existing_comment(next, batch);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// What a new comment on the selection refers to.
+    fn new_comment_target(&self) -> Result<Target, TargetError> {
         let (Some(scope), Some(stack), Some(range)) =
             (self.scope(&self.selection), &self.stack, self.selection.commits())
         else {
@@ -161,7 +186,7 @@ impl App {
         let (document, tree) = (scope.document, &scope.document.tree);
         let commits = range.to_change_range(stack);
         if self.selection.depth() == Depth::Stack {
-            return Ok(Commented::New((commits, CommentTargets::one(CommentTarget::Commits))));
+            return Ok((commits, CommentTargets::one(CommentTarget::Commits)));
         }
         let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {
             return Err(TargetError::Loading);
@@ -173,24 +198,12 @@ impl App {
             ),
             _ => document.comment_targets(commits, nodes)?,
         };
-        if targets.len() > 1
-            && let Some(id) = self
-                .comments
-                .on(commits.changes(), nodes.level() != Level::Entry)
-                .into_iter()
-                .find(|&id| {
-                    self.comments.indices(id) == self.indices_of(&self.selection)
-                        && self.comments.get(id).is_some_and(|comment| comment.targets == targets)
-                })
-        {
-            return Ok(Commented::Existing(id));
-        }
 
-        Ok(Commented::New((commits, targets)))
+        Ok((commits, targets))
     }
 
     /// Opens the comment editor on the comment `id`, if it exists.
-    fn open_existing_comment(&mut self, id: CommentId) {
+    fn open_existing_comment(&mut self, id: CommentId, batch: Option<EditBatch>) {
         let Some(comment) = self.comments.get(id) else {
             return;
         };
@@ -200,7 +213,7 @@ impl App {
         };
 
         let place = place(&comment.commits, &comment.targets);
-        let editor = CommentEditor::new(written, place, comment.body.as_ref());
+        let editor = CommentEditor::new(written, place, comment.body.as_ref(), batch);
         self.modes.open_input(OverlayState::Editor(Box::new(editor)));
     }
 }
@@ -240,14 +253,6 @@ enum Written {
         /// yank.
         reopens: bool,
     },
-}
-
-/// What `cc` opens the comment editor on.
-enum Commented {
-    /// The comment that `cc` edits.
-    Existing(CommentId),
-
-    New(Target),
 }
 
 /// A new comment's commits and target.

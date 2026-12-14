@@ -132,6 +132,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", "/b", "<esc>"),
         ("", "?", "<esc>"),
         ("", "cc", "<esc>"),
+        ("", "ce", "<esc>"),
         ("", " ", "<esc>"),
         ("", " b", "<esc>"),
         ("", " h", "<esc>"),

@@ -41,7 +41,7 @@ async fn s_c_percent_c_y_c_d_yanks_the_comments_as_markdown_and_clears_them() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_deletes() {
+async fn ce_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_deletes() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
     for (keys, body) in [("ljll", "first"), ("hhjll", "second")] {
@@ -57,16 +57,14 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
         Some(Notice::Warning(Warning::Unmapped(pressed))) if *pressed == Key::char('d')
     );
 
-    // `sc` opens the list on the first comment, `j` selects the second one, and `enter` goes to its line. `cc` there
+    // `sc` opens the list on the first comment, `j` selects the second one, and `enter` goes to its line. `ce` there
     // edits the comment rather than adding a second one.
-    app.keys(["scj<enter>cc"]).await;
-    app.type_text(" and more").await;
-    app.keys(["<enter>"]).await;
+    app.keys(["scj<enter>ce", " and more", "<enter>"]).await;
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first", "second and more"]);
 
     // Saving a blank comment cancels the edit, as `esc` does, rather than deleting the comment.
-    app.keys(["sck<enter>cc<bs><bs><bs><bs><bs><enter>"]).await;
+    app.keys(["sck<enter>ce<bs><bs><bs><bs><bs><enter>"]).await;
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first", "second and more"]);
     // `cy` yanks the selected comment, and `cd` deletes it.
@@ -86,24 +84,22 @@ async fn cc_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
 }
 
-/// `cc` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
+/// `ce` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
 /// reopens a yanked comment, and warns when the list is empty.
 #[tokio::test(flavor = "multi_thread")]
-async fn cc_in_the_comments_list_edits_the_selected_comment() {
+async fn ce_in_the_comments_list_edits_the_selected_comment() {
     let repo = two_files();
     let mut app = TestApp::launch(repo.root()).await;
 
-    // On an empty comments list, `cc` warns that there are no comments.
-    app.keys(["sccc"]).await;
+    // On an empty comments list, `ce` warns that there are no comments.
+    app.keys(["scce"]).await;
     assert_matches!(app.notice(), Some(Notice::Warning(Warning::NoComments)));
     assert!(app.comment_editor().is_none());
 
-    // Write a comment, edit it from the comments list, then yank it and reopen it via `cc`.
+    // Write a comment, edit it from the comments list, then yank it and reopen it via `ce`.
     app.keys(["<esc>ljll"]).await;
     app.write_comment("first").await;
-    app.keys(["sccc"]).await;
-    app.type_text(" edited").await;
-    app.keys(["<enter>"]).await;
+    app.keys(["scce", " edited", "<enter>"]).await;
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["first edited"]
@@ -111,9 +107,7 @@ async fn cc_in_the_comments_list_edits_the_selected_comment() {
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
     assert_eq!(app.list_panel().header().kind, ListKind::Comments);
 
-    app.keys(["cycc"]).await;
-    app.type_text(" again").await;
-    app.keys(["<enter>"]).await;
+    app.keys(["cyce", " again", "<enter>"]).await;
     let comment = app.comments().exactly_one().ok().expect("one comment");
     assert_eq!(comment.comment.body.as_ref(), "first edited again");
     assert!(!comment.comment.yanked);
@@ -232,28 +226,13 @@ async fn the_comment_editor_opens_under_the_one_file_that_a_click_selects_from_s
     assert_eq!(file + 1, editor, "{screen}");
 }
 
-/// `cc` edits only a comment that holds all of the selection, so on lines 4 to 6, it writes a comment on them rather
-/// than editing a comment on lines 3 to 5.
-#[tokio::test(flavor = "multi_thread")]
-async fn cc_on_lines_that_a_comment_holds_in_part_writes_a_comment_on_them() {
-    let repo = one_file("f", &ten_lines("f"));
-    let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljlljjvjj"]).await;
-    app.write_comment("On lines 3 to 5.").await;
-    app.keys(["<esc>kvjjcc"]).await;
-
-    let editor = app.comment_editor().expect("the comment editor is open");
-    assert_eq!(editor.place, "f:4-6");
-    assert!(editor.textarea.lines().iter().all(|line| line.is_empty()));
-}
-
 /// A comment on a range holds each line or commit of the range, so on the middle one of a comment on three lines or
-/// on three commits, `cc` edits it and `cd` deletes it. `keys` go to the first of the three.
+/// on three commits, `ce` edits it and `cd` deletes it. `keys` go to the first of the three.
 #[rstest]
 #[case::on_lines(one_file("f", &ten_lines("f")), "ljlljj")]
 #[case::on_commits(three_commits().0, "kk")]
 #[tokio::test(flavor = "multi_thread")]
-async fn cc_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: TestRepo, #[case] keys: &str) {
+async fn ce_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: TestRepo, #[case] keys: &str) {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([
         // Move to the starting line or commit and extend to three.
@@ -262,7 +241,7 @@ async fn cc_and_cd_inside_a_range_act_on_the_comment_on_the_range(#[case] repo: 
     .await;
     app.write_comment("On the three.").await;
     // Out of extend mode, `k` moves from the head, the third line or commit, to the second one.
-    app.keys(["vkcc"]).await;
+    app.keys(["vkce"]).await;
     let editor = app.comment_editor().expect("the comment editor is open");
     assert_eq!(editor.textarea.lines(), ["On the three."]);
 
@@ -460,8 +439,7 @@ async fn a_yank_does_not_send_an_edit_that_it_did_not_copy(#[case] before_saving
         ))));
     assert_matches!(requests.as_slice(), [crate::HostRequest::Yank(text)] if text.contains("Original"));
 
-    app.keys(["cc"]).await;
-    app.type_text(" edited").await;
+    app.keys(["ce", " edited"]).await;
 
     if before_saving {
         app.handle(crate::Event::Yanked(Ok(())));
@@ -534,8 +512,7 @@ async fn repeated_cy_changes_nothing_after_the_first() {
 
 /// An entry without text to comment on only has comments on it as a whole: a commit without a description on the
 /// commit, which shows under the commit's row in the stack pane, and an empty file on the file. So at any level inside
-/// such an entry, `cc` opens the comment that it wrote there rather than adding a second one, `cy` yanks it and `cd`
-/// deletes it.
+/// such an entry, `ce` edits the comment that `cc` wrote there, `cy` yanks it and `cd` deletes it.
 #[rstest]
 #[case::empty_description_in_the_files_pane("l")]
 #[case::empty_description_in_the_diff_pane("ll")]
@@ -544,7 +521,7 @@ async fn repeated_cy_changes_nothing_after_the_first() {
 #[case::empty_file_in_the_diff_pane("ljl")]
 #[case::row_of_an_empty_file("ljll")]
 #[tokio::test(flavor = "multi_thread")]
-async fn cc_inside_an_entry_without_text_opens_the_comment_that_it_wrote_there(#[case] select: &str) {
+async fn ce_inside_an_entry_without_text_opens_the_comment_that_cc_wrote_there(#[case] select: &str) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
@@ -554,7 +531,7 @@ async fn cc_inside_an_entry_without_text_opens_the_comment_that_it_wrote_there(#
     app.keys([select]).await;
     app.write_comment("On it.").await;
 
-    app.keys(["cc"]).await;
+    app.keys(["ce"]).await;
     let editor = app.comment_editor().expect("the comment editor is open");
     assert_eq!(editor.textarea.lines(), ["On it."]);
     app.keys(["<esc>cy"]).await;
@@ -635,8 +612,8 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
         app.yanked()
     );
 
-    // `cc` on the folder opens its comment rather than writing a second one.
-    app.keys(["<esc>cc"]).await;
+    // `ce` on the folder opens its comment to edit and reopen it.
+    app.keys(["<esc>ce"]).await;
     let editor = app.comment_editor().expect("the comment editor is open");
     assert!(editor.reopens());
     assert_eq!(editor.place, "src/a/");
@@ -737,4 +714,107 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
     );
     app.keys(["cy", "cd"]).await;
     assert_eq!(app.comments().count(), 0);
+}
+
+/// `cc` always writes a new comment even when the selected item already has one, showing them one after another, and
+/// `ce` opens one editor box per selected comment in sequence.
+#[tokio::test(flavor = "multi_thread")]
+async fn cc_adds_multiple_comments_per_item_and_ce_edits_them_one_by_one() {
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // Write two comments on the same line of `a.rs`.
+    app.keys(["ljll"]).await;
+    app.write_comment("First note.").await;
+    app.write_comment("Second note.").await;
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["First note.", "Second note."]
+    );
+
+    // Both comments appear one after the other under the line in the diff pane.
+    let diff_comments = app
+        .diff_pane()
+        .lines()
+        .filter_map(|line| match line.item {
+            DiffItem::Comment { comment, .. } => Some(comment.comment.body.as_ref().to_owned()),
+            _ => None,
+        })
+        .collect_vec();
+    assert_eq!(diff_comments, ["First note.", "Second note."]);
+
+    // `ce` edits them one at a time, advancing on `enter`.
+    app.keys(["ce"]).await;
+    let editor = app.comment_editor().expect("first comment editor is open");
+    assert_eq!(editor.textarea.lines(), ["First note."]);
+    assert_eq!(editor.batch_progress(), Some((1, 2)));
+    app.keys([" (1)", "<enter>"]).await;
+
+    let editor = app.comment_editor().expect("second comment editor is open");
+    assert_eq!(editor.textarea.lines(), ["Second note."]);
+    assert_eq!(editor.batch_progress(), Some((2, 2)));
+    app.keys([" (2)", "<enter>"]).await;
+
+    assert!(app.comment_editor().is_none());
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["First note. (1)", "Second note. (2)"]
+    );
+
+    // In the comments list, `%` + `ce` edits all selected comments one by one, and `esc` stops the batch early.
+    app.keys(["sc%ce"]).await;
+    assert_eq!(
+        app.comment_editor().expect("first comment").textarea.lines(),
+        ["First note. (1)"]
+    );
+    app.keys(["<esc>"]).await;
+    assert!(app.comment_editor().is_none());
+
+    // Saving 1/2 in a `ce` batch while extending ends extend mode even if 2/2 is cancelled with `esc`.
+    app.keys(["<enter>vce", "!", "<enter><esc>"]).await;
+    assert!(app.comment_editor().is_none());
+    assert!(!app.selection().is_extending);
+
+    // Submitting blank text on every comment in a `ce` batch saves nothing and keeps extend mode active.
+    app.keys(["vce", "<c-a><c-k><enter>", "<c-a><c-k><enter>"]).await;
+    assert!(app.comment_editor().is_none());
+    assert!(app.selection().is_extending);
+    app.keys(["<esc>"]).await;
+}
+
+/// `ce`, `cy`, and `cd` in a search over the comments list act on the matched comment(s) rather than falling back to
+/// all comments on the underlying line.
+#[tokio::test(flavor = "multi_thread")]
+async fn comment_chords_in_search_of_comments_act_on_matched_comments() {
+    let repo = two_files();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    app.keys(["ljll"]).await;
+    app.write_comment("First note.").await;
+    app.write_comment("Second note.").await;
+
+    // Search the comments list for the second comment alone.
+    app.keys(["sc/Second<enter>"]).await;
+    assert_eq!(app.list_panel().header().len, 1);
+
+    // `ce` opens only the matched comment (not a 1/2 batch with "First note.").
+    app.keys(["ce"]).await;
+    let editor = app.comment_editor().expect("matched comment editor is open");
+    assert_eq!(editor.textarea.lines(), ["Second note."]);
+    assert_eq!(editor.batch_progress(), None);
+    app.keys(["!", "<enter>"]).await;
+    assert!(app.comment_editor().is_none());
+
+    // `cy` yanks only the matched comment.
+    app.keys(["cy"]).await;
+    let yanked = app.yanked().last().expect("comment was yanked");
+    assert!(yanked.contains("Second note.!"), "{yanked}");
+    assert!(!yanked.contains("First note."), "{yanked}");
+
+    // `cd` deletes only the matched comment, leaving "First note." intact.
+    app.keys(["cd"]).await;
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["First note."]
+    );
 }
