@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt};
 use itertools::Itertools;
 use model::{ChangeId, Side};
 
-use crate::{Anchor, Comment, CommentTarget, in_stack_order};
+use crate::{Anchor, Comment, CommentTarget, in_review_order};
 
 #[cfg(test)]
 mod tests;
@@ -21,7 +21,7 @@ mod tests;
 ///
 /// A comment on a description also quotes the text as it was when the comment was written. The heading of an outdated
 /// comment gives the original location and text. A comment on multiple targets lists their locations before its
-/// body. The comments come in the order of [`in_stack_order`].
+/// body. The comments come in the order of [`in_review_order`].
 ///
 /// ````markdown
 /// # Review of kxqzvrmn
@@ -56,14 +56,14 @@ pub struct MarkdownTarget<'a> {
 impl<'a> Markdown<'a> {
     /// The Markdown of `comments`. `stack` holds the commits under review, newest first, and gives the headings the
     /// numbers of commits. Comments on ranges with an end that isn't in `stack` come last. `position` orders the
-    /// comments on text, as for [`in_stack_order`], and `target` gives the location and status of each target.
+    /// comments on text, as for [`in_review_order`], and `target` gives the location and status of each target.
     pub fn new<P: Ord>(
         stack: &[&'a ChangeId],
         comments: impl IntoIterator<Item = &'a Comment>,
         position: impl Fn(&Comment) -> P,
         target: impl Fn(&'a Comment, usize) -> MarkdownTarget<'a>,
     ) -> Self {
-        let comments = in_stack_order(stack.iter().copied(), comments, position);
+        let comments = in_review_order(stack.iter().copied(), comments, position);
 
         Self {
             stack: (0..)

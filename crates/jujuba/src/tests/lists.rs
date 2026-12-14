@@ -257,14 +257,14 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
 #[tokio::test(flavor = "multi_thread")]
 async fn cd_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose_comments_changed() {
     let mut repo = stack();
-    let second = repo.working_copy();
+    let first = repo.find("first: add b");
     let mut app = TestApp::launch(repo.root()).await;
-    app.keys(["ljl", "cc", "On c.", "<enter>", "Hjljl", "cc", "On b.", "<enter>"])
+    app.keys(["ljl", "cc", "On b.", "<enter>", "Hkljl", "cc", "On c.", "<enter>"])
         .await;
     // The list's cursor is on its second comment, and the agent abandons the commit of the first.
     app.keys(["scjsr"]).await;
-    repo.abandon(&second);
-    app.wait_until_state(|app| app.commit_progress("second: add c").is_none())
+    repo.abandon(&first);
+    app.wait_until_state(|app| app.commit_progress("first: add b").is_none())
         .await;
     app.keys(["<esc>"]).await;
     let header = app.list_panel().header();

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, TextLevel, TextVersion,
-    in_stack_order,
+    in_review_order,
 };
 
 #[rstest]
@@ -29,12 +29,14 @@ fn other_uuids_arent_comment_ids(#[case] uuid: Uuid) {
     assert!(CommentId::try_from(uuid).is_err());
 }
 
-/// A range comes before the commits in it, and the comments on lines come in the order of the positions that the app
-/// gives them, not of their anchors' line numbers, which belong to different versions when a comment is outdated.
+/// Ranges follow review order (oldest commit first, with wider ranges before narrower ones), descriptions within a
+/// range come oldest first, and the comments on lines come in the order of the positions that the app gives them, not
+/// of their anchors' line numbers, which belong to different versions when a comment is outdated.
 #[test]
-fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
-    let newer = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
-    let older = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
+fn comments_follow_review_order_then_the_range_then_files_then_positions() {
+    let newest = ChangeId::from("mmmmmmmmyyyyyyyymmmmmmmmyyyyyyyy");
+    let middle = ChangeId::from("llllllllzzzzzzzzllllllllzzzzzzzz");
+    let oldest = ChangeId::from("kkkkkkkkxxxxxxxxkkkkkkkkxxxxxxxx");
     let gone = ChangeId::from("ppppppppqqqqqqqqppppppppqqqqqqqq");
     let text = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     let anchor = |line: u32| {
@@ -50,10 +52,10 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
         level: TextLevel::Line,
     };
     let mut positions = HashMap::new();
-    let mut comment = |change: &ChangeId, target, position: u32, body: &str| {
+    let mut comment = |changes: &[&ChangeId], target, position: u32, body: &str| {
         let comment = Comment {
             id: CommentId::generate(),
-            commits: ChangeRange::one(change.clone()),
+            commits: ChangeRange::new(changes.iter().copied().cloned().collect_vec()).unwrap(),
             written_on: CommitId::from("0".repeat(40)),
             targets: CommentTargets::one(target),
             body: Body::new(body).unwrap(),
@@ -65,51 +67,71 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
     };
     // Each comment's body is its place in the order.
     let comments = [
-        Comment {
-            commits: ChangeRange::new([newer.clone(), older.clone()]).unwrap(),
-            ..comment(&newer, CommentTarget::Commits, 0, "1")
-        },
-        comment(&gone, CommentTarget::Commits, 0, "13"),
-        comment(&older, CommentTarget::Commits, 0, "12"),
-        comment(&newer, lines("src/a.rs", Side::New, 1), 30, "11"),
-        comment(&newer, lines("src/a.rs", Side::New, 9), 10, "8"),
-        comment(&newer, lines("src/a.rs", Side::New, 5), 20, "10"),
-        comment(&newer, lines("src/a.rs", Side::Old, 2), 10, "9"),
+        comment(&[&newest, &middle, &oldest], CommentTarget::Commits, 0, "1"),
         comment(
-            &newer,
-            CommentTarget::File {
-                path: RepoPath::new("src/a.rs"),
-            },
-            0,
-            "7",
-        ),
-        comment(&newer, lines("src/a/b.rs", Side::New, 1), 0, "6"),
-        comment(
-            &newer,
-            CommentTarget::File {
-                path: RepoPath::new("README"),
-            },
-            0,
-            "5",
-        ),
-        comment(
-            &newer,
+            &[&newest, &middle, &oldest],
             CommentTarget::Description {
-                change: newer.clone(),
+                change: newest.clone(),
                 anchor: anchor(1),
                 level: TextLevel::Line,
             },
             0,
-            "4",
+            "3",
         ),
-        comment(&newer, CommentTarget::Commits, 0, "2"),
-        comment(&newer, CommentTarget::Commits, 0, "3"),
+        comment(
+            &[&newest, &middle, &oldest],
+            CommentTarget::Description {
+                change: oldest.clone(),
+                anchor: anchor(1),
+                level: TextLevel::Line,
+            },
+            0,
+            "2",
+        ),
+        comment(&[&middle, &oldest], CommentTarget::Commits, 0, "4"),
+        comment(&[&gone], CommentTarget::Commits, 0, "18"),
+        comment(&[&newest], CommentTarget::Commits, 0, "17"),
+        comment(&[&middle], CommentTarget::Commits, 0, "16"),
+        comment(&[&newest, &middle], CommentTarget::Commits, 0, "15"),
+        comment(&[&oldest], lines("src/a.rs", Side::New, 1), 30, "14"),
+        comment(&[&oldest], lines("src/a.rs", Side::New, 9), 10, "11"),
+        comment(&[&oldest], lines("src/a.rs", Side::New, 5), 20, "13"),
+        comment(&[&oldest], lines("src/a.rs", Side::Old, 2), 10, "12"),
+        comment(
+            &[&oldest],
+            CommentTarget::File {
+                path: RepoPath::new("src/a.rs"),
+            },
+            0,
+            "10",
+        ),
+        comment(&[&oldest], lines("src/a/b.rs", Side::New, 1), 0, "9"),
+        comment(
+            &[&oldest],
+            CommentTarget::File {
+                path: RepoPath::new("README"),
+            },
+            0,
+            "8",
+        ),
+        comment(
+            &[&oldest],
+            CommentTarget::Description {
+                change: oldest.clone(),
+                anchor: anchor(1),
+                level: TextLevel::Line,
+            },
+            0,
+            "7",
+        ),
+        comment(&[&oldest], CommentTarget::Commits, 0, "5"),
+        comment(&[&oldest], CommentTarget::Commits, 0, "6"),
     ];
-    let stack = [newer.clone(), older.clone()];
-    let ordered = in_stack_order(&stack, &comments, |comment| positions[&comment.id]);
+    let stack = [newest.clone(), middle.clone(), oldest.clone()];
+    let ordered = in_review_order(&stack, &comments, |comment| positions[&comment.id]);
 
     assert_eq!(
         ordered.map(|comment| comment.body.as_ref()).collect_vec(),
-        (1..=13).map(|place| place.to_string()).collect_vec()
+        (1..=18).map(|place| place.to_string()).collect_vec()
     );
 }

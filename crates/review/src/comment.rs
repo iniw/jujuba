@@ -190,21 +190,21 @@ impl Body {
     }
 }
 
-/// Orders `comments` as the review shows them, for the comments list and the Markdown.
+/// Orders `comments` in review order, for the comments list and the Markdown.
 ///
-/// The ranges of commits come in the order of `stack`, which is newest first, by their newest commit, and a range comes
-/// before the shorter ranges with the same newest commit, as a range shows before the commits in it. The ranges with an
-/// end that isn't in the stack come after them, in the order of their change IDs. Within a range, the comments on the
-/// commits as a whole come first, then those on the descriptions, in the order of the stack, then those on directories
-/// and files, in the order of their paths, where a directory comes before the files under it. Within a file, the
-/// comments on the whole file come first, then those on its text.
+/// The ranges of commits come from the oldest commit to the newest, the reverse of `stack` (which is newest first), by
+/// their oldest commit, and a range comes before the shorter ranges with the same oldest commit, as a range shows
+/// before the commits in it. The ranges with an end that isn't in the stack come after them, in the order of their
+/// change IDs. Within a range, the comments on the commits as a whole come first, then those on the descriptions, from
+/// the oldest commit to the newest, then those on directories and files, in the order of their paths, where a directory
+/// comes before the files under it. Within a file, the comments on the whole file come first, then those on its text.
 ///
 /// The comments on text of a description or of a file come in the order of `position`, which returns where the app
 /// shows a comment, such as the row of the diff that it shows the comment under. An anchor's line numbers can't order
 /// them, because an outdated comment's anchor refers to the version that it was written on, and a moved one's to the
 /// current version. Comments at the same position come in the order of their IDs, which is the order in which they
 /// were written.
-pub fn in_stack_order<'c, 's, P: Ord>(
+pub fn in_review_order<'c, 's, P: Ord>(
     stack: impl IntoIterator<Item = &'s ChangeId>,
     comments: impl IntoIterator<Item = &'c Comment>,
     position: impl Fn(&Comment) -> P,
@@ -214,20 +214,22 @@ pub fn in_stack_order<'c, 's, P: Ord>(
         .enumerate()
         .map(|(index, change)| (change, index))
         .collect();
-    let position_of = |change: &ChangeId| positions.get(change).copied().unwrap_or(usize::MAX);
 
     comments.into_iter().sorted_by_cached_key(|&comment| {
         let commits = &comment.commits;
         let range = match (positions.get(commits.newest()), positions.get(commits.oldest())) {
-            (Some(&newest), Some(&oldest)) => (newest, Reverse(oldest)),
-            _ => (usize::MAX, Reverse(usize::MAX)),
+            (Some(&newest), Some(&oldest)) => RangeOrder::InStack {
+                oldest: Reverse(oldest),
+                newest,
+            },
+            _ => RangeOrder::OutOfStack,
         };
 
         let section = match comment.targets.first() {
             CommentTarget::Commits => Section::Commits,
             CommentTarget::Directory(path) => Section::File { path, position: None },
             CommentTarget::Description { change, .. } => Section::Description {
-                commit: position_of(change),
+                commit: Reverse(positions.get(change).copied()),
                 position: position(comment),
             },
             CommentTarget::File { path, .. } => Section::File { path, position: None },
@@ -241,14 +243,23 @@ pub fn in_stack_order<'c, 's, P: Ord>(
     })
 }
 
+/// The position of a range of commits in review order: in-stack ranges by their oldest commit first, with wider ranges
+/// before narrower ones, then ranges with an end outside the stack.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum RangeOrder {
+    InStack { oldest: Reverse<usize>, newest: usize },
+    OutOfStack,
+}
+
 /// The part of a range of commits that a comment belongs to, which orders the comments within the range.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Section<'a, P> {
     Commits,
 
     Description {
-        /// The position of the description's commit in the stack.
-        commit: usize,
+        /// The position of the description's commit in the stack, reversed so older commits come first and commits
+        /// outside the stack come last.
+        commit: Reverse<Option<usize>>,
 
         /// Where the app shows the comment.
         position: P,

@@ -183,6 +183,12 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
 
             Say why.
 
+            # Review of kkkkkkkk
+
+            ## Commit
+
+            Describe this.
+
             # Review of mmmmmmmm
 
             ## Commit
@@ -204,12 +210,6 @@ fn each_range_and_comment_has_a_heading_and_sent_comments_export_like_open_ones(
             ## src/a.rs
 
             Rename this file.
-
-            # Review of kkkkkkkk
-
-            ## Commit
-
-            Describe this.
 
             # Review of pppppppp (not in the stack)
 

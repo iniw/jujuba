@@ -31,7 +31,7 @@ use outline::{EntryKey, Level, LineKey, Node, OwnedKey, Part, SelectionKeys, Ste
 use repo::{ContentId, FileVersion, Parent};
 use review::{
     Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, Location, Markdown, TextVersion,
-    in_stack_order,
+    in_review_order,
 };
 
 use crate::{
@@ -121,8 +121,8 @@ pub(crate) struct Comments {
     /// the comments of some commits doesn't look through the others.
     on_changes: HashMap<ChangeId, [BTreeSet<CommentId>; 2]>,
 
-    /// The comments in view as the comments list orders them: the open comments in the order of the stack, then the
-    /// yanked ones in the same order. A comment that comes into view joins the order when it is refreshed.
+    /// The comments in view as the comments list orders them: the open comments in review order, then the yanked ones
+    /// in the same order. A comment that comes into view joins the order when it is refreshed.
     order: Vec<CommentId>,
     order_is_stale: bool,
 
@@ -179,7 +179,7 @@ impl Comments {
         self.shown.get(&id).map_or(0, |shown| shown.outdated_count)
     }
 
-    /// The comments in view, the open ones in the order of the stack, then the yanked ones.
+    /// The comments in view, the open ones in review order, then the yanked ones.
     pub(crate) fn in_order(&self) -> impl Iterator<Item = &Comment> {
         self.order.iter().filter_map(|&id| self.get(id))
     }
@@ -312,10 +312,10 @@ impl Comments {
         self.order_is_stale
     }
 
-    /// Sorts the comments in view in the order of the stack, by commit, then as `layout` shows them, the open ones
-    /// before the yanked ones.
+    /// Sorts the comments in view in review order, by commit from oldest to newest, then as `layout` shows them, the open
+    /// ones before the yanked ones.
     pub(crate) fn refresh_order(&mut self, commits: &[CommitModel], layout: &Layout) {
-        self.order = in_stack_order(
+        self.order = in_review_order(
             commits.iter().map(|commit| &commit.change),
             self.shown.values().map(|shown| &shown.comment),
             |comment| {
@@ -324,7 +324,7 @@ impl Comments {
                     .map_or(u32::MAX, |rows| rows.start)
             },
         )
-        // A stable sort keeps the order of the stack in each group.
+        // A stable sort keeps review order in each group.
         .sorted_by_key(|comment| comment.yanked)
         .map(|comment| comment.id)
         .collect();

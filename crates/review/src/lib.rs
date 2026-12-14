@@ -18,7 +18,7 @@ mod markdown;
 
 pub use anchor::{Anchor, AnchorError, Location, TextVersion};
 pub use comment::{
-    Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, InvalidCommentId, TextLevel, in_stack_order,
+    Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, InvalidCommentId, TextLevel, in_review_order,
 };
 pub use mark::{
     CarriedFile, ChangeMarks, DescriptionHash, FileMarks, FoldStep, Marks, Progress, ReviewedInChange, ReviewedVersion,

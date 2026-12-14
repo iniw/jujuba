@@ -477,13 +477,17 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
     let alpha = repo.find("alpha").change_id();
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(160, 40);
-    // Write a comment on each commit.
+    // Write a comment on each commit, and yank `alpha`'s so it sits at the end of the list after the open comments of
+    // `bravo` and `charlie`, giving it a different index on each branch.
     for commit in 0..3 {
         if commit > 0 {
             app.keys(["j"]).await;
         }
 
         app.keys(["cc", &format!("On commit {commit}."), "<enter>"]).await;
+        if commit == 0 {
+            app.keys(["cy"]).await;
+        }
     }
 
     app.keys([

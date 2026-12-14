@@ -845,3 +845,52 @@ async fn comment_chords_in_search_of_comments_act_on_matched_comments() {
         ["First note."]
     );
 }
+
+/// Across multiple commits, the comments list and yanked Markdown both follow review order, from the bottom of the
+/// stack up, regardless of the order in which the comments were written.
+#[tokio::test(flavor = "multi_thread")]
+async fn comments_list_and_yanked_markdown_follow_review_order_from_bottom_to_top() {
+    let repo = stack();
+    let first = repo.find("first: add b").change_id();
+    let second = repo.find("second: add c").change_id();
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // Write on the newer commit first, then on the older commit.
+    app.keys([
+        "k",
+        "cc",
+        "On newer commit.",
+        "<enter>",
+        "j",
+        "cc",
+        "On older commit.",
+        "<enter>",
+    ])
+    .await;
+
+    assert_eq!(
+        app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
+        ["On older commit.", "On newer commit."]
+    );
+
+    app.keys(["sc%cy"]).await;
+
+    let first: &str = first.as_ref();
+    let second: &str = second.as_ref();
+    assert_eq!(
+        app.yanked(),
+        [formatdoc! {r#"
+            # Review of {}
+
+            ## Commit
+
+            On older commit.
+
+            # Review of {}
+
+            ## Commit
+
+            On newer commit.
+        "#, &first[..8], &second[..8]}]
+    );
+}
