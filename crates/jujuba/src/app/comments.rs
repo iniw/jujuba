@@ -1,8 +1,10 @@
 //! The comments: where they show, their order, and yanking and deleting the comments of the selection.
 //!
-//! The store keeps each comment as the user wrote it, and where it shows in the current stack is derived from it and
-//! from jj's state. So a comment follows the agent's rewrites, also those while the app was closed, and shows again
-//! when its commits come back, such as after the working copy visited another branch:
+//! In keeping with the review model of [`super`], [`store`] keeps each comment as the user wrote it without ever
+//! pruning it. Where that [`review::Comment`] appears in the current stack is derived fresh from jj's current state
+//! rather than from past snapshots. A comment therefore follows the agent's rewrites, including rewrites made while the
+//! app was closed, and reappears when its commits come back (such as after visiting another branch or running
+//! `jj undo`):
 //!
 //! - Each change of its range is looked up in the stack, or else among the changes that jj rewrote into the commits of
 //!   the stack, as `jj squash` does. The comment spans the commits found, and is out of view if there are none.

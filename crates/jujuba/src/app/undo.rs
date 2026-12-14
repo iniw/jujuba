@@ -1,12 +1,13 @@
 //! The changes that the user's review actions make, and their undo with `u`.
 //!
-//! Every action that changes the review goes through [`Review`]: `r` marks, and deletes the yanked comments under what it
-//! marks, or unmarks, `cd` deletes, a yank sends, and saving the comment editor adds, edits or reopens a
-//! comment. Each method of `Review` makes one change, writes it to the store, and returns it as a [`ReviewEdit`], a
-//! value that records exactly what changed: the marks that were missing and are set now, but not those that were set
-//! already; the comments that it deleted, whole, with their IDs, targets, anchors, bodies and yanked states; the body
-//! before and after an edit. The action then records its changes with [`App::record`], together with the place where
-//! the user took it and the summary of what it did.
+//! Review data is modified only by explicit user actions (see the review model in [`super`]). Every such action goes
+//! through [`Review`]: `r` marks or unmarks (deleting yanked comments under what it marks), `cd` deletes, a yank
+//! marks comments as sent, and saving the comment editor adds, edits or reopens a comment. Each method of `Review`
+//! makes one change, writes it to [`store`], and returns it as a [`ReviewEdit`], a value that records exactly what
+//! changed: the marks that were missing and are set now, but not those that were set already; the comments that it
+//! deleted, whole, with their IDs, targets, anchors, bodies and yanked states; the body before and after an edit. The
+//! action then records its changes with [`App::record`], together with the place where the user took it and the
+//! summary of what it did. `u` and `U` uphold [`keymap`]'s reversibility rule for review mutations.
 //!
 //! `u` pops the last action and applies the inverse of each of its changes, the last one first, through the same
 //! methods of `Review`, so the store gets the same writes as for an action, in order, and a quit halfway leaves the

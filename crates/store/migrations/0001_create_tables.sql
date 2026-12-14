@@ -1,4 +1,5 @@
 -- Hunk IDs, description hashes and comment IDs, which are 128-bit values, are stored as 16 big-endian bytes.
+-- Rows are never pruned when commits leave the stack or are abandoned, because jj operations can restore them.
 
 -- The versions of descriptions that the user reviewed.
 CREATE TABLE description_marks (

@@ -1,6 +1,9 @@
-//! How far each pane is scrolled sideways. It is the view's own state, because nothing that the app does depends on
-//! it: the app only asks for a change, and the view, which knows how wide the text of the rows in view is, decides how
-//! far the change goes.
+//! How far each pane is scrolled sideways.
+//!
+//! Following the UI-as-data boundary of [`super`], this lives in [`super::ViewState`] rather than [`crate::app::App`],
+//! because nothing that the app or its behaviour tests do depends on horizontal scroll: the app only emits a
+//! [`SideScroll`] request that [`crate::Session::handle`] drains here, and the view, which knows how wide the text of
+//! the rows in view is, decides how far the change goes.
 
 use crate::app::{Pane, SideScroll};
 

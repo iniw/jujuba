@@ -1,5 +1,23 @@
 //! Runs jujuba headlessly, so that a test can drive it as a user does and check what it shows.
 //!
+//! # Testing across the data boundary
+//!
+//! Behaviour and appearance are tested on opposite sides of the [`crate::models`] boundary that separates
+//! [`crate::app`] from [`crate::view`].
+//!
+//! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on the app's data models
+//! through [`TestApp::selection`], [`TestApp::stack_pane`], [`TestApp::files_pane`], [`TestApp::diff_pane`],
+//! [`TestApp::list_panel`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::notice`] and
+//! [`TestApp::review_progress`]. Because those models carry identity, text, counts and state without glyphs or
+//! styling, visual changes do not break behaviour tests.
+//!
+//! Appearance tests sit on the other side of the boundary. Representative layouts live as `insta` snapshots of
+//! [`TestApp::screen`] in the `snapshots` submodule. When colour itself is the behaviour (such as syntax highlights,
+//! diff mode highlights or change pulses), tests inspect rendered cell styles through [`TestApp::style_of`] or
+//! [`TestApp::cells`]. Updating how the UI looks therefore updates snapshots without churning behaviour assertions.
+//!
+//! # How the harness runs
+//!
 //! [`TestApp::launch`] starts the real app, with its runtime and workers, on ratatui's [`TestBackend`], on a repository
 //! that the test built, for example with `repo-fixture`. The test sends keys, and the methods that send them wait until
 //! the app is idle: until no work that the app asked for is still running, the app handled every result, and no timer
@@ -393,42 +411,54 @@ impl TestApp {
 
     /// The app's state, as the last frame showed it. Every event that the test app handles draws a frame if the state
     /// changed.
+    ///
+    /// Behaviour tests assert on this state through the data-model accessors below (see the [module docs](self)) rather
+    /// than on rendered [`Screen`] text.
     pub fn state(&self) -> &App {
         self.session.app()
     }
 
+    /// The current [`SelectionModel`], for behaviour assertions across panes and lists.
     pub fn selection(&self) -> SelectionModel {
         SelectionModel::new(self.state())
     }
 
+    /// The active notice, if any.
     pub fn notice(&self) -> Option<&Notice> {
         self.state().notice()
     }
 
+    /// The overall review progress across the stack.
     pub fn review_progress(&self) -> Progress {
         self.state().review_progress()
     }
 
+    /// The data model of the stack pane, for behaviour assertions without depending on rendered layout.
     pub fn stack_pane(&self) -> StackPane<'_> {
         StackPane::new(self.state())
     }
 
+    /// The data model of the files pane, for behaviour assertions without depending on rendered layout.
     pub fn files_pane(&self) -> FilesPane<'_> {
         FilesPane::new(self.state())
     }
 
+    /// The data model of the diff pane, for behaviour assertions without depending on rendered layout.
     pub fn diff_pane(&self) -> DiffPane<'_> {
         DiffPane::new(self.state())
     }
 
+    /// The data model of the list panel, for behaviour assertions on unreviewed, comment and search lists.
     pub fn list_panel(&self) -> ListPanel<'_> {
         ListPanel::new(self.state())
     }
 
+    /// Every comment currently placed in the review, as plain data.
     pub fn comments(&self) -> impl Iterator<Item = CommentModel<'_>> {
         CommentModel::all(self.state())
     }
 
+    /// The state of the active or most recent search, as plain data.
     pub fn search(&self) -> Option<SearchModel<'_>> {
         SearchModel::last(self.state())
     }
@@ -638,7 +668,11 @@ impl TestApp {
         self.session.draw().expect("the test backend never fails");
     }
 
-    /// Draws a frame and returns the screen.
+    /// Draws a frame and returns the rendered [`Screen`].
+    ///
+    /// Intended for appearance snapshots (as in the `snapshots` submodule) and for waiting on rendered output in
+    /// [`wait_for`](Self::wait_for); behaviour assertions belong on the data models such as [`selection`](Self::selection)
+    /// and [`diff_pane`](Self::diff_pane) (see the [module docs](self)).
     pub fn screen(&mut self) -> Screen {
         self.draw();
 
@@ -664,6 +698,9 @@ impl TestApp {
     }
 
     /// Draws a frame and returns the symbol and the style of each cell of the screen, by row.
+    ///
+    /// Use this or [`style_of`](Self::style_of) when colour or text style itself is the behaviour under test; see the
+    /// [module docs](self).
     pub fn cells(&mut self) -> Vec<Vec<(String, Style)>> {
         self.draw();
 
@@ -682,6 +719,9 @@ impl TestApp {
 
     /// Draws a frame and returns the style of the first cell of the first place on the screen that shows `text`, if
     /// one does.
+    ///
+    /// Use this or [`cells`](Self::cells) when colour or styling itself is the behaviour under test; for everything
+    /// else, prefer the data-model accessors described in the [module docs](self).
     pub fn style_of(&mut self, text: &str) -> Option<Style> {
         let position = self.position_of(text)?;
 

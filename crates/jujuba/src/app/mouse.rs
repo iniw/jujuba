@@ -1,5 +1,9 @@
 //! The mouse: a click selects the node under the pointer, a drag in the diff pane extends the selection to the node
 //! under the pointer, and the wheel does what `j` and `k` do.
+//!
+//! Like keyboard navigation and lists, mouse actions move the one [`Selection`](super::Selection) directly (see
+//! [`super::selection`]) and reuse the same [`Action`] rules from [`keymap`], so clicking and dragging produce the
+//! same state as reaching that node with keys.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use keymap::Action;

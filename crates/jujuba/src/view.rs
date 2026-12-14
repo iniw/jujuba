@@ -1,6 +1,28 @@
 //! Draws the app's state: the panes in the order of the review tree's levels, from the stack pane on the left, through
 //! the files pane, to the diff pane on the right, and the statusline at the bottom, with the panel of the open overlay
 //! on top.
+//!
+//! # UI as data
+//!
+//! [`draw`] is a pure function of [`App`] through the [`models`](crate::app::models) it exposes. The view decides
+//! layout, glyphs, styles and labels. It derives nothing that actions or tests depend on. State that only affects
+//! rendering, such as [`Hold`] and [`SideScrolls`], lives in [`ViewState`]. Nothing in [`crate::app`] depends on this
+//! module; [`crate::Session`] mediates the handoff between them.
+//!
+//! # Stable layout
+//!
+//! Elements stay in place as the user moves around the UI, so the screen does not jump. Header rows, diff entry rows
+//! and the statusline all go through [`fields::lay_out`]. It places fixed-width elements before ones that grow, pads
+//! variable-width fields whose width is predictable, and centres notices so neighbouring elements do not shift.
+//!
+//! Other layers reinforce that stability across transitions. [`statusline`] anchors the mode stack to the right edge
+//! so newly opened modes grow leftward without moving existing badges. [`Hold`] keeps the last complete frame on
+//! screen briefly during reloads so panes do not flash empty. When a reload inserts or removes lines above the visible
+//! diff, [`App::keep_anchor`](crate::app::App::keep_anchor) pins the shown rows in place.
+//!
+//! Drawing also obeys the constant-time per-frame budget of [`crate::app`]: each pane reads only the visible lines
+//! from its lazy [`PaneModel`](crate::app::models::PaneModel), while [`text::Viewport`] writes cells only for visible
+//! columns rather than scanning whole lines.
 
 use itertools::Itertools as _;
 use keymap::{Action, Input, Menu, MenuRow, Overlay, Table};
@@ -37,8 +59,8 @@ mod side_scroll;
 mod statusline;
 mod text;
 
-/// What the view keeps between frames: what the app's state doesn't hold, because nothing that the app does depends
-/// on it.
+/// What the view keeps between frames: render-only state that [`App`] does not hold, because nothing in
+/// [`crate::app`] or its behaviour tests depends on it.
 #[derive(Default)]
 pub(crate) struct ViewState {
     /// The panes of the last frame in which they were complete, which the screen shows for a while when the panes of
@@ -48,8 +70,11 @@ pub(crate) struct ViewState {
     pub(crate) side_scrolls: SideScrolls,
 }
 
-/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while the hold of `state` keeps
-/// them, each pane scrolled sideways as `state` says, and records how far each drawn pane can scroll.
+/// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while the [`Hold`] of `state`
+/// keeps them, each pane scrolled sideways as [`SideScrolls`] says, and records how far each drawn pane can scroll.
+///
+/// Called by [`crate::Session::draw`] after [`App::prepare_frame`]. Reads [`App`] strictly through its
+/// [`models`](crate::app::models) and accessors, and never mutates application state.
 pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
     let panes = app.panes();
 

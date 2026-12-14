@@ -1,11 +1,14 @@
-//! Which actions apply in the app's state, which decides what each key means, and why the others don't.
+//! Which [`Action`]s apply in the app's state, which decides what each key means, and why the others don't.
+//!
+//! Together with [`keymap`], this keeps key lookup, menu entries and input hints driven by one set of rules rather than
+//! per-pane special cases.
 
 use keymap::{Action, Menu};
 
 use crate::app::App;
 
 impl App {
-    /// Whether `action` applies in the app's state: used by key lookup, input hints, and menus.
+    /// Whether `action` applies in the app's state: used by [`keymap::ModeStack::press`], input hints, and menus.
     pub(crate) fn applies(&self, action: Action) -> bool {
         match action {
             // `enter` opens items when a list is focused and falls back to `OpenFolder` in the panes.
@@ -14,10 +17,12 @@ impl App {
         }
     }
 
-    /// Whether `action` applies in the app's state, and if not, why. Boundary no-ops (such as `]` on the full commit,
-    /// `esc` with nothing to leave, or folder keys outside a folder) are `Ok(())` and quietly do nothing when run; only
-    /// genuine semantic blocks return `Err`. The hints and the `?` menu ask it for their keys on every frame, so each
-    /// answer is a cheap check of the state.
+    /// Whether `action` applies in the app's state, and if not, why.
+    ///
+    /// Boundary no-ops (such as `]` on the full commit, `esc` with nothing to leave, or folder keys outside a folder)
+    /// are `Ok(())` and quietly do nothing when run; only genuine semantic blocks return `Err`. The hints and the `?`
+    /// menu ask it for their keys on every frame, so each answer stays a constant-time check of the state (see
+    /// [`super`]).
     pub(crate) fn availability(&self, action: Action) -> Result<(), Unavailability> {
         let shows_version = self.selection.entry().is_some();
         let in_list = self.list().is_some();

@@ -1,5 +1,7 @@
-//! How the screen looks in representative states, as snapshots that `cargo insta review` updates when the look
-//! changes on purpose. What the app does is checked on its state, in the other modules.
+//! How the screen looks in representative states, as `insta` snapshots of [`TestApp::screen`] that `cargo insta review`
+//! updates when the look changes on purpose. Following the data-boundary testing split of [`super`], what the app does
+//! is checked against its [`models`](crate::models) in the other test modules so visual changes only update these
+//! snapshots.
 
 use super::{TestApp, support::*};
 

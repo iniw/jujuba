@@ -1,9 +1,14 @@
-//! What the app shows, as plain data that the view draws and the tests check.
+//! What the app shows, as plain data that [`crate::view::draw`] renders and [`crate::tests`] checks.
 //!
-//! The app owns what a pane shows and where, which is the identity, the text, the counts and the state of each line,
-//! and the view owns only how it looks. So every pane is a [`PaneModel`], whose lines carry what they are and how the
-//! selection holds them. A line is built only when it is asked for, so a frame costs time in proportion to the lines
-//! in view. Each model is made from the [`App`](crate::App) with its constructor, such as [`StackPane::new`].
+//! This module is the data boundary of jujuba's UI-as-data architecture (see [`crate::app`] and [`crate::view`]). The
+//! app owns what a pane shows and where: the identity, text, counts and state of each line. The view owns only layout,
+//! glyphs, styles and labels. Every pane is exposed as a [`PaneModel`], whose lines carry what they are and how the
+//! selection holds them.
+//!
+//! A line is built only when it is asked for, so a frame costs time in proportion to the visible rows rather than the
+//! size of the stack, commit or diff. Behaviour tests in [`crate::tests`] assert on these models directly so visual
+//! changes update snapshots without breaking behaviour tests. Each model is made from the [`App`](crate::App) with its
+//! constructor, such as [`StackPane::new`].
 
 pub(crate) use self::pane::CHANGE_ID_LEN;
 pub use self::{

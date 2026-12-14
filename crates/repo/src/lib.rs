@@ -3,6 +3,10 @@
 //! changes, and reads the repository with the same configuration that `jj` reads, without disturbing the `jj` commands
 //! that run in it (see [`Workspace`]).
 //!
+//! jj is the source of truth for everything in the repository, and jujuba only reads it. Nothing in this crate writes
+//! commits, moves bookmarks, snapshots back to disk or mutates jj's operation log. Even reading the working copy takes
+//! an in-memory snapshot (see [`WorkingCopy`]) so the user's or agent's `jj` commands never contend with jujuba.
+//!
 //! The functions that read the repository are async, and no future of the crate blocks the thread that polls it, so
 //! that the app can run them as tasks of its runtime. jj-lib's own futures block, so they run on tokio's threads for
 //! blocking work.

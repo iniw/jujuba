@@ -1,5 +1,6 @@
-//! How much of each file and commit the user reviewed, computed again only for the commits that changed or whose marks
-//! changed, rather than on every frame.
+//! How much of each file and commit the user reviewed, derived from the current diffs and [`Marks`]. Counts are cached
+//! per commit [`Revision`] and computed again only for commits whose diffs or marks changed, rather than on every
+//! frame (see the review and performance principles in [`super`]).
 
 use std::{
     collections::{HashMap, HashSet},

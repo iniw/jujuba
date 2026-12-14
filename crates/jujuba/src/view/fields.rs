@@ -1,5 +1,6 @@
 //! The rows of fields: the headers of the panes and the panels, the rows that start the entries of the diff pane, and
-//! the statusline. One function lays out each of them, [`lay_out`], so that every row follows the same rules:
+//! the [`statusline`](super::statusline). One function lays out each of them, [`lay_out`], enforcing the stable-layout
+//! principle of [`super`] so that every row follows the same rules and elements do not jump as the user moves around:
 //!
 //! - A row has up to three parts, each for one kind of thing: what the row is about at its start, a notice in its
 //!   middle, and the keys at its end, such as a stack of modes or the hints of a text input. The notice is centred on

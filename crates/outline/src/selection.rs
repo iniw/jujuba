@@ -9,11 +9,13 @@ use crate::{EntryKey, Folder, Folds, Key, Level, LineKey, Node, Part, Tree};
 #[cfg(test)]
 mod tests;
 
-/// Selected nodes of one [`Tree`], as positions and a level. A position is the deepest node that the movements reached,
-/// and the level says which node around it is selected: the position's ancestor at the level, or, for a position above
-/// the level, its first descendant there. So `h` and `l` change the level and keep the positions, except that `l` moves
-/// a position at the level down into the node that it selects, and `h` moves such a position back up, so that `l` then
-/// `h`, and `h` then `l`, leave the selection as it was.
+/// Selected nodes of one [`Tree`], as positions and a [`Level`].
+///
+/// A position is the deepest node that the movements reached, and the level says which node around it is selected: the
+/// position's ancestor at the level, or, for a position above the level, its first descendant there. Keeping both the
+/// deeper position and the current level makes level changes reversible: `h` and `l` change the level and keep the
+/// positions, except that `l` moves a position at the level down into the node that it selects, and `h` moves such a
+/// position back up, so that `l` then `h`, and `h` then `l`, leave the selection as it was.
 ///
 /// A selection has two positions: the anchor, where it started, and the head, which the movements move. It selects
 /// the range of nodes at its level from the anchor's node to the head's. Within entries, the range at the hunk level
@@ -22,7 +24,8 @@ mod tests;
 ///
 /// A selection holds the indices of its nodes, so it is only valid in the tree that it was made in: the methods take
 /// that tree, or a node of it, and a selection of another tree selects nothing in it. [`carry`](Self::carry) and
-/// [`restore`](Self::restore) find its nodes in another tree by their keys.
+/// [`restore`](Self::restore) act as best-effort cursors across reloads, finding the selection's nodes in a new tree by
+/// their keys.
 ///
 /// The movements take what bounds them, a [`Within`]: they never select anything outside it, nor above its top level.
 #[derive(Clone, Debug, PartialEq, Eq)]

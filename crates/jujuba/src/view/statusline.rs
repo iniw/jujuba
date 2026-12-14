@@ -1,9 +1,10 @@
-//! Draws the statusline, whose three parts each say one thing. The start says where the focus is: the path from the
-//! commit to the focus with the focus's level inverted, and whether an evolution that the app shows is still loading.
-//! The middle says what just happened: the notice, or else the errors that last, centred on the line. The end says
-//! which mode receives the keys: a badge for each open mode, read backwards from the innermost mode to the tree at the
-//! bottom of the stack, which stays at the right edge, so that each mode that opens appears to the left of the mode
-//! that it opens over.
+//! Draws the statusline using [`fields::lay_out`]. Its three parts each say one thing. The start says where the focus
+//! is: the path from the commit to the focus with the focus's level inverted, and whether an evolution that the app
+//! shows is still loading. The middle says what just happened: the notice, or else the errors that last, centred on
+//! the line. The end says which mode receives the keys: a badge for each open mode, read backwards from the innermost
+//! mode to the tree at the bottom of the stack. Anchoring the stack to the right edge means each mode that opens
+//! appears to the left of the mode it opens over without shifting existing badges, following the stable-layout
+//! principle of [`super`].
 //!
 //! Where the line doesn't fit, the path is cut first, then the notice, and the stack drops its bottom modes last, as
 //! the priorities of the fields' kinds decide.

@@ -1,6 +1,7 @@
 //! Keeps what the diff pane shows on its screen rows when a reload adds or removes rows above it, such as lines that
 //! the agent prepends to the shown file: the pane keeps the position on its row while it shows the position, and
-//! otherwise the node at its top row.
+//! otherwise the node at its top row. Together with [`crate::view::Hold`] and the field layout in [`crate::view`],
+//! this keeps the screen from jumping across live reloads.
 
 use model::HunkId;
 use outline::Step;

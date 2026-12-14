@@ -2,8 +2,11 @@ use crossterm::event::KeyEvent;
 
 /// What the user asks the app to do.
 ///
-/// The movements and the actions on the selection mean the same at every level of the review tree. While a list is
-/// open, they apply to its items instead.
+/// Movements and selection actions mean the same thing at every level of the review tree rather than adding
+/// level-specific shortcuts (see the [crate] docs). While a list is open, the same actions apply to its items
+/// instead. Paired actions (such as [`Next`](Self::Next) with [`Previous`](Self::Previous), or [`Child`](Self::Child)
+/// with [`Parent`](Self::Parent)) return to the prior state when applied in sequence, unless the first action was a
+/// no-op or only scroll offset changed.
 ///
 /// The app says whether an action applies in its state, which decides what a key means.
 /// [`ModeStack::press`](crate::ModeStack::press) returns the action of a key without making the action's mode change,

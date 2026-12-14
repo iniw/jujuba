@@ -1,4 +1,17 @@
-//! Performs the app's effects off the UI thread, and sends their results back as events.
+//! Performs the app's [`Effect`]s off the UI thread, and sends their results back as [`Event`]s.
+//!
+//! Keeping [`crate::app::App::update`] synchronous and constant-time depends on moving all I/O and CPU-heavy work out
+//! of the event loop. [`Runtime`] owns the background tasks and worker pools that do that work:
+//!
+//! - The `jj` actor reads stacks, file contents, evolution and copy tracking through [`repo`].
+//! - The `store` task serialises SQLite writes through [`store`] without blocking the UI.
+//! - The `diffs` worker computes line diffs, word diffs and hunk traces on rayon threads.
+//! - The `syntax` worker parses syntax trees, computes semantic diffs and highlights visible row chunks.
+//! - The `query` worker runs fuzzy and regex search over commit descriptions, file paths and diff lines.
+//!
+//! Results return through a wakeable outbox as [`Event`]s. Each request carries a generation or revision key so that
+//! stale results arriving after a newer stack or selection change can be discarded cheaply in
+//! [`App::update`](crate::app::App::update).
 
 use std::{
     any::Any,
@@ -104,7 +117,11 @@ impl Runtime {
         (runtime, Shutdown { store: store_task })
     }
 
-    /// Starts the work of `effect`, or returns what the host must do for it.
+    /// Starts the work of `effect` on the appropriate background task or worker pool, or returns the [`HostRequest`]
+    /// that the terminal host must handle itself (such as yanking to the clipboard, suspending, or opening `$EDITOR`).
+    ///
+    /// Called by [`crate::Session::handle`] and [`crate::Session::draw`] so that [`crate::app::App`] never touches I/O
+    /// or worker threads directly.
     pub(crate) fn perform(&mut self, effect: Effect) -> Option<HostRequest> {
         // The tasks only end after the runtime is gone, so their channels stay open.
         match effect {

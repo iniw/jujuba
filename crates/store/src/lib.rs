@@ -1,13 +1,18 @@
 //! Persists the review in a SQLite database: the marks, the version of each change that the user last reviewed, and the
 //! comments.
 //!
+//! Review rows belong to individual changes and are written only in response to user actions. The store never prunes
+//! rows for commits that left the stack or were abandoned, because jj operations such as `jj undo` or `jj op restore`
+//! can restore abandoned commits at any time, bringing those marks and comments back into view.
+//!
 //! All the workspaces of a repository share one database, so several instances of the app may use it at the same time.
 //! The database is in WAL mode, so that reads don't wait for writes. The app keeps the review in memory, and for each
 //! change to it queues a write, which the store applies on a task of its own, so the UI never waits for a write.
 //!
 //! The queries are checked at compile time against the schema, with the query data in `.sqlx/`, so a build needs no
-//! database. After a change to a query or a migration, run `cargo sqlx prepare -- --tests` in this crate's directory,
-//! with `DATABASE_URL` set to a database that `sqlx migrate run` created, to regenerate the data.
+//! database. After changing a query or a migration, regenerate the data by running `cargo sqlx prepare -- --tests` in
+//! this crate's directory with `DATABASE_URL` set to a database that `sqlx migrate run` created. Then verify it with
+//! `cargo sqlx prepare --check`.
 
 use std::{
     io,

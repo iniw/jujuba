@@ -1,4 +1,59 @@
 //! The state of the app and how events change it.
+//!
+//! # UI as data
+//!
+//! [`App`] owns all application state and derived data. Every user action operates on that data rather than on widgets
+//! or rendered text. What the panes, lists and overlays show is exposed through [`models`], which [`crate::view::draw`]
+//! renders without deriving anything that actions or tests depend on. State that only affects rendering lives in
+//! [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`]; [`crate::Session`] is the only layer
+//! that connects the two.
+//!
+//! # Review model
+//!
+//! Everything [`App`] holds falls into three layers, with dependencies flowing strictly downward:
+//!
+//! ```text
+//!     jj repository (read-only, via `repo`)  +  user review data (`review` / `store`, never pruned)
+//!                                                   │
+//!                                                   ▼
+//!             derived state (diffs, `ReviewProgress`, `Layout`, `Comments` placement)
+//!                                                   │
+//!                                                   ▼
+//!                    best-effort cursors (`Selection`, `Scrolls`, `PanelList`)
+//! ```
+//!
+//! The repository is read-only (see [`repo`]). Review data (marks, reviewed versions and comments) belongs to
+//! individual commits, keyed by change ID. It is modified only by explicit user actions through [`undo::Review`], and
+//! it is never pruned when commits leave the stack or are abandoned (see [`store`]).
+//!
+//! Everything else tied to the repository is derived from jj's current state together with that stored review data,
+//! never from past snapshots or prior selection:
+//!
+//! - [`App::set_stack`] rebuilds the stack model from the latest repository snapshot.
+//! - [`progress::ReviewProgress`] computes review counts from the current diffs against [`Marks`].
+//! - [`comments`] resolves where stored comments land after rewrites, squashes or renames.
+//!
+//! Cursors such as [`Selection`] (see [`CommitRange::carry`]) and [`Scrolls`] sit at the bottom. They do their best to
+//! stay on the same logical place across reloads, falling back gracefully when it disappears.
+//!
+//! # Performance
+//!
+//! Speed is a core requirement rather than an optimisation pass, so every design starts from what it costs. Per-event
+//! work in [`App::update`] and per-frame work in [`App::prepare_frame`] stay constant regardless of commit, file,
+//! stack or comment count. Heavy work and I/O never run on the UI thread; instead, [`App`] emits [`Effect`]s that
+//! [`crate::runtime::Runtime`] performs asynchronously in the background.
+//!
+//! Derived data is cached by its inputs so each reload rebuilds only what actually changed:
+//!
+//! - [`ReviewProgress`] caches review counts per commit [`Revision`].
+//! - [`Layout`] caches diff rows per commit.
+//! - [`FilesPaneCache`] and [`StackPaneCache`] cache pane line indices.
+//! - [`content`](crate::content) keeps lightweight [`DiffShape`](crate::content::DiffShape)s for the whole stack while
+//!   retaining full [`PreparedDiff`]s only around the selection.
+//! - [`syntax`] parses syntax trees and highlights small row chunks around the viewport.
+//!
+//! When a frame is drawn, [`models`] builds pane rows lazily for only the lines visible on screen. The benchmarks in
+//! `crates/jujuba/benches/` measure these costs in release builds.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -168,8 +223,7 @@ pub struct App {
     /// showed, so that a search of the same rows, such as of each query that the user types, doesn't format them again.
     list_sources: Option<(u64, Arc<[search::Source]>)>,
 
-    /// Whether the start still selects the commit of the first unreviewed item, as the [startup](startup) module
-    /// describes.
+    /// Whether the start still selects the commit of the first unreviewed item, as the [startup] module describes.
     selects_first_unreviewed: bool,
 
     store: StoreState,
@@ -364,6 +418,9 @@ impl App {
     }
 
     /// Updates the state with `event`, which happened at `now`, and returns the effects that it asks for.
+    ///
+    /// Performs no I/O and keeps work constant regardless of stack, commit, file or comment count; any heavy work
+    /// leaves as an [`Effect`] for [`crate::runtime::Runtime::perform`].
     pub(crate) fn update(&mut self, event: Event, now: Now) -> Vec<Effect> {
         self.now = now;
         let is_key = matches!(event, Event::Terminal(TerminalEvent::Key(_)));
@@ -630,6 +687,10 @@ impl App {
 
     /// Brings the derived state up to date before the frame of `area` is drawn at `now`, and asks for the work that it
     /// needs, which [`take_effects`](Self::take_effects) returns.
+    ///
+    /// Called once per frame by [`crate::Session::draw`] before [`crate::view::draw`]. Each step here refreshes only
+    /// caches whose inputs changed (such as [`ReviewProgress`], [`Layout`] and [`syntax`]) so frame preparation stays
+    /// constant in the size of the stack and repository.
     pub(crate) fn prepare_frame(&mut self, area: Rect, now: Now) {
         self.now = now;
         self.drawn_at = now.instant;

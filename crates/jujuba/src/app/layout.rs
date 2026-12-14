@@ -1,6 +1,6 @@
 //! The layout of the diff pane: the items that each commit shows, with the rows that they take, and where each node of
-//! the review tree is among them. Each commit has a layout of its own, which the app keeps until the commit or its
-//! comments change, so an update lays out only the commits that changed.
+//! the review tree is among them. Each commit has a layout of its own, cached by its inputs and kept until the commit
+//! or its comments change, so an update lays out only the commits that changed (see [`super`]).
 
 use std::{collections::HashMap, ops::Range};
 

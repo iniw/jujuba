@@ -2,6 +2,9 @@
 //! word mode's and without syntax highlighting, moving the selection and drawing, and scrolling until the new rows are
 //! highlighted.
 //!
+//! Together with `large_commits` and `stack`, this guards the constant-time UI budget described in [`jujuba`]. Run in
+//! release mode to measure changes that could cost time.
+//!
 //! The working-copy commit changes every tenth line of a Rust file of 20,000 lines and 840 KB, which makes 2,000 hunks
 //! and about 16,000 rows in the diff pane.
 

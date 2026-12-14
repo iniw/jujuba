@@ -1,5 +1,6 @@
-//! Writes text into the buffer cell by cell, so that a line costs time in proportion to the cells it fills rather than
-//! to its length, and so that control characters can't move the terminal's cursor.
+//! Writes text into the buffer cell by cell, so that control characters can't move the terminal's cursor and drawing a
+//! line costs time in proportion to the visible cells it fills rather than to its total length. That keeps wide lines
+//! within the constant-time per-frame budget of [`crate::app`] and [`super`].
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_segmentation::UnicodeSegmentation;

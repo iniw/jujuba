@@ -1,9 +1,66 @@
-//! jujuba, a terminal app for reviewing what AI agents write in a jj repository.
+//! jujuba (`jjb`), a terminal app for reviewing what AI agents write in a jj repository, commit by commit, while the
+//! agent keeps working.
 //!
-//! The app is Elm-like: its state turns each [`Event`] into a new state and the effects that it asks for, without
-//! doing any I/O. A runtime performs the effects on tasks and worker threads and sends their results back as events,
-//! and the view draws the state with ratatui. A [`Session`] puts the three together on a terminal, which the binary and
-//! the test harness both drive.
+//! The user reads a stack of commits, marks descriptions and hunks as reviewed, writes comments on commits, files,
+//! folders, hunks, lines or tokens, and yanks those comments as Markdown for the agent. Because the agent keeps
+//! amending, squashing and rebasing commits while the review is open, jujuba watches the workspace, reloads live and
+//! shows what changed since the last review without losing the user's place or their comments.
+//!
+//! # How the pieces fit together
+//!
+//! Jujuba's architecture grows out of a few decisions that reinforce one another, shaping both how the app feels to
+//! use and how the codebase stays predictable to change:
+//!
+//! ```text
+//!                      jj repository (read-only source of truth)
+//!                                        │
+//!                                        ▼
+//!     terminal ──► Event ──► App::update (pure, O(1)) ──► Effect ──► Runtime (async / worker threads)
+//!                               │   ▲                                    │
+//!                               │   └────────────── Event ───────────────┘
+//!                               ▼                                        │
+//!                      app::models (lazy)                                ▼
+//!                               │                                 SQLite store
+//!                               ▼                           (user review data only)
+//!                     view::draw + ViewState
+//! ```
+//!
+//! First, jj is the source of truth; jujuba only reads it (see [`repo`]). Review data (marks, reviewed versions and
+//! comments) lives in memory in [`review`] and on disk in [`store`]. It belongs to individual commits by their change
+//! ID, is modified only by user actions, and is never pruned, because jj operations can restore abandoned commits.
+//! Everything else tied to the repository (diffs, review progress, comment placement, outdated status) is derived
+//! fresh from jj's current state together with that stored review data, never carried forward from past snapshots or
+//! prior selection. App state such as [`app::Selection`] and [`app::Scrolls`] is a best-effort cursor over that
+//! derived state. Because nothing depends on remembering how the repository moved from one snapshot to the next, live
+//! reloads, restarts, squashes, renames and commits restored by `jj undo` all go through the same derivation paths.
+//! See [`app`] for the full model.
+//!
+//! Second, navigation and display revolve around one selection and one interaction grammar. A single
+//! [`app::Selection`], built on [`outline::Selection`] as a position and a level, drives every pane at its own level.
+//! Lists ([`app::PanelList`]), search ([`app::SearchResults`]) and the mouse all move that same selection. Moving is
+//! showing, so no separate step is needed to open an item. What the screen shows depends only on the current state,
+//! never on how the user got there. Keys are defined in [`keymap`] and checked against [`App::applies`]. The keymap
+//! prefers one consistent rule across every level or pane over special-case shortcuts that save a keystroke. It also
+//! aims for reversibility: an action followed by its opposite returns to the prior state, modulo scroll offset or a
+//! boundary no-op.
+//!
+//! Third, speed is a core design constraint rather than a later optimisation pass. [`App`] performs no I/O:
+//! [`App::update`] transitions state and returns [`Effect`]s that [`runtime::Runtime`] runs on async tasks or worker
+//! threads, sending results back as [`Event`]s. On the UI thread, per-frame and per-event work stays constant
+//! regardless of commit, file, stack or comment count. Derived structures are cached by their inputs
+//! ([`app::ReviewProgress`], [`app::Layout`], [`content::DiffShape`]), while [`models`] builds pane rows lazily for
+//! only the lines in view. The release benchmarks in `crates/jujuba/benches/` guard those bounds.
+//!
+//! Fourth, the UI is treated strictly as data. [`App`] owns all state and derived data; every action operates on that
+//! data rather than on widgets. [`view::draw`] is a pure function of [`App`] through its [`models`]. The view owns
+//! layout, glyphs, styles and labels, keeping elements from jumping as the user moves around (see [`view`]). State
+//! that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in [`view::ViewState`].
+//! Nothing in [`app`] depends on [`view`].
+//!
+//! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and
+//! [`tests::TestApp`] drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test
+//! suite cleanly. Behaviour tests drive [`TestApp`] and assert on [`models`], while appearance tests snapshot rendered
+//! frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see [`tests`]).
 
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
@@ -12,7 +69,6 @@ use model::TextPosition;
 use ratatui::{Terminal, backend::Backend};
 use review::CommentId;
 
-#[cfg(any(test, feature = "test-support"))]
 pub use crate::tests::{Screen, TestApp};
 use crate::{app::Effect, runtime::Runtime};
 pub use crate::{
@@ -34,7 +90,6 @@ mod app;
 mod commits;
 mod content;
 mod runtime;
-#[cfg(any(test, feature = "test-support"))]
 pub mod tests;
 pub mod view;
 
@@ -76,7 +131,11 @@ impl<B: Backend> Session<B> {
 
     /// Updates the app with `event`, performs the effects that it asks for, and returns what the host must do.
     ///
-    /// It must be called inside a Tokio runtime, because the runtime spawns the work of the effects on it.
+    /// This is the sole bridge between [`App`] and [`view::ViewState`]: it checks [`view::Hold`] before forwarding
+    /// mouse clicks and drains side-scroll requests from [`App`] into [`view::SideScrolls`], keeping [`app`] free of
+    /// any dependency on [`view`].
+    ///
+    /// It must be called inside a Tokio runtime, because [`Runtime::perform`] spawns the work of the effects on it.
     pub fn handle(&mut self, event: Event) -> Vec<HostRequest> {
         let now = self.runtime.now();
         // The frame at the end of the hold draws the state's panes, which the screen doesn't show yet.
@@ -196,6 +255,9 @@ impl<B: Backend> Session<B> {
 
     /// Draws a frame, in the size that the terminal has now, and then performs the effects that preparing the frame
     /// asked for, such as the highlights of the rows that came into view.
+    ///
+    /// Runs [`App::prepare_frame`] before [`view::draw`] so every derived cache is current and the view remains a pure
+    /// function of [`App`] and [`view::ViewState`].
     pub fn draw(&mut self) -> Result<(), B::Error> {
         let (app, view) = (&mut self.app, &mut self.view);
         let now = self.runtime.now();

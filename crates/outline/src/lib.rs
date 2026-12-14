@@ -3,8 +3,12 @@
 //! The tree has one level of nodes per kind of thing that the user reviews: the stack at the root, its commits, the
 //! entries of each commit (its description and its files), the hunks of each entry, the lines of each hunk and the
 //! tokens of each line. A description has one hunk, which holds its lines. The app builds a [`Tree`] with
-//! [`Tree::builder`]. A [`Selection`] selects nodes of a tree by positions and a level, and moves with the same
-//! movements at every level.
+//! [`Tree::builder`].
+//!
+//! One [`Selection`] selects nodes of a tree by positions and a [`Level`]. Every movement in [`Movement`] follows the
+//! same rules at every level. Movements are also designed to be reversible: an action followed by its opposite (such
+//! as descending a level then ascending back, or stepping forward then back) returns the selection to its prior state
+//! unless the first movement was a boundary no-op.
 //!
 //! The files of a commit are also grouped into [`Folder`]s, which aren't a level of the tree but runs of entries: the
 //! files under each directory. The files pane lists them as rows, which [`Folds`] gives, and a

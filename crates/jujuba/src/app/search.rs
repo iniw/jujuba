@@ -5,10 +5,12 @@
 //! search starts, as an expression that follows reloads, as the selection's range does. A query matches fuzzily,
 //! ranked as fzf ranks its matches, or as a regex.
 //!
-//! A worker finds the matches as the user types, and sends them as it finds them. The search prompt shows how many
-//! there are, and the panes highlight them. `enter` opens the search list at the best-ranked match of a fuzzy query, or
-//! at the first match at or after the focus of a regex, and the panes highlight the matches while it is the open list.
-//! `/` starts a new search, and `s/` continues the last one at the match that its list was left on.
+//! A worker in [`crate::runtime`] finds the matches as the user types and sends them as it finds them, keeping search
+//! off the UI thread. The search prompt shows how many matches there are, and the panes highlight them. Pressing
+//! `enter` opens the search list (see [`super::lists`]) at the best-ranked match of a fuzzy query, or at the first
+//! match at or after the focus of a regex. Moving through that list updates the one [`Selection`] directly so moving
+//! is showing, and the panes keep highlighting the matches while it is the open list. `/` starts a new search, and
+//! `s/` continues the last one at the match that its list was left on.
 
 use std::{
     cmp,

@@ -3,6 +3,9 @@
 //! search in a diff of 50,000 lines, frames, keys among 300 comments, a mark, and the diffs of a snapshot of 2,000
 //! files.
 //!
+//! Together with `frame` and `stack`, this guards the constant-time UI budget described in [`jujuba`]. Run in release
+//! mode to measure changes that could cost time.
+//!
 //! The stack has 300 commits that each change 10 of a pool of 2,000 files of 100 lines, then a commit that changes all
 //! 2,000 files, a commit that changes every tenth line of a file of 50,000 lines, and the working-copy commit. The
 //! stack pane lists them newest first: the working-copy commit, the large diff, the wide commit, and the 300 others.

@@ -1,5 +1,8 @@
 //! Benchmarks of what a large stack costs on the UI thread: a reload after the agent wrote a file, and a frame.
 //!
+//! Together with `frame` and `large_commits`, this guards the constant-time UI budget described in [`jujuba`]. Run in
+//! release mode to measure changes that could cost time.
+//!
 //! The stack has 200 commits on `trunk()`, each of which changes 20 of a pool of 200 files of 400 lines, one line in
 //! every 40. Each file of each commit has a diff of its own, so the stack has 4,000 diffs, 40,000 hunks and about
 //! 320,000 rows.

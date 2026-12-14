@@ -131,6 +131,13 @@ uninlined_format_args = "deny"
 unnecessary_wraps = "deny"
 unnested_or_patterns = "deny"
 
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+# Public crate and module docs link into internal architecture modules so `cargo doc` (configured with
+# `--document-private-items` in `.cargo/config.toml`) checks the whole cross-reference graph without widening
+# module visibility.
+private_intra_doc_links = "allow"
+
 [profile.dev]
 # Full debug info makes linking slow, and line tables are enough for backtraces.
 debug = "line-tables-only"

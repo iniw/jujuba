@@ -1,12 +1,15 @@
-//! The one selection, which the keys, the lists and the mouse move, and which the panes show.
+//! The one selection that keys, [lists](super::lists), [search](super::search) and the [mouse](super::mouse) all move.
+//! Every pane shows it at its own level (see [`super::panes`]).
 //!
-//! The selection has a part for each pane of the tree, each within the part of the pane before it: a range of commits,
-//! which the stack pane selects; the entries and folders that the files pane selects among the range's entries; and the
-//! hunks, lines or tokens that the diff pane selects under those entries. Each pane shows all of what the part
-//! before it selects, so the diff pane shows the selected entries one after another, and its `j` and `k` go from the
-//! last hunk of one entry to the first of the next. The keys act on the part of one pane, the selection's [`Depth`],
-//! whose pane has the focus. The parts below it stay, so that `l` and `L` go back to them, until a change of a part
-//! leaves a part below it outside, which drops that part.
+//! Moving is showing, so no separate step is needed to open an item. What the screen shows depends only on the current
+//! state, never on how the user got there. Built on [`outline::Selection`] (a position and a level), the selection has
+//! a part for each pane of the tree, each within the part of the pane before it: a range of commits, which the stack
+//! pane selects; the entries and folders that the files pane selects among the range's entries; and the hunks, lines
+//! or tokens that the diff pane selects under those entries. Each pane shows all of what the part before it selects,
+//! so the diff pane shows the selected entries one after another, and its `j` and `k` go from the last hunk of one
+//! entry to the first of the next. The keys act on the part of one pane, the selection's [`Depth`], whose pane has the
+//! focus. The parts below it stay, so that `l` and `L` go back to them, until a change of a part leaves a part below
+//! it outside, which drops that part.
 //!
 //! A range of commits is always the commits between two ends, because jj can't diff a set of commits with gaps. The
 //! parts inside the range are nodes of the range's document. That is the stack's document for one commit, the interdiff
@@ -14,10 +17,11 @@
 //! commits. The parts can't widen the range, because they belong to the one commit node of the range's document, which
 //! bounds their movements. The selection names its document, which the [documents](super::documents) hold by its key.
 //!
-//! The ends of a range are named by change ID, which gives the range its identity across rewrites, and hold their
+//! Following the review model of [`super`], the selection is a best-effort cursor over derived repository state. The
+//! ends of a range are named by change ID, which gives the range its identity across rewrites, and hold their
 //! indices in the stack, which give what it covers now. A new stack resolves the change IDs into indices again, in
-//! [`App::set_stack`](super::App), with the rules that [`CommitRange::carry`] describes, so a commit that the agent
-//! inserts between the ends joins the range.
+//! [`App::set_stack`], with the rules that [`CommitRange::carry`] describes, so a commit that the agent inserts
+//! between the ends joins the range.
 //!
 //! The panes show the selection as soon as it changes. While what they show of it isn't complete, the screen keeps the
 //! panes of the last complete frame for a moment, as [`view::Hold`](crate::view::Hold) describes.
@@ -304,9 +308,10 @@ impl CommitRange {
 
     /// The range in `new`, the stack that replaces `old`, or `None` when `new` has no commits.
     ///
-    /// The ends follow [`StackModel::carry_ends`]. A single commit that `new` doesn't have is replaced by the commit
-    /// that took its place: its child, which jj rebased onto its parent, else its parent. A range none of whose commits
-    /// `new` has is replaced in the same way, from its head.
+    /// Implements the best-effort cursor rule of [`super`] for reloads (called from [`App::set_stack`]): the ends
+    /// follow [`StackModel::carry_ends`]. A single commit that `new` doesn't have is replaced by the commit that took
+    /// its place: its child, which jj rebased onto its parent, else its parent. A range none of whose commits `new`
+    /// has is replaced in the same way, from its head.
     pub(super) fn carry(&self, old: &StackModel, new: &StackModel) -> Option<Self> {
         let head = self.head_index(old);
 

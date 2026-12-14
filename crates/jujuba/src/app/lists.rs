@@ -1,12 +1,13 @@
 //! The lists, each of which collects items from across the tree, as the quickfix list of an editor does: the comments,
 //! the descriptions and hunks that aren't reviewed, and the matches of a search.
 //!
-//! A list is a cursor over the tree rather than a selection of its own: each move of the cursor sets the one selection
-//! to the node of the item at its head, so the panes show it as they show any selection, without a key to go there. The
-//! items between the cursor's anchor and its head are the list's selected items, which `r`, `cy` and `cd` act on. An
-//! item's selection depends on the item alone, so a list selects the same as it did when the user comes back to it.
-//! Actions that act on the selection, such as review marks, comments, versions, settings, search and `$EDITOR`, work
-//! across both panes and lists, while pane-level navigation (`h`, `l`, `H`, `L`) works only in the panes.
+//! A list is a cursor over the tree rather than a selection of its own (see [`super::selection`]): each move of the
+//! cursor sets the one [`Selection`] to the node of the item at its head, so the panes show it as they show any
+//! selection, without a key to go there. The items between the cursor's anchor and its head are the list's selected
+//! items, which `r`, `cy` and `cd` act on. An item's selection depends on the item alone, so returning to a list
+//! selects the same node it did before, preserving history independence. Selection actions such as review marks,
+//! comments, versions, settings, search and `$EDITOR` work the same way in panes and lists (see [`keymap`]). Only
+//! pane-level navigation (`h`, `l`, `H`, `L`) is limited to the panes.
 //!
 //! A list can open over another one, and "the open list" in the app means the innermost one, which the keys move.
 //! Leaving a list never moves the selection back to where it was before the list opened, so the user stays on what the

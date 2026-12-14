@@ -1,8 +1,10 @@
-//! The contents of file versions and their diffs, as the workers prepare them: text or binary, within the size limits
-//! or not, and the line diff's rows inline and side by side. The shape of a diff is the little that the review tree,
-//! the layout and the progress need, which the app keeps for every file of the stack. The full diff adds the texts and
-//! the highlights, which only drawing and writing comments need, so the app keeps them only for the commits around the
-//! selection.
+//! The contents of file versions and their diffs, as the workers in [`crate::runtime`] prepare them: text or binary,
+//! within the size limits or not, and the line diff's rows inline and side by side.
+//!
+//! To uphold the constant-time UI and memory budget of [`crate::app`], a diff is split into two tiers: [`DiffShape`]
+//! holds the little that the review tree, layout and progress need, which the app keeps for every file of the stack,
+//! while [`PreparedDiff`] adds the full texts and highlights, which only drawing and writing comments need, so the app
+//! keeps full diffs only for the commits around the selection.
 
 use std::{
     collections::HashMap,

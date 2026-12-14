@@ -123,9 +123,11 @@ impl App {
     /// nodes in the tree and its layout. A file keeps the diff that the app has for its versions, and the app asks the
     /// workers for the others. Until a file's new diff arrives, it shows the diff that the previous stack showed.
     ///
-    /// It is the one place that installs a stack, so it resolves the commit ranges of the selection and the search
-    /// again, as [`CommitRange::carry`](super::CommitRange::carry) describes, and asks which changes jj rewrote into
-    /// the stack, which the comments and the marks of those changes count for.
+    /// As the one place that installs a new [`Stack`], this enforces the review model of [`super`]. Derived state
+    /// (progress, layouts, comment placement) is rebuilt from jj's current state together with the stored review data.
+    /// Best-effort cursors such as the selection and search resolve their commit ranges again via
+    /// [`CommitRange::carry`](super::CommitRange::carry). It also asks which changes jj rewrote into the stack, so
+    /// marks and comments of squashed or rewritten changes carry over cleanly.
     pub(super) fn set_stack(&mut self, stack: Stack) {
         let document = self.key_of(&self.selection);
         let mut old_models = mem::take(&mut self.stack_document.commits)

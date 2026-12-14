@@ -2,7 +2,12 @@
 //! than the frame before it, as when a key moves to a file whose diff or highlights aren't ready, or a reload brings
 //! diffs that aren't. The app changes its state at once. While the state's panes don't draw complete, the screen keeps
 //! showing the panes of the last frame that drew them complete, so that a slow diff never keeps the panes from
-//! following the keys or the agent for long. The statusline, the list panel and the overlays draw the state all along.
+//! following the keys or the agent for long, and never flashes an empty pane across a reload. Along with
+//! [`super::fields`], this upholds the stable-layout principle of [`super`]. The statusline, the list panel and the
+//! overlays draw the state all along.
+//!
+//! Because nothing in [`crate::app`] depends on whether a previous frame is held on screen, [`Hold`] lives in
+//! [`super::ViewState`] and [`crate::Session::handle`] checks it before forwarding mouse clicks.
 
 use std::time::{Duration, Instant};
 
