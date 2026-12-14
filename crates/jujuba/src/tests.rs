@@ -452,6 +452,15 @@ impl TestApp {
         CommentModel::all(self.state())
     }
 
+    /// The comment that the next `cd` deletes, if any.
+    #[cfg(test)]
+    pub(crate) fn next_deleted_comment(&self) -> Option<CommentModel<'_>> {
+        let id = self.state().next_deleted()?;
+        let comment = self.state().comments().get(id)?;
+
+        Some(CommentModel::of(self.state(), comment))
+    }
+
     /// The state of the active or most recent search, as plain data.
     pub fn search(&self) -> Option<SearchModel<'_>> {
         SearchModel::last(self.state())

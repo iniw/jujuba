@@ -485,7 +485,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     // The yanked comment says that the code under it changed, and `cd` deletes it, and `r` marks the new hunk.
     app.keys(["<esc>", "sc"]).await;
     assert!(app.comments().any(|model| {
-        model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated
+        model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated()
     }));
     app.keys(["cd", "<enter>"]).await;
     let header = app.list_panel().header();

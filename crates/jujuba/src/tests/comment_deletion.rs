@@ -2,9 +2,9 @@ use std::assert_matches;
 
 use itertools::Itertools as _;
 use keymap::ListKind;
-use model::RepoPath;
+use model::{LineNumber, RepoPath};
 use repo_fixture::TestRepo;
-use review::Progress;
+use review::{CommentTarget, Progress};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -109,14 +109,10 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
     );
 }
 
-/// Whether the comment whose body is `body` is marked `is_next_deleted` in the diff pane.
+/// Whether the comment whose body is `body` is the one that the next `cd` deletes.
 fn is_next_deleted(app: &TestApp, body: &str) -> bool {
-    app.diff_pane().lines().any(|line| {
-        matches!(
-            line.item,
-            DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == body && comment.is_next_deleted
-        )
-    })
+    app.next_deleted_comment()
+        .is_some_and(|model| model.comment.body.as_ref() == body)
 }
 
 /// `cd` deletes the comment on the selection first, then those on the levels below it, and then those above it. So on
@@ -280,21 +276,13 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
         app.notice(),
         Some(Notice::Info(Info::Undid(summary))) if summary == "deleting 1 comment"
     );
-    let diff_lines = app.diff_pane().lines().collect_vec();
-    let fn_a = diff_lines
-        .iter()
-        .position(|line| {
-            matches!(
-                &line.item,
-                DiffItem::Rows {
-                    sides: RowSides::Inline(side),
-                    ..
-                } if matches!(&side.line, SideLine::Text(text) if text.text == "fn a() {}")
-            )
-        })
-        .expect("fn a() {} is shown");
+    let model = app.comments().exactly_one().ok().expect("one restored comment");
+    assert_eq!(model.comment.body.as_ref(), "Name it better.");
+    assert!(model.comment.yanked);
+    assert!(!model.is_outdated());
     assert_matches!(
-        &diff_lines[fn_a + 1].item,
-        DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Name it better." && comment.comment.yanked
+        model.comment.targets.first(),
+        CommentTarget::Text { path, anchor, .. }
+            if path.as_ref() == "a.rs" && anchor.range().start.line == LineNumber::new(2)
     );
 }

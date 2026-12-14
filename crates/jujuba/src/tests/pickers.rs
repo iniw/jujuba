@@ -43,19 +43,21 @@ async fn a_picked_base_changes_no_stored_comment() {
     app.resize(200, 40);
     app.keys(["%"]).await;
     app.keys(["cc", "On all three.", "<enter>"]).await;
-    app.keys(["sc"]).await;
-    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    app.keys(["<esc>"]).await;
+    let snapshot = |app: &TestApp| {
+        app.comments()
+            .map(|model| (model.comment.clone(), model.outdated_count))
+            .collect_vec()
+    };
+    let before = snapshot(&app);
     let written = TestApp::saved_comments(state_dir.path()).await;
 
     app.keys([
-        // Pick `@--` as base, then restore `trunk()` as base, and reopen the comments list.
-        " b", "@--", "<enter>", " b", "trunk()", "<enter>", "sc",
+        // Pick `@--` as base, then restore `trunk()` as base.
+        " b", "@--", "<enter>", " b", "trunk()", "<enter>",
     ])
     .await;
 
-    let after = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_eq!(after, rows);
+    assert_eq!(snapshot(&app), before);
     assert_eq!(TestApp::saved_comments(state_dir.path()).await, written);
 }
 

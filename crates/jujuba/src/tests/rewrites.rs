@@ -1,8 +1,10 @@
+use std::assert_matches;
+
 use itertools::Itertools as _;
 use keymap::ListKind;
-use model::RepoPath;
+use model::{LineNumber, RepoPath};
 use repo_fixture::TestRepo;
-use review::Progress;
+use review::{CommentTarget, Progress};
 use rstest::rstest;
 use tempfile::TempDir;
 
@@ -83,7 +85,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     app.wait_until_state(|app| app.commit_progress("echo").is_some() && app.commit_progress("charlie").is_none())
         .await;
     assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
-    assert_eq!(app.comments().filter(|model| model.is_shown).count(), 1);
+    assert_eq!(app.comments().count(), 1);
 
     repo.edit(&repo.find("charlie"));
     app.wait_until_state(|app| {
@@ -92,7 +94,7 @@ async fn the_review_of_a_branch_leaves_and_comes_back_with_its_commits() {
     })
     .await;
     assert_eq!(app.commit_progress("alpha"), Some(Progress::known(1, 2)));
-    assert_eq!(app.comments().filter(|model| model.is_shown).count(), 3);
+    assert_eq!(app.comments().count(), 3);
 }
 
 /// A trunk with `alpha` on it, and two branches on `alpha`: `bravo` and `charlie`, with the working-copy commit on
@@ -131,19 +133,21 @@ async fn the_review_of_a_squashed_commit_shows_in_the_commit_that_it_went_into()
     repo.squash(&[&repo.find("child")], &repo.find("parent"));
     app.wait_until_state(|app| app.commit_progress("child").is_none()).await;
     let parent = repo.find("parent").change_id();
-    app.keys(["sc"]).await;
     app.wait_until_state(|app| {
-        app.list_panel()
-            .lines()
-            .any(|line| line.row.plain_text().contains("open c.rs:1"))
+        app.comments().any(|model| {
+            model.comment.commits.is_one()
+                && model.comment.commits.newest() == &parent
+                && !model.comment.yanked
+                && !model.is_outdated()
+                && matches!(
+                    model.comment.targets.first(),
+                    CommentTarget::Text { path, anchor, .. }
+                        if path.as_ref() == "c.rs" && anchor.range().start.line == LineNumber::new(1)
+                )
+        })
     })
     .await;
-
-    let rows = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    let [row] = rows.as_slice() else {
-        panic!("expected one comment row, got {rows:?}");
-    };
-    assert!(row.starts_with(&parent[..4]), "{row}");
+    assert_eq!(app.comments().count(), 1);
     assert_eq!(app.commit_progress("parent"), Some(Progress::known(1, 3)));
 }
 
@@ -272,9 +276,10 @@ async fn review_the_child(app: &mut TestApp) {
     ])
     .await;
     app.keys(["cc", "On the child.", "<enter>"]).await;
-    assert!(app.diff_pane().lines().any(|line| {
-        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the child.")
-    }));
+    assert_matches!(
+        app.comments().exactly_one().ok(),
+        Some(model) if model.comment.body.as_ref() == "On the child."
+    );
     app.keys([
         // Mark the hunk reviewed and return to the stack pane.
         "r", "H",
@@ -293,9 +298,12 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     let mut repo = parent_and_child();
     let mut app = TestApp::launch(repo.root()).await;
     review_the_child(&mut app).await;
-    app.keys(["sc"]).await;
-    let before = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    app.keys(["<esc>"]).await;
+    let snapshot = |app: &TestApp| {
+        app.comments()
+            .map(|model| (model.comment.clone(), model.outdated_count))
+            .collect_vec()
+    };
+    let before = snapshot(&app);
 
     let child = repo.find("child");
 
@@ -308,11 +316,9 @@ async fn jj_undo_brings_back_the_review_of_a_squashed_or_abandoned_commit(#[case
     app.wait_until_state(|app| app.commit_progress("child").is_none()).await;
     repo.undo();
     app.wait_until_state(|app| app.commit_progress("child").is_some()).await;
-    app.keys(["sc"]).await;
 
     assert_eq!(app.commit_progress("child"), Some(Progress::known(1, 2)));
-    let after = app.list_panel().lines().map(|line| line.row.plain_text()).collect_vec();
-    assert_eq!(after, before);
+    assert_eq!(snapshot(&app), before);
 }
 
 /// The progress that the files pane shows for `path`, if it lists that file.
