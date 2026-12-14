@@ -199,7 +199,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             continue;
         }
 
-        let extending = app.state().open_modes().any(|mode| mode == Mode::Extend);
+        let extending = app.selection().is_extending;
         let focus = app.selection().focused;
         let mut changes = true;
         let mut last = RoundTrip::of(&mut app).await;
@@ -219,14 +219,14 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         }
 
         let modes = app.state().open_modes().collect_vec();
-        let closed_extend_mode = extending
+        let closed_extend = extending
             && modes.first() == Some(&Mode::Tree)
-            && !modes.contains(&Mode::Extend)
+            && !app.selection().is_extending
             && !matches!(modes.last(), Some(Mode::Overlay(Overlay::Input(_))))
             && app.selection().focused != focus;
         app.keys([opposite]).await;
 
-        if closed_extend_mode {
+        if closed_extend {
             app.keys(["v"]).await;
         }
 
@@ -320,34 +320,106 @@ impl RoundTrip {
     }
 }
 
-/// Extend mode moves the far end of the range of the pane or the list with the focus, and each of them holds a range of
-/// its own, so a move of the focus to another one closes extend mode, also when the focus comes back. A move between
-/// the levels of the diff pane keeps the focus in the pane, and extend mode with it. An undo goes back to the focus and
-/// the extend mode of the place where the user acted. A pick in a picker moves the selection to the picked entry, or to
-/// the new range, so it closes extend mode too.
+/// Extending locks the anchor of the focused pane or list, so moving focus to another scope, running a verb on the
+/// selection, or replacing the shown document unlocks it while keeping the range selected. Moving between levels inside
+/// the diff pane, opening helper overlays (`z`, `?`, `space`), or cancelling a comment editor keeps extending active.
+/// An undo returns to the extending state of where the user acted.
 #[rstest]
-#[case::files_pane_to_stack_pane("jljjvj", "h", Focused::Pane(Pane::Stack), &[Mode::Tree])]
-#[case::back_to_the_files_pane("jljjvj", "hl", Focused::Pane(Pane::Files), &[Mode::Tree])]
-#[case::diff_pane_lines_to_hunks("jljjllvj", "h", Focused::Pane(Pane::Diff), &[Mode::Tree, Mode::Extend])]
-#[case::stack_pane_to_a_list_and_its_item_s_pane("vj", "sr<esc>", Focused::Pane(Pane::Diff), &[Mode::Tree])]
-#[case::undo_in_another_pane("jljjvjrhvj", "u", Focused::Pane(Pane::Files), &[Mode::Tree, Mode::Extend])]
-#[case::pick("v", " h<enter>", Focused::Pane(Pane::Stack), &[Mode::Tree])]
+#[case::files_pane_to_stack_pane("jljjvj", "h", Focused::Pane(Pane::Stack), false)]
+#[case::back_to_the_files_pane("jljjvj", "hl", Focused::Pane(Pane::Files), false)]
+#[case::diff_pane_lines_to_hunks("jljjllvj", "h", Focused::Pane(Pane::Diff), true)]
+#[case::stack_pane_to_a_list_and_its_item_s_pane("vj", "sr<esc>", Focused::Pane(Pane::Diff), false)]
+#[case::reopen_same_list("srvj", "sr", Focused::Pane(Pane::List), false)]
+#[case::undo_in_another_pane("jljjvjrhvj", "u", Focused::Pane(Pane::Files), true)]
+#[case::pick("v", " h<enter>", Focused::Pane(Pane::Stack), false)]
+#[case::save_comment("jljjllvj", "ccNote<enter>", Focused::Pane(Pane::Diff), false)]
+#[case::undo_saved_comment("jljjllvj", "ccNote<enter>u", Focused::Pane(Pane::Diff), true)]
+#[case::cancel_comment_editor("jljjllvj", "ccNote<esc>", Focused::Pane(Pane::Diff), true)]
+#[case::blank_comment_enter("jljjllvj", "cc<enter>", Focused::Pane(Pane::Diff), true)]
+#[case::yank_comments_of_selection("jljjllccNote<enter>vj", "cy", Focused::Pane(Pane::Diff), false)]
+#[case::delete_nearest_comment("jljjllccNote<enter>vj", "cd", Focused::Pane(Pane::Diff), false)]
+#[case::yank_in_comments_list("jljjllccNote<enter>scv", "y", Focused::Pane(Pane::List), false)]
+#[case::delete_in_comments_list("jljjllccNote<enter>scv", "d", Focused::Pane(Pane::List), false)]
+#[case::open_in_editor("jljjlvj", "o", Focused::Pane(Pane::Diff), false)]
+#[case::select_level("jljjllvj", "%", Focused::Pane(Pane::Diff), false)]
+#[case::close_folder("jljjv", "<bs>", Focused::Pane(Pane::Files), false)]
+#[case::older_version("jv", "[", Focused::Pane(Pane::Stack), false)]
+#[case::view_mode_extends("jljjllv", "ze<esc>", Focused::Pane(Pane::Diff), true)]
+#[case::settings_tweak("jljjllvj", " d", Focused::Pane(Pane::Diff), true)]
 #[tokio::test(flavor = "multi_thread")]
-async fn extend_mode_closes_when_the_focus_moves_to_another_pane_or_list(
+async fn extending_ends_on_scope_changes_and_verbs_and_stays_across_helpers(
     #[case] start: &str,
     #[case] keys: &str,
     #[case] focus: Focused,
-    #[case] modes: &[Mode],
+    #[case] extending: bool,
 ) {
     let repo = round_trips();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([start]).await;
-    assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree, Mode::Extend]);
+    assert!(app.selection().is_extending);
 
     app.keys([keys]).await;
 
     assert_eq!(app.selection().focused, focus);
-    assert_eq!(app.state().open_modes().collect_vec(), modes);
+    assert_eq!(app.selection().is_extending, extending);
+}
+
+/// Saving a comment while extending ends extending and keeps the range selected, so a follow-up verb acts on the same
+/// range while `j` moves on normally.
+#[tokio::test(flavor = "multi_thread")]
+async fn saving_a_comment_ends_extending_and_keeps_the_selected_range() {
+    let repo = round_trips();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["jljjllvj"]).await;
+    let selected_before = (app.selection().anchor, app.selection().head);
+    assert_ne!(selected_before.0, selected_before.1);
+
+    app.keys(["ccCheck these lines<enter>"]).await;
+
+    let selection = app.selection();
+    assert!(!selection.is_extending);
+    assert_eq!((selection.anchor, selection.head), selected_before);
+}
+
+/// While extending, the focused pane's border takes the extend colour and the statusline shows `EXTEND` in place of
+/// `NORMAL` (or above the open list), snapping back once extending ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn extending_highlights_the_focused_pane_border_and_statusline() {
+    use crate::view::{EXTEND_BORDER_COLOR, FOCUS_BORDER_COLOR};
+
+    let repo = round_trips();
+    let mut app = TestApp::launch(repo.root()).await;
+    app.resize(120, 30);
+
+    let border_fg =
+        |app: &TestApp, area: ratatui::layout::Rect| app.session.terminal().backend().buffer()[(area.x, area.y)].fg;
+    let statusline = |app: &mut TestApp| app.screen().to_string().lines().last().unwrap_or_default().to_owned();
+
+    let stack_area = app.stack_pane().frame().area;
+    assert_eq!(border_fg(&app, stack_area), FOCUS_BORDER_COLOR);
+    assert!(statusline(&mut app).ends_with(" NORMAL"));
+
+    // Extending in the tree replaces `NORMAL` with `EXTEND` and colours the focused pane's border.
+    app.keys(["v"]).await;
+    assert_eq!(border_fg(&app, stack_area), EXTEND_BORDER_COLOR);
+    assert!(statusline(&mut app).ends_with(" EXTEND"));
+    assert!(!statusline(&mut app).contains("NORMAL"));
+
+    // View mode sits over `EXTEND` without bringing back `NORMAL`.
+    app.keys(["z"]).await;
+    assert!(statusline(&mut app).ends_with(" VIEW  ‹  EXTEND"));
+
+    // Leaving view mode and switching panes restores the normal focus border and `NORMAL`.
+    app.keys(["<esc>", "l"]).await;
+    let files_area = app.files_pane().frame().area;
+    assert_eq!(border_fg(&app, files_area), FOCUS_BORDER_COLOR);
+    assert!(statusline(&mut app).ends_with(" NORMAL"));
+
+    // Extending in a list colours the list panel's border and places `EXTEND` over the list badge.
+    app.keys(["sr", "v"]).await;
+    let list_area = app.list_panel().frame().area;
+    assert_eq!(border_fg(&app, list_area), EXTEND_BORDER_COLOR);
+    assert!(statusline(&mut app).ends_with(" EXTEND  ‹  UNREVIEWED  ‹  NORMAL"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -467,6 +539,7 @@ async fn a_click_in_the_panes_closes_the_modes_over_the_tree(#[case] keys: &str)
     app.click_on("lwrp first: add b").await;
 
     assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree]);
+    assert!(!app.selection().is_extending);
     assert_eq!(app.selection().head.commit(), Some(&first));
     assert_eq!(app.selection().head.after_commit(), []);
 }

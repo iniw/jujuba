@@ -517,7 +517,7 @@ impl App {
         UserPlace {
             selection: self.saved(&self.selection),
             list,
-            extending: self.modes.extending().is_some(),
+            extending: self.is_extending(),
         }
     }
 
@@ -584,11 +584,11 @@ impl App {
             self.set_list_anchor(&anchor);
         }
 
-        // The place's extend mode extends the range of the pane that has the focus there.
+        // The place's extend state extends the range of the scope that has the focus there.
         if place.extending {
-            self.modes.extend(self.pane_under_overlays());
+            self.start_extending();
         } else {
-            self.modes.stop_extending();
+            self.stop_extending();
         }
     }
 }

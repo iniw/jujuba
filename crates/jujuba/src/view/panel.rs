@@ -31,7 +31,7 @@ impl Panel<'_> {
     pub(super) fn draw(self, frame: &mut Frame, focused: bool) {
         let area = self.placement.area(frame.area());
         frame.render_widget(Clear, area);
-        let body = draw_pane_border(frame, area, self.header, focused);
+        let body = draw_pane_border(frame, area, self.header, theme::pane_border(focused, false));
 
         match self.body {
             Body::Input { input, colors, ghost } => draw_input(frame, body, input, colors, ghost),

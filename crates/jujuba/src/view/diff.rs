@@ -30,7 +30,8 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16
 
     let pane = DiffPane::new(app);
     let pane_frame = pane.frame();
-    let body = draw_pane_border(frame, area, header(app, pane.header()), pane_frame.is_focused);
+    let border = theme::pane_border(pane_frame.is_focused, pane_frame.is_extending);
+    let body = draw_pane_border(frame, area, header(app, pane.header()), border);
 
     match pane.body() {
         DiffBody::Listing => {
@@ -49,7 +50,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16
         first: pane_frame.first,
         mark: pane_frame.position_line,
     }
-    .draw(frame, area, pane_frame.is_focused);
+    .draw(frame, area, border);
     let mut bound = text::ScrollBound::new(column);
     let buffer = frame.buffer_mut();
 

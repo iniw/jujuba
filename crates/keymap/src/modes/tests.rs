@@ -7,8 +7,8 @@ use crate::{
     Input, Key, ListKind, Menu, Mode, ModeStack, Overlay, Picker, Pressed, TextInput,
 };
 
-/// A mode stack that keeps nothing of the lists and extend mode, and only the kind of a text input.
-type Modes = ModeStack<(), Input, ()>;
+/// A mode stack that keeps nothing of the lists, and only the kind of a text input.
+type Modes = ModeStack<(), Input>;
 
 impl TextInput for Input {
     fn kind(&self) -> Input {
@@ -22,8 +22,8 @@ fn open_list(modes: &mut Modes, kind: ListKind) {
 }
 
 /// What `key`, a key in the notation of the menus, means in `modes`, where `applies` says which actions apply.
-fn press(modes: &Modes, key: &str, applies: impl Fn(Action) -> bool) -> Option<Pressed> {
-    modes.press(key_event(key), applies)
+fn press(modes: &Modes, key: &str, extending: bool, applies: impl Fn(Action) -> bool) -> Option<Pressed> {
+    modes.press(key_event(key), extending, applies)
 }
 
 /// The event of the key that `name` names in the notation of the menus, such as `j`, `esc` or `ctrl-d`.
@@ -54,18 +54,9 @@ fn keys_of(rows: &[crate::MenuRow]) -> Vec<(String, Action)> {
         .collect()
 }
 
-/// `close` closes exactly the innermost overlay, and leaves extend mode to `stop_extending` and the list modes to
-/// `leave_list`.
+/// `close` closes exactly the innermost overlay, and leaves the list modes to `leave_list`.
 #[rstest]
-#[case::extend(|modes: &mut Modes| modes.extend(()), &[Mode::Tree, Mode::Extend])]
 #[case::list(|modes: &mut Modes| open_list(modes, ListKind::Comments), &[Mode::Tree, Mode::List(ListKind::Comments)])]
-#[case::menu_on_extend(
-    |modes: &mut Modes| {
-        modes.extend(());
-        modes.open_menu(Menu::Settings);
-    },
-    &[Mode::Tree, Mode::Extend],
-)]
 #[case::menu_on_a_menu(
     |modes: &mut Modes| {
         modes.open_menu(Menu::Keymaps);
@@ -80,12 +71,11 @@ fn keys_of(rows: &[crate::MenuRow]) -> Vec<(String, Action)> {
     },
     &[Mode::Tree, Mode::List(ListKind::Unreviewed)],
 )]
-#[case::comment_editor_on_extend(
+#[case::comment_editor_on_tree(
     |modes: &mut Modes| {
-        modes.extend(());
         modes.open_input(Input::CommentEditor);
     },
-    &[Mode::Tree, Mode::Extend],
+    &[Mode::Tree],
 )]
 fn close_closes_exactly_the_innermost_overlay(#[case] open: fn(&mut Modes), #[case] open_modes: &[Mode]) {
     let mut modes = Modes::default();
@@ -106,39 +96,10 @@ fn closing_a_text_input_returns_its_state() {
     assert_eq!(modes.close(), None);
 }
 
-/// Extend mode extends the range of what has the focus, and a list holds another range than the tree or the list
-/// under it, so opening or closing a list mode closes extend mode, also where the focus returns to.
-#[rstest]
-#[case::open_a_list(
-    |modes: &mut Modes| open_list(modes, ListKind::Comments),
-    &[Mode::Tree, Mode::List(ListKind::Unreviewed), Mode::List(ListKind::Search), Mode::List(ListKind::Comments)],
-)]
-#[case::leave_a_list(
-    |modes: &mut Modes| {
-        modes.leave_list();
-    },
-    &[Mode::Tree, Mode::List(ListKind::Unreviewed)],
-)]
-#[case::open_the_same_list_again(
-    |modes: &mut Modes| open_list(modes, ListKind::Search),
-    &[Mode::Tree, Mode::List(ListKind::Unreviewed), Mode::List(ListKind::Search)],
-)]
-#[case::close_every_list(Modes::close_lists, &[Mode::Tree])]
-fn opening_or_closing_a_list_mode_closes_extend_mode(#[case] change: fn(&mut Modes), #[case] open_modes: &[Mode]) {
-    let mut modes = Modes::default();
-    open_list(&mut modes, ListKind::Unreviewed);
-    open_list(&mut modes, ListKind::Search);
-    modes.extend(());
-
-    change(&mut modes);
-
-    assert_eq!(modes.iter().collect_vec(), open_modes);
-}
-
 /// The list that is open opens again in its place, over what it opened over.
 #[test]
 fn the_open_list_opens_again_in_its_place() {
-    let mut modes = ModeStack::<&str, Input, ()>::default();
+    let mut modes = ModeStack::<&str, Input>::default();
     modes.open_list(ListKind::Comments, "comments");
     modes.open_list(ListKind::Unreviewed, "unreviewed");
     modes.open_list(ListKind::Unreviewed, "unreviewed again");
@@ -202,15 +163,13 @@ fn a_key_closes_the_menus_unless_it_opens_or_closes_one(#[case] pressed: Pressed
 #[rstest]
 #[case::comment_editor(
     |modes: &mut Modes| {
-        modes.extend(());
         modes.open_input(Input::CommentEditor);
     },
-    &[Mode::Tree, Mode::Extend, Mode::Overlay(Overlay::Input(Input::CommentEditor))],
+    &[Mode::Tree, Mode::Overlay(Overlay::Input(Input::CommentEditor))],
 )]
 #[case::menus(
     |modes: &mut Modes| {
         open_list(modes, ListKind::Comments);
-        modes.extend(());
         modes.open_menu(Menu::Keymaps);
         modes.open_menu(Menu::Settings);
     },
@@ -219,7 +178,6 @@ fn a_key_closes_the_menus_unless_it_opens_or_closes_one(#[case] pressed: Pressed
 #[case::view(
     |modes: &mut Modes| {
         open_list(modes, ListKind::Comments);
-        modes.extend(());
         modes.open_view();
     },
     &[Mode::Tree],
@@ -245,7 +203,7 @@ fn focusing_the_tree_closes_every_mode_but_a_text_input(#[case] open: fn(&mut Mo
 fn a_key_means_the_first_of_its_actions_that_applies(#[case] applies: fn(Action) -> bool, #[case] expected: Pressed) {
     let modes = Modes::default();
 
-    assert_eq!(press(&modes, "enter", applies), Some(expected));
+    assert_eq!(press(&modes, "enter", false, applies), Some(expected));
 }
 
 #[test]
@@ -254,7 +212,7 @@ fn a_held_key_repeats_its_action() {
 
     let repeat = KeyEvent::new_with_kind(KeyCode::Char('j'), KeyModifiers::NONE, KeyEventKind::Repeat);
 
-    assert_eq!(modes.press(repeat, |_| true), Some(Pressed::Action(Next)));
+    assert_eq!(modes.press(repeat, false, |_| true), Some(Pressed::Action(Next)));
 }
 
 #[rstest]
@@ -265,7 +223,7 @@ fn a_menu_waits_for_the_press_of_a_key(#[case] event: KeyEvent) {
     let mut modes = Modes::default();
     modes.open_menu(Menu::Lists);
 
-    assert_eq!(modes.press(event, |_| true), None);
+    assert_eq!(modes.press(event, false, |_| true), None);
 }
 
 /// `q` quits in the tree, but a text input takes it as text.
@@ -278,7 +236,7 @@ fn a_text_input_takes_the_keys_that_it_doesnt_map(#[case] input: Input) {
     modes.open_input(input);
 
     assert_eq!(
-        press(&modes, "q", |_| true),
+        press(&modes, "q", false, |_| true),
         Some(Pressed::Action(Input(key_event("q"))))
     );
 }
@@ -286,14 +244,19 @@ fn a_text_input_takes_the_keys_that_it_doesnt_map(#[case] input: Input) {
 /// The `?` menu acts on the keys that it lists: a key of a menu opens that menu on top, `esc` closes the `?` menu, and
 /// any other key means what it means under the `?` menu.
 #[rstest]
-#[case::menu("space", OpenMenu(Menu::Settings))]
-#[case::esc("esc", Close)]
-#[case::other("v", Extend)]
-fn a_key_of_the_keymaps_menu_means_what_it_means_under_it(#[case] key: &str, #[case] action: Action) {
+#[case::menu("space", false, OpenMenu(Menu::Settings))]
+#[case::esc("esc", false, Close)]
+#[case::other("v", false, Extend)]
+#[case::stop_extending("v", true, StopExtending)]
+fn a_key_of_the_keymaps_menu_means_what_it_means_under_it(
+    #[case] key: &str,
+    #[case] extending: bool,
+    #[case] action: Action,
+) {
     let mut modes = Modes::default();
     modes.open_menu(Menu::Keymaps);
 
-    assert_eq!(press(&modes, key, |_| true), Some(Pressed::Action(action)));
+    assert_eq!(press(&modes, key, extending, |_| true), Some(Pressed::Action(action)));
 }
 
 /// The keys of every mode mean what its panel or the `?` menu lists, because both ask the app the same question. In a
@@ -310,12 +273,8 @@ fn every_key_means_what_the_menus_say(
     applies: fn(Action) -> bool,
     #[values(
         |_: &mut Modes| {},
-        |modes: &mut Modes| modes.extend(()),
         |modes: &mut Modes| open_list(modes, ListKind::Comments),
-        |modes: &mut Modes| {
-            open_list(modes, ListKind::Unreviewed);
-            modes.extend(());
-        },
+        |modes: &mut Modes| open_list(modes, ListKind::Unreviewed),
         |modes: &mut Modes| modes.open_menu(Menu::Lists),
         |modes: &mut Modes| modes.open_menu(Menu::Comments),
         |modes: &mut Modes| modes.open_menu(Menu::Settings),
@@ -325,6 +284,7 @@ fn every_key_means_what_the_menus_say(
         },
     )]
     open: fn(&mut Modes),
+    #[values(false, true)] extending: bool,
 ) {
     let characters = (' '..='~').map(|character| KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE));
     let ctrl_characters = ('a'..='z').map(|character| KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL));
@@ -346,27 +306,30 @@ fn every_key_means_what_the_menus_say(
         _ => None,
     };
     let listed = match menu {
-        Some(menu) => keys_of(&modes.menu_rows(menu, applies)),
+        Some(menu) => keys_of(&modes.menu_rows(menu, extending, applies)),
         None => {
             let mut keymaps = modes.clone();
             keymaps.open_menu(Menu::Keymaps);
 
-            keys_of(&keymaps.menu_rows(Menu::Keymaps, applies))
+            keys_of(&keymaps.menu_rows(Menu::Keymaps, extending, applies))
         }
     };
     assert!(listed.iter().map(|(key, _)| key).all_unique(), "{listed:?}");
 
     for event in characters.chain(ctrl_characters).chain(named) {
         let key = Key::from(event);
-        let pressed = modes.press(event, applies);
-        let context = format!("`{key}` in {:?}: {pressed:?}", modes.iter().collect_vec());
+        let pressed = modes.press(event, extending, applies);
+        let context = format!(
+            "`{key}` in {:?} (extending={extending}): {pressed:?}",
+            modes.iter().collect_vec()
+        );
         let expected = match listed.iter().find(|(listed, _)| *listed == key.to_string()) {
             Some(&(_, action)) => action,
             None if menu.is_some() && event.code == KeyCode::Esc && applies(Close) => Close,
             None if menu.is_some() && key == Key::ctrl('c') && applies(Quit) => Quit,
             None if menu.is_some() && key == Key::ctrl('z') && applies(Suspend) => Suspend,
             None => {
-                let bound = modes.bindings(key).next().is_some();
+                let bound = modes.bindings(key, extending).next().is_some();
                 assert!(
                     matches!(
                         (&pressed, bound),

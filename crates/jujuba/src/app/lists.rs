@@ -56,11 +56,17 @@ pub(crate) struct Lists {
     /// For each kind of list, the revision and the number of the items that its places and cursors are on, which
     /// tells when the items changed under them.
     carried: [(Option<Revision>, usize); ListKind::COUNT],
+
+    /// Counter that gives each opened list a distinct ID for tracking the active extend scope.
+    next_id: u64,
 }
 
 /// An open list, which the mode stack holds with its kind. The head of its cursor is the place of its kind in
 /// [`Lists`].
 pub(crate) struct OpenList {
+    /// Identifies this opening of the list so reopening or nesting a list starts a new extend scope.
+    pub(super) id: u64,
+
     /// The item at the other end of the cursor from the head.
     anchor: ListPlace,
 }
@@ -429,7 +435,7 @@ impl App {
     /// Moves the open list's cursor, as [`go`] describes, and returns what the movement did, or `None` while no list is
     /// open or when the movement means nothing in a list.
     pub(super) fn go_in_list(&mut self, movement: Movement, wraps: bool) -> Option<Moved> {
-        let extending = self.modes.extending().is_some();
+        let extending = self.is_extending();
 
         self.change_list(|len, anchor, head| go(len, anchor, head, movement, extending, wraps))?
     }
@@ -554,7 +560,9 @@ impl App {
 
         self.lists.places[kind as usize] = place.clone();
 
-        self.modes.open_list(kind, OpenList { anchor: place });
+        let id = self.lists.next_id;
+        self.lists.next_id += 1;
+        self.modes.open_list(kind, OpenList { id, anchor: place });
         self.lists.shown_kind = kind;
         // A new query's list selects nothing until it goes to the query's destination.
         if kind == ListKind::Search && self.has_search_destination() {
@@ -783,10 +791,10 @@ impl App {
         });
     }
 
-    /// Moves the open list's head to the item at `index`, and the anchor with it unless extend mode is open, as `j`
-    /// and `k` do.
+    /// Moves the open list's head to the item at `index`, and the anchor with it unless extending is active, as `j` and
+    /// `k` do.
     pub(super) fn go_to_in_list(&mut self, index: usize) {
-        let extending = self.modes.extending().is_some();
+        let extending = self.is_extending();
         self.change_list(|len, anchor, head| {
             if let Some(last) = len.checked_sub(1) {
                 *head = index.min(last);

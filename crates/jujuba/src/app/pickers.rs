@@ -532,6 +532,7 @@ impl App {
 
         self.modes.close_overlays();
         self.modes.focus_tree();
+        self.stop_extending();
     }
 
     /// The open picker.

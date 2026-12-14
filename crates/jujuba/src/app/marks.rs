@@ -207,7 +207,7 @@ impl App {
                 self.notify(Info::Emptied(Emptied::Review));
             }
 
-            self.modes.stop_extending();
+            self.stop_extending();
             return;
         }
 
@@ -252,7 +252,7 @@ impl App {
             }
         }
 
-        self.modes.stop_extending();
+        self.stop_extending();
     }
 
     /// Where `r` takes what it marks from, or why it marks nothing: the selected items of the unreviewed list or of the

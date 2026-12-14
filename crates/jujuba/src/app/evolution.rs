@@ -370,6 +370,7 @@ impl App {
             };
             if let Some(entry) = entry {
                 self.selection = self.selection.with_entry(Some(entry.id().clone()));
+                self.stop_extending();
             }
         }
 
@@ -552,6 +553,7 @@ impl App {
             Some(WalkTarget::To(index)) => {
                 let entry = index.and_then(|index| Some(self.listed_evolution(&change)?.1.get(index)?.id().clone()));
                 self.selection = self.selection.with_entry(entry);
+                self.stop_extending();
             }
             Some(WalkTarget::Await(awaited)) => self.evolutions.awaited = Some((change, awaited)),
             Some(WalkTarget::Loading) => self.notify(Warning::EvolutionLoading),
@@ -562,6 +564,9 @@ impl App {
 
     /// Shows the full commit instead of a version of it, or one that the panes await.
     pub(super) fn show_full_commit(&mut self) {
+        if self.selection.entry().is_some() || self.evolutions.awaited.is_some() {
+            self.stop_extending();
+        }
         self.selection = self.selection.with_entry(None);
         self.evolutions.awaited = None;
     }

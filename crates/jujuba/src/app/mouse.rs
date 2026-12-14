@@ -45,6 +45,7 @@ impl App {
         self.begin_input();
         if let Some(index) = item {
             self.modes.close_overlays();
+            self.stop_extending();
             self.select_in_list_panel(index);
             return;
         }
@@ -53,6 +54,7 @@ impl App {
         };
 
         self.modes.focus_tree();
+        self.stop_extending();
         self.select_part(clicked);
     }
 

@@ -213,10 +213,14 @@ pub struct App {
     /// The changes whose marks changed or loaded since the progress was computed.
     marks_changed: HashSet<ChangeId>,
 
-    /// The open modes, with the open lists, the state of the open text input, and the pane, or the list panel, that
-    /// had the focus when extend mode opened. Extend mode closes once the focus moves to another pane, because each
-    /// pane holds a range of its own. The mode stack closes it itself when the focus moves between the lists.
-    modes: ModeStack<lists::OpenList, OverlayState, Pane>,
+    /// The open modes: the open lists and the state of the open overlay.
+    modes: ModeStack<lists::OpenList, OverlayState>,
+
+    /// The scope whose selection's anchor is locked so that movements extend its range, if any.
+    ///
+    /// Moving focus to another pane or list clears it, because each pane and each open list holds a range of its own.
+    /// Verbs that act on the selection clear it as well, while keeping the range selected.
+    extending: Option<ExtendScope>,
 
     /// The external edit whose result still applies to the focused input.
     pending_text_edit: Option<u64>,
@@ -330,6 +334,7 @@ impl App {
             counted_stack_revision: Revision::default(),
             marks_changed: HashSet::new(),
             modes: ModeStack::default(),
+            extending: None,
             pending_text_edit: None,
             held_keys: VecDeque::new(),
             next_deleted: None,
@@ -745,12 +750,17 @@ impl App {
         self.modes.iter()
     }
 
+    /// Whether movements currently extend the selection of the focused pane or list.
+    pub fn is_extending(&self) -> bool {
+        self.extending == Some(self.active_scope())
+    }
+
     /// The progress of the review of the whole stack.
     pub fn review_progress(&self) -> review::Progress {
         self.progress.stack()
     }
 
-    pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState, Pane> {
+    pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState> {
         &self.modes
     }
 
@@ -865,7 +875,9 @@ impl App {
             && (key.code == KeyCode::Esc
                 || self
                     .modes
-                    .action(keymap::Key::from(key), |action| self.availability(action).is_ok())
+                    .action(keymap::Key::from(key), self.is_extending(), |action| {
+                        self.availability(action).is_ok()
+                    })
                     == Some(Action::Quit));
 
         if is_waiting && !leaves {
@@ -901,7 +913,10 @@ impl App {
     }
 
     fn press(&mut self, key: KeyEvent) {
-        let Some(pressed) = self.modes.press(key, |action| self.availability(action).is_ok()) else {
+        let Some(pressed) = self
+            .modes
+            .press(key, self.is_extending(), |action| self.availability(action).is_ok())
+        else {
             return;
         };
         let warning = match pressed {
@@ -942,7 +957,7 @@ impl App {
     fn perform(&mut self, action: Action) {
         self.begin_input();
         self.act(action);
-        self.close_extend_mode_if_focus_moved();
+        self.sync_extending();
         self.finish_recording();
     }
 
@@ -978,24 +993,34 @@ impl App {
         self.refresh();
     }
 
-    /// The pane that has the focus under the overlays: the list panel while a list is open, or else the pane whose part
-    /// of the selection the keys move.
-    fn pane_under_overlays(&self) -> Pane {
+    /// The scope that movements act on under the overlays: the innermost open list by its opening ID, or else the pane
+    /// whose part of the selection the keys move.
+    fn active_scope(&self) -> ExtendScope {
         match self.modes.list() {
-            Some(_) => Pane::List,
-            None => self.focus_pane(),
+            Some((_, list)) => ExtendScope::List(list.id),
+            None => match self.selection.depth() {
+                Depth::Stack => ExtendScope::Stack,
+                Depth::Files => ExtendScope::Files,
+                Depth::Diff => ExtendScope::Diff,
+            },
         }
     }
 
-    /// Closes extend mode once the focus moved away from the pane where it opened, and keeps the range selected. Each
-    /// action and each event calls it, because keys, clicks, reloads and the steps of the start can all move the focus.
-    fn close_extend_mode_if_focus_moved(&mut self) {
-        if self
-            .modes
-            .extending()
-            .is_some_and(|&pane| pane != self.pane_under_overlays())
-        {
-            self.modes.stop_extending();
+    /// Locks the selection's anchor on the active scope so that movements extend its range.
+    pub(super) fn start_extending(&mut self) {
+        self.extending = Some(self.active_scope());
+    }
+
+    /// Unlocks the selection's anchor, keeping the range selected.
+    pub(super) fn stop_extending(&mut self) {
+        self.extending = None;
+    }
+
+    /// Clears extending once focus moved away from the scope where it started, and keeps the range selected. Each action
+    /// and each event calls it, because keys, clicks, list transitions, reloads and startup can all change the scope.
+    fn sync_extending(&mut self) {
+        if self.extending.is_some_and(|scope| scope != self.active_scope()) {
+            self.extending = None;
         }
     }
 
@@ -1039,6 +1064,7 @@ impl App {
                 } else {
                     self.select_level();
                 }
+                self.stop_extending();
             }
             Action::ScrollRows(rows) => self.scroll(rows),
             Action::ScrollColumns(columns) => {
@@ -1094,10 +1120,7 @@ impl App {
                 let ids = self
                     .list()
                     .map_or_else(Vec::new, |list| list.selected_comments().to_vec());
-                // The deleted comments can't stay a range of items.
-                if self.delete_comments(&ids) {
-                    self.modes.stop_extending();
-                }
+                self.delete_comments(&ids);
             }
             Action::DeleteNearestComment => {
                 let ids = Vec::from_iter(self.comment_to_delete());
@@ -1132,12 +1155,12 @@ impl App {
                 self.lay_out_panes();
             }
 
-            Action::Extend => self.modes.extend(self.pane_under_overlays()),
+            Action::Extend => self.start_extending(),
             Action::OpenMenu(menu) => self.modes.open_menu(menu),
             Action::OpenView => self.modes.open_view(),
             // The comment editor drops the changes to the comment, and the search prompt drops its query.
             Action::Close => drop(self.modes.close()),
-            Action::StopExtending => self.modes.stop_extending(),
+            Action::StopExtending => self.stop_extending(),
             Action::Leave => {
                 if self.list().is_some() {
                     self.leave_list();
@@ -1170,7 +1193,7 @@ impl App {
             return;
         }
 
-        if self.go(movement, self.modes.extending().is_some()) == Moved::Wrapped {
+        if self.go(movement, self.is_extending()) == Moved::Wrapped {
             let head = self
                 .scope(&self.selection)
                 .map(|scope| self.selection.head_in(scope).node());
@@ -1269,7 +1292,7 @@ impl App {
         self.find_next_deleted();
         self.update_full_diffs();
         self.update_documents();
-        self.close_extend_mode_if_focus_moved();
+        self.sync_extending();
     }
 
     /// Highlights the revsets of the range under review once it changed, so that a frame doesn't parse them.
@@ -1832,6 +1855,16 @@ pub(crate) enum StoreState {
 /// The narrowest diff pane, in columns, that shows the hunks side by side, with two sides of a gutter and 40 columns
 /// of text each.
 pub(crate) const MIN_SPLIT_WIDTH: u16 = 100;
+
+/// The scope whose selection's anchor is locked while extending: a pane of the tree, or an open list identified by its
+/// opening ID so reopening or nesting a list is a distinct scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExtendScope {
+    Stack,
+    Files,
+    Diff,
+    List(u64),
+}
 
 /// Whether the workspace is still opening, failed to open, or is open.
 enum WorkspaceState {

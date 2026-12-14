@@ -145,8 +145,8 @@ pub enum Action {
     #[strum(message = "Diff mode")]
     CycleDiffMode,
 
-    /// Opens extend mode, in which the selection is a range of nodes at the same level, and movements move its head.
-    /// Extend mode closes when the focus moves to another pane or list, and the range stays selected.
+    /// Locks the selection's anchor on the focused pane or list so that movements extend the range. Extending ends
+    /// when a verb acts on the selection or when focus moves to another pane or list, and the range stays selected.
     #[strum(message = "Extend")]
     Extend,
 
@@ -155,10 +155,10 @@ pub enum Action {
     #[strum(message = "Close")]
     Close,
 
-    /// Closes extend mode, and keeps the range selected.
+    /// Unlocks the selection's anchor, and keeps the range selected.
     ///
-    /// It is an action of its own rather than [`Close`](Self::Close), because the `?` menu lists the keys of extend
-    /// mode with this action, and a key that means [`Close`](Self::Close) there would close the `?` menu instead.
+    /// It is an action of its own rather than [`Close`](Self::Close), because the `?` menu lists the extend keys with
+    /// this action, and a key that means [`Close`](Self::Close) there would close the `?` menu instead.
     #[strum(message = "Close")]
     StopExtending,
 

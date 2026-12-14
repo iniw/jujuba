@@ -18,7 +18,7 @@ pub enum Table {
     /// The keys of the panes and of the lists, which share the movements and act on what the keys move.
     PanesAndLists,
 
-    /// The keys of extend mode, over those of the panes and the lists.
+    /// The keys that unlock the selection's anchor while extending, over those of the panes and the lists.
     Extend,
 
     ListsMenu,

@@ -760,7 +760,7 @@ impl App {
             VerticalDirection::Up => Either::Right((0..=row).rev()),
         }
         .map(|row| Position::new(x, body.y + row));
-        let extending = self.modes.extending().is_some();
+        let extending = self.is_extending();
 
         match pane {
             Pane::List => {

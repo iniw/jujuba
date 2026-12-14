@@ -8,6 +8,7 @@
 //! Where the line doesn't fit, the path is cut first, then the notice, and the stack drops its bottom modes last, as
 //! the priorities of the fields' kinds decide.
 
+use keymap::Mode;
 use model::Side;
 use ratatui::{Frame, layout::Rect, style::Style};
 
@@ -46,12 +47,7 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
         ),
     }
 
-    let modes = app
-        .modes()
-        .iter()
-        .rev()
-        .map(|mode| (format!(" {mode} "), theme::mode(mode)));
-    fields.push(Field::stack(modes));
+    fields.push(Field::stack(mode_badges(app)));
 
     let spans = fields::lay_out(Row::Statusline, fields, usize::from(area.width));
     text::write_spans(
@@ -59,6 +55,37 @@ pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
         area,
         spans.iter().map(|(text, style)| (text.as_str(), *style)),
     );
+}
+
+/// The badges of the open modes and extend state, read from the innermost to the bottom of the stack. While extending
+/// in the tree panes, `EXTEND` replaces `NORMAL`; in a list, `EXTEND` sits above the innermost list and under overlays.
+fn mode_badges(app: &App) -> Vec<(String, Style)> {
+    let extending = app.is_extending();
+    let has_list = app.modes().list().is_some();
+    let mut badges = Vec::new();
+    let mut placed_extend = false;
+
+    for mode in app.modes().iter() {
+        if extending && has_list && !placed_extend && matches!(mode, Mode::Overlay(_)) {
+            badges.push((" EXTEND ".to_owned(), theme::EXTEND_BADGE));
+            placed_extend = true;
+        }
+
+        match mode {
+            Mode::Tree if extending && !has_list => {
+                badges.push((" EXTEND ".to_owned(), theme::EXTEND_BADGE));
+                placed_extend = true;
+            }
+            mode => badges.push((format!(" {mode} "), theme::mode(mode))),
+        }
+    }
+
+    if extending && !placed_extend {
+        badges.push((" EXTEND ".to_owned(), theme::EXTEND_BADGE));
+    }
+
+    badges.reverse();
+    badges
 }
 
 /// The spans of the path from the commit to the focus, with the focus, the path's last step, inverted.

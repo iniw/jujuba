@@ -78,6 +78,9 @@ pub struct PaneFrame {
     /// Whether the pane has the focus border.
     pub is_focused: bool,
 
+    /// Whether movements in this pane extend its selection.
+    pub is_extending: bool,
+
     /// The line that the scrollbar marks: the one that shows the position.
     pub position_line: Option<u32>,
 }
@@ -88,13 +91,15 @@ impl PaneFrame {
     pub(super) fn new(app: &App, pane: Pane, gutter_width: u16, position_line: Option<u32>) -> Self {
         let panes = app.panes();
         let body = panes.body(pane);
+        let is_focused = app.focused() == Focused::Pane(pane);
 
         Self {
             area: panes.area(pane),
             body,
             gutter_width: gutter_width.min(body.width.saturating_sub(1)),
             first: app.scrolls().first(pane),
-            is_focused: app.focused() == Focused::Pane(pane),
+            is_focused,
+            is_extending: is_focused && app.is_extending(),
             position_line,
         }
     }

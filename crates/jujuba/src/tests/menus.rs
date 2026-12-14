@@ -12,12 +12,13 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys([
-        // Enter extend mode, open the keymaps menu, and press `v` inside it.
+        // Lock the anchor, open the keymaps menu, and press `v` inside it.
         "v", "?", "v",
     ])
     .await;
 
     assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree]);
+    assert!(!app.selection().is_extending);
 }
 
 /// The `?` menu lists what each key of the modes under it means where the focus is, and leaves out a key whose actions

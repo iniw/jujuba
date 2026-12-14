@@ -296,7 +296,8 @@ fn draw_pane<'a, P: PaneModel>(
     drawn: impl Fn(P::Line) -> DrawnLine<'a>,
 ) -> u16 {
     let pane_frame = pane.frame();
-    let body = draw_pane_border(frame, pane_frame.area, header, pane_frame.is_focused);
+    let border = theme::pane_border(pane_frame.is_focused, pane_frame.is_extending);
+    let body = draw_pane_border(frame, pane_frame.area, header, border);
     if pane.is_empty() {
         return 0;
     }
@@ -306,7 +307,7 @@ fn draw_pane<'a, P: PaneModel>(
         first: pane_frame.first,
         mark: pane_frame.position_line,
     }
-    .draw(frame, pane_frame.area, pane_frame.is_focused);
+    .draw(frame, pane_frame.area, border);
 
     let buffer = frame.buffer_mut();
     let mut bound = text::ScrollBound::new(column);

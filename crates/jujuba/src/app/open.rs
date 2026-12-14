@@ -207,7 +207,10 @@ impl App {
 
     pub(super) fn open_checked(&mut self, result: Result<(PathBuf, LineNumber), OpenInEditorError>) {
         match result {
-            Ok((path, line)) => self.effects.push(Effect::OpenFile { path, line: line.get() }),
+            Ok((path, line)) => {
+                self.stop_extending();
+                self.effects.push(Effect::OpenFile { path, line: line.get() });
+            }
             Err(reason) => self.notify(Warning::CantOpen(reason)),
         }
     }

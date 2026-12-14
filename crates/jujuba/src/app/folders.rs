@@ -35,6 +35,7 @@ impl App {
         };
         self.view_options.folds.close(key);
         self.select_part(id);
+        self.stop_extending();
     }
 
     /// Opens the closed folders that hold an end of the files pane's part of the selection, so that its rows show,

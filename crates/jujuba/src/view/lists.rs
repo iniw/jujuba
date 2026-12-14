@@ -34,7 +34,8 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
     let panel = ListPanel::new(app);
     let header = panel.header();
     let panel_frame = panel.frame();
-    let body = draw_pane_border(frame, area, header_fields(&header), panel_frame.is_focused);
+    let border = theme::pane_border(panel_frame.is_focused, panel_frame.is_extending);
+    let body = draw_pane_border(frame, area, header_fields(&header), border);
 
     if panel.is_empty() {
         let empty = match header.kind {
@@ -52,7 +53,7 @@ pub(super) fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: 
         first: panel_frame.first,
         mark: panel_frame.position_line,
     }
-    .draw(frame, area, panel_frame.is_focused);
+    .draw(frame, area, border);
     let columns = panel.columns();
     let content_width = body.width.saturating_sub(panel_frame.gutter_width + 2);
     let widths = (column == 0).then(|| widths_after_gutter(columns, usize::from(content_width)));

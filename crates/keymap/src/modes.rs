@@ -12,7 +12,7 @@ use crate::{Action, Binding, Key, MenuRow, Table};
 mod tests;
 
 /// The open modes, from the tree at the bottom to the innermost mode, which receives the keys, with what the app keeps
-/// of each: `L` of an open list, `T` of an open text input, and `E` of extend mode.
+/// of each: `L` of an open list and `T` of an open text input.
 ///
 /// The stack has a fixed shape, so that only valid stacks exist:
 ///
@@ -22,39 +22,35 @@ mod tests;
 /// 3. Optionally overlays, which receive every key while they are open: menus, each opened by a key of the one under
 ///    it, or one of view mode and the text inputs (the comment editor, the search prompt or a picker).
 ///
-/// Extend mode can be open only on the innermost list mode, or on the tree while no list mode is open, because it
-/// extends the range of what has the focus, and another list or another pane of the tree holds another range. So
-/// opening or closing a list mode closes extend mode, and the app closes it when the focus moves to another pane of
-/// the tree. Either way the range stays selected. `esc` closes exactly the innermost mode, and closes none when the
-/// tree is the innermost mode, where it closes the version of a commit that the panes show. `enter` in a list closes
-/// every list mode. A key of a menu closes every menu, unless it opens another menu, or is `esc`, which closes only
-/// the innermost one. View mode stays open until `esc`.
+/// Extending is a selection state owned by the app rather than a mode on this stack: callers pass whether movements
+/// currently extend the selection when looking up keys or building the `?` menu, so `esc` and `v` resolve to
+/// [`Action::StopExtending`] before the base bindings. `esc` closes exactly the innermost overlay, or stops extending,
+/// or leaves the innermost list, or in the tree closes the version of a commit that the panes show. `enter` in a list
+/// closes every list mode. A key of a menu closes every menu, unless it opens another menu, or is `esc`, which closes
+/// only the innermost one. View mode stays open until `esc`.
 ///
 /// Each mode has its own table of keys, and the app says with each lookup which actions apply in its state. The app
 /// makes the mode change of each action that it carries out, because only it knows whether the action succeeded and
 /// what to keep of the mode that it opens.
 #[derive(Clone, Debug)]
-pub struct ModeStack<L, T, E> {
-    /// What the app keeps of extend mode while it is open on the innermost list mode, or on the tree while no list mode
-    /// is open.
-    extending: Option<E>,
-
+pub struct ModeStack<L, T> {
     /// The open list modes, from the bottom.
     lists: Vec<(ListKind, L)>,
 
     overlays: Overlays<T>,
 }
 
-impl<L, T: TextInput, E> ModeStack<L, T, E> {
+impl<L, T: TextInput> ModeStack<L, T> {
     /// Returns what `event` means in the innermost mode: the first action of the key that `applies` accepts in the
-    /// app's state. A key without such an action is [`Action::Input`] in a text input, and elsewhere unavailable if
-    /// the open modes bind it, and unmapped if they don't. It changes no mode, so that the app can refuse the action:
+    /// app's state, with `extending` saying whether movements currently extend the selection. A key without such an
+    /// action is [`Action::Input`] in a text input, and elsewhere unavailable if the open modes bind it, and unmapped
+    /// if they don't. It changes no mode, so that the app can refuse the action:
     /// [`close_menus_after`](Self::close_menus_after) closes the menus that the key leaves, and the app makes the
     /// action's mode change as it carries the action out.
     ///
     /// Returns `None` when `event` is the release of a key, or the press of a modifier key alone, a lock key or a
     /// media key.
-    pub fn press(&self, event: KeyEvent, applies: impl Fn(Action) -> bool) -> Option<Pressed> {
+    pub fn press(&self, event: KeyEvent, extending: bool, applies: impl Fn(Action) -> bool) -> Option<Pressed> {
         // Terminals with the kitty keyboard protocol report the releases of keys, and with its flag that reports all
         // keys as escape codes, also the presses of modifier keys alone, lock keys and media keys. None of them is a
         // key that the user pressed to act in jujuba, so none may close a menu.
@@ -68,12 +64,12 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         }
 
         let key = Key::from(event);
-        let pressed = match (self.action(key, applies), self.overlay()) {
+        let pressed = match (self.action(key, extending, applies), self.overlay()) {
             (Some(action), _) => Pressed::Action(action),
             (None, Some(Overlay::Input(_))) => Pressed::Action(Action::Input(event)),
             (None, _) => {
                 let actions = self
-                    .bindings(key)
+                    .bindings(key, extending)
                     .flat_map(|binding| binding.actions)
                     .copied()
                     .collect_vec();
@@ -98,18 +94,21 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         }
     }
 
-    /// The action that `key` means in the open modes, where `applies` says which actions apply, as
-    /// [`press`](Self::press) finds it, but without taking a key that means nothing as the input of a text input.
-    pub fn action(&self, key: Key, applies: impl Fn(Action) -> bool) -> Option<Action> {
-        self.bindings(key).find_map(|binding| binding.action(&applies))
+    /// The action that `key` means in the open modes, where `extending` says whether movements currently extend the
+    /// selection and `applies` says which actions apply, as [`press`](Self::press) finds it, but without taking a key
+    /// that means nothing as the input of a text input.
+    pub fn action(&self, key: Key, extending: bool, applies: impl Fn(Action) -> bool) -> Option<Action> {
+        self.bindings(key, extending)
+            .find_map(|binding| binding.action(&applies))
     }
 
-    /// The rows that the panel of `menu` lists, one per action, where `applies` says which actions apply. A menu lists
-    /// its own keys in the order of its table, and the `?` menu lists every key of the modes under it, with what the
-    /// key means there, with the keys that open more keys together before the general ones, and quitting last.
-    pub fn menu_rows(&self, menu: Menu, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
+    /// The rows that the panel of `menu` lists, one per action, where `extending` says whether movements currently
+    /// extend the selection and `applies` says which actions apply. A menu lists its own keys in the order of its
+    /// table, and the `?` menu lists every key of the modes under it, with what the key means there, with the keys that
+    /// open more keys together before the general ones, and quitting last.
+    pub fn menu_rows(&self, menu: Menu, extending: bool, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
         let Some(table) = menu.table() else {
-            let mut rows = MenuRow::rows(self.tables_under_overlay().flat_map(Table::bindings), applies);
+            let mut rows = MenuRow::rows(self.tables_under_overlay(extending).flat_map(Table::bindings), applies);
             // A stable sort keeps the order of the tables in each group.
             rows.sort_by_key(|row| row.action.keymaps_place());
             return rows;
@@ -166,45 +165,25 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
         }
     }
 
-    /// Opens extend mode on what the movements move, with what the app keeps of it.
-    pub fn extend(&mut self, extend: E) {
-        self.extending = Some(extend);
-    }
-
-    /// Closes extend mode, if it is open.
-    pub fn stop_extending(&mut self) {
-        self.extending = None;
-    }
-
-    /// Opens the list mode of `kind` over the open list modes, with `list`, and closes extend mode. The list that is
-    /// open opens again in its place when it is the same list.
+    /// Opens the list mode of `kind` over the open list modes, with `list`. The list that is open opens again in its
+    /// place when it is the same list.
     pub fn open_list(&mut self, kind: ListKind, list: L) {
         self.lists.pop_if(|(open, _)| *open == kind);
         self.lists.push((kind, list));
-        self.extending = None;
     }
 
-    /// Closes the innermost list mode, and extend mode with it, and returns the list that it closed, if any.
+    /// Closes the innermost list mode, and returns the list that it closed, if any.
     pub fn leave_list(&mut self) -> Option<(ListKind, L)> {
-        let left = self.lists.pop();
-
-        if left.is_some() {
-            self.extending = None;
-        }
-
-        left
+        self.lists.pop()
     }
 
-    /// Closes every list mode, and extend mode if one was open.
+    /// Closes every list mode.
     pub fn close_lists(&mut self) {
-        if !self.lists.is_empty() {
-            self.lists.clear();
-            self.extending = None;
-        }
+        self.lists.clear();
     }
 
-    /// Gives the keys to the tree: closes the menus or view mode, every list mode and extend mode. A text input stays
-    /// open, with the modes under it, because closing it would lose its text.
+    /// Gives the keys to the tree: closes the menus or view mode and every list mode. A text input stays open, with the
+    /// modes under it, because closing it would lose its text.
     ///
     /// The app calls it on a click in the tree's panes, before the app selects the node under the pointer.
     pub fn focus_tree(&mut self) {
@@ -214,13 +193,6 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
 
         self.overlays = Overlays::default();
         self.lists.clear();
-        self.extending = None;
-    }
-
-    /// What the app keeps of extend mode, while it is open on the innermost list mode, or on the tree while no list
-    /// mode is open.
-    pub fn extending(&self) -> Option<&E> {
-        self.extending.as_ref()
     }
 
     /// The innermost list mode, whose cursor the movements move, with what the app keeps of it.
@@ -286,14 +258,11 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
             Overlays::Input(input) => Either::Right(Some(Overlay::Input(input.kind())).into_iter()),
         };
 
-        iter::once(Mode::Tree)
-            .chain(lists)
-            .chain(self.extending.is_some().then_some(Mode::Extend))
-            .chain(overlays.map(Mode::Overlay))
+        iter::once(Mode::Tree).chain(lists).chain(overlays.map(Mode::Overlay))
     }
 
     /// The tables of the open modes, in the order in which they decide what a key means.
-    pub(crate) fn tables(&self) -> impl Iterator<Item = Table> {
+    pub(crate) fn tables(&self, extending: bool) -> impl Iterator<Item = Table> {
         let overlay = self.overlay();
         // The `?` menu acts on the keys that it lists, those of the modes under it.
         let under_overlay = matches!(overlay, None | Some(Overlay::Menu(Menu::Keymaps)));
@@ -309,31 +278,29 @@ impl<L, T: TextInput, E> ModeStack<L, T, E> {
 
         own.into_iter()
             .flatten()
-            .chain(self.tables_under_overlay().filter(move |_| under_overlay))
+            .chain(self.tables_under_overlay(extending).filter(move |_| under_overlay))
             .chain(global.then_some(Table::Global))
     }
 
     /// The bindings of `key` in the open modes, in the order in which they decide what it means.
-    fn bindings(&self, key: Key) -> impl Iterator<Item = &'static Binding> {
-        self.tables()
+    fn bindings(&self, key: Key, extending: bool) -> impl Iterator<Item = &'static Binding> {
+        self.tables(extending)
             .flat_map(Table::bindings)
             .filter(move |binding| binding.key == key)
     }
 
     /// The tables of the panes or the list, under the overlays, in the order in which they decide what a key means.
-    fn tables_under_overlay(&self) -> impl Iterator<Item = Table> {
-        self.extending
-            .is_some()
+    fn tables_under_overlay(&self, extending: bool) -> impl Iterator<Item = Table> {
+        extending
             .then_some(Table::Extend)
             .into_iter()
             .chain([Table::PanesAndLists, Table::Global])
     }
 }
 
-impl<L, T, E> Default for ModeStack<L, T, E> {
+impl<L, T> Default for ModeStack<L, T> {
     fn default() -> Self {
         Self {
-            extending: None,
             lists: Vec::new(),
             overlays: Overlays::default(),
         }
@@ -542,9 +509,6 @@ pub enum Mode {
     /// The panes of the tree, at the bottom of the stack.
     Tree,
 
-    /// The selection of the mode under it is a range, and movements move its head.
-    Extend,
-
     List(ListKind),
     Overlay(Overlay),
 }
@@ -553,7 +517,6 @@ impl fmt::Display for Mode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = match self {
             Self::Tree => "NORMAL",
-            Self::Extend => "EXTEND",
             Self::List(ListKind::Comments) => "COMMENTS",
             Self::List(ListKind::Unreviewed) => "UNREVIEWED",
             Self::List(ListKind::Search) => "SEARCH",

@@ -138,6 +138,7 @@ impl App {
             }
         });
         self.record(summary.to_owned(), changes, place);
+        self.stop_extending();
     }
 
     /// The comment that `cc` edits, as [`comment_to_edit`](Self::comment_to_edit) finds it, or else what a new comment

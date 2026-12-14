@@ -658,6 +658,7 @@ impl App {
             comments,
             place: self.user_place(),
         });
+        self.stop_extending();
         self.yank_checked_comments();
     }
 
@@ -767,10 +768,10 @@ impl App {
     }
 
     /// Deletes the comments `ids`, as one step that `u` undoes, or warns that the selection has none.
-    pub(super) fn delete_comments(&mut self, ids: &[CommentId]) -> bool {
+    pub(super) fn delete_comments(&mut self, ids: &[CommentId]) {
         if ids.is_empty() {
             self.notify(Warning::NoComments);
-            return false;
+            return;
         }
 
         let place = self.user_place();
@@ -780,9 +781,8 @@ impl App {
             deleted.into_iter().collect(),
             place,
         );
+        self.stop_extending();
         self.notify(Info::Deleted(ids.len()));
-
-        true
     }
 
     /// The part of the stack's document that stands for the comment `id` in the comments list: the node that it is on,

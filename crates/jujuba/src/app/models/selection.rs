@@ -11,6 +11,9 @@ pub struct SelectionModel {
     /// What has the focus border: the pane whose part of the selection the keys move, the list panel, or an overlay.
     pub focused: Focused,
 
+    /// Whether movements currently extend the selection of the focused pane or list.
+    pub is_extending: bool,
+
     /// The level of the part that the keys move.
     pub level: Level,
 
@@ -136,6 +139,7 @@ impl SelectionModel {
 
         SelectionModel {
             focused: app.focused(),
+            is_extending: app.is_extending(),
             level: head.level(),
             commits: app
                 .selection

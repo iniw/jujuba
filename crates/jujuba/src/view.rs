@@ -196,7 +196,12 @@ pub mod theme {
     pub(super) const SEARCH_MATCH: Style = Style::new().fg(Color::Black).bg(super::MATCH_BACKGROUND);
     pub(super) const ERROR: Style = Style::new().fg(Color::Red);
     pub(super) const FOCUS_BORDER: Style = Style::new().fg(super::FOCUS_BORDER_COLOR);
+    pub(super) const EXTEND_BORDER: Style = Style::new().fg(super::EXTEND_BORDER_COLOR);
     pub(super) const BORDER: Style = Style::new().fg(Color::DarkGray);
+    pub(super) const EXTEND_BADGE: Style = Style::new()
+        .fg(Color::Black)
+        .bg(super::EXTEND_BORDER_COLOR)
+        .add_modifier(Modifier::BOLD);
 
     /// The mark of a scrollbar, on the row of the line that shows the position.
     pub(super) const SCROLL_MARK: Style = Style::new().fg(Color::White);
@@ -231,13 +236,22 @@ pub mod theme {
         }
     }
 
-    /// The style of the statusline's badge of `mode`, in the colour of its kind: the tree, a list, extend mode, a menu,
-    /// view mode or a text input.
+    /// The style of a pane's border and scrollbar: highlighted while the pane has the focus, in the extend colour while
+    /// movements extend its selection, and muted otherwise.
+    pub(super) fn pane_border(focused: bool, extending: bool) -> Style {
+        match (focused, extending) {
+            (true, true) => EXTEND_BORDER,
+            (true, false) => FOCUS_BORDER,
+            (false, _) => BORDER,
+        }
+    }
+
+    /// The style of the statusline's badge of `mode`, in the colour of its kind: the tree, a list, a menu, view mode or
+    /// a text input.
     pub(super) fn mode(mode: Mode) -> Style {
         let background = match mode {
             Mode::Tree => 110,
             Mode::List(_) => 140,
-            Mode::Extend => 215,
             Mode::Overlay(Overlay::Menu(_)) => 175,
             Mode::Overlay(Overlay::View) => 186,
             Mode::Overlay(Overlay::Input(_)) => 114,
@@ -299,6 +313,9 @@ pub const ADDED_CHANGE_BACKGROUND: Color = Color::Indexed(22);
 /// The colour of the focus border, the border of the element where the keys act.
 pub const FOCUS_BORDER_COLOR: Color = Color::Cyan;
 
+/// The colour of the focus border and statusline badge while movements extend the selection.
+pub const EXTEND_BORDER_COLOR: Color = Color::Indexed(215);
+
 /// The background of a match of the search.
 pub const MATCH_BACKGROUND: Color = Color::Yellow;
 
@@ -310,7 +327,11 @@ pub const NEXT_DELETED_COMMENT_COLOR: Color = Color::LightYellow;
 fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
     let applies = |action| app.availability(action).is_ok();
     let (overlay, name, rows) = match menu {
-        Some(menu) => (Overlay::Menu(menu), menu.label(), app.modes().menu_rows(menu, applies)),
+        Some(menu) => (
+            Overlay::Menu(menu),
+            menu.label(),
+            app.modes().menu_rows(menu, app.is_extending(), applies),
+        ),
         None => (Overlay::View, "View", Table::View.rows(applies)),
     };
 
@@ -572,12 +593,12 @@ fn hints(app: &App, input: Input) -> impl Iterator<Item = Field> {
         })
 }
 
-/// Draws the border of a pane in `area`, highlighted while the pane has the focus, with the header of `fields` in its
-/// top border, and returns the area inside the border. The header is written over the border, so the parts of the
-/// header without a colour of their own, such as the name, take the border's colour. The header goes through the text
-/// writer, so that control characters in a title, such as a commit's description, show escaped.
-fn draw_pane_border(frame: &mut Frame, area: Rect, fields: Vec<Field>, focused: bool) -> Rect {
-    let block = Block::bordered().border_style(if focused { theme::FOCUS_BORDER } else { theme::BORDER });
+/// Draws the border of a pane in `area` in `border`, with the header of `fields` in its top border, and returns the
+/// area inside the border. The header is written over the border, so the parts of the header without a colour of their
+/// own, such as the name, take the border's colour. The header goes through the text writer, so that control characters
+/// in a title, such as a commit's description, show escaped.
+fn draw_pane_border(frame: &mut Frame, area: Rect, fields: Vec<Field>, border: Style) -> Rect {
+    let block = Block::bordered().border_style(border);
     let body = block.inner(area);
     frame.render_widget(block, area);
     let width = area.width.saturating_sub(2);
@@ -604,10 +625,10 @@ pub(super) struct Scrollbar {
 }
 
 impl Scrollbar {
-    /// Draws the scrollbar in the right border of the pane in `area`, which [`draw_pane_border`] drew, in the border's
-    /// colour, highlighted while the pane has the focus. The border is the track. The thumb covers the part of it that
-    /// stands for the lines on screen, and the mark the line `mark`. A pane whose lines fit gets neither.
-    pub(super) fn draw(self, frame: &mut Frame, area: Rect, focused: bool) {
+    /// Draws the scrollbar in the right border of the pane in `area`, which [`draw_pane_border`] drew, in `style`. The
+    /// border is the track. The thumb covers the part of it that stands for the lines on screen, and the mark the line
+    /// `mark`. A pane whose lines fit gets neither.
+    pub(super) fn draw(self, frame: &mut Frame, area: Rect, style: Style) {
         let Self { count, first, mark } = self;
         let height = area.height.saturating_sub(2);
         if height == 0 || count <= u32::from(height) || area.width < 2 {
@@ -623,7 +644,6 @@ impl Scrollbar {
         let end = (u64::from(first + u32::from(height)) * u64::from(height)).div_ceil(u64::from(count));
         let x = area.right() - 1;
         let buffer = frame.buffer_mut();
-        let style = if focused { theme::FOCUS_BORDER } else { theme::BORDER };
 
         for row in start..end {
             buffer[(x, y(row))].set_symbol("┃").set_style(style);
