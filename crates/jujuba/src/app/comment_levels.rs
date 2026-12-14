@@ -18,9 +18,14 @@
 //! it takes the first in the order of the comments list. So repeated presses of `cd` delete the comments that `cy`
 //! yanks.
 
-use std::{cmp::Reverse, collections::HashMap, iter, ops::RangeInclusive};
+use std::{
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
+    iter,
+    ops::RangeInclusive,
+};
 
-use itertools::Itertools as _;
+use itertools::{Either, Itertools as _};
 use keymap::Action;
 use model::{HunkId, RepoPath};
 use outline::{Level, Node, Part};
@@ -126,12 +131,20 @@ impl App {
         });
     }
 
-    /// The comments that `ce` edits and `cy` yanks: those of the selection, as the module describes, in the order of
-    /// the comments list.
-    pub(super) fn comments_of_selection(&self) -> Vec<CommentId> {
-        self.here().map_or_else(Vec::new, |here| {
-            here.comments_of_selection().map(|(_, comment)| comment.id).collect()
-        })
+    /// The comments that `ce` edits and `cy` yanks: those selected in the comments list (or a search over it), or else
+    /// those of the selection, as the module describes, in the order of the comments list.
+    pub(super) fn comments_to_act_on(&self) -> impl Iterator<Item = CommentId> + '_ {
+        match self.selected_comments_in_list() {
+            Some(ids) => Either::Left(ids),
+            None => Either::Right(self.comments_of_selection()),
+        }
+    }
+
+    /// The comments of the selection, as the module describes, in the order of the comments list.
+    fn comments_of_selection(&self) -> impl Iterator<Item = CommentId> + '_ {
+        self.here()
+            .into_iter()
+            .flat_map(|here| here.comments_of_selection().map(|(_, comment)| comment.id))
     }
 
     /// The comment that `cd` deletes, as the module describes.
@@ -190,7 +203,6 @@ impl App {
         let on_rows = model
             .map(|model| {
                 self.files_pane_comments(model, scope.listed.is_none().then(|| scope.bound.index_in_parent()))
-                    .into_iter()
                     .map(|(row, id)| (id, row))
                     .collect()
             })
@@ -215,17 +227,17 @@ impl<'a> Here<'a> {
     fn candidates(&self) -> impl Iterator<Item = &'a Comment> + use<'a> {
         let app = self.app;
         let comments = &app.comments;
-        let mut ids = match &self.selected {
+        let mut ids: HashSet<CommentId> = match &self.selected {
             Extent::Commits(indices) => {
                 let stack = app.stack.as_ref();
                 let changes = indices.clone().filter_map(|index| Some(stack?.change(index)));
 
-                comments.on(changes, false)
+                comments.on(changes, false).collect()
             }
             Extent::Folder(_) | Extent::Nodes(..) => {
                 let changes = self.model.map_or(&[][..], |model| model.changes());
 
-                comments.on(changes, false)
+                comments.on(changes, false).collect()
             }
         };
         if let (Extent::Nodes(first, last), Some(document)) = (&self.selected, self.document)

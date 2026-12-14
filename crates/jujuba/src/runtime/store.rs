@@ -28,7 +28,7 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
                         let review = async {
                             Ok(StoredReview {
                                 comments: opened.comments().await?,
-                                marked: opened.marked_changes().await?,
+                                marked: opened.marked_changes().await?.collect(),
                             })
                         }
                         .await;

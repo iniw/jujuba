@@ -227,7 +227,7 @@ impl Outline {
     }
 
     pub fn selected_at(&self, level: Level) -> impl Iterator<Item = Node<'_, &'static str>> {
-        self.selection.at(&self.tree, level).into_iter()
+        self.selection.at(&self.tree, level)
     }
 
     pub fn covers(&self, id: NodeId) -> bool {

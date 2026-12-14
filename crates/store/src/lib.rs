@@ -257,14 +257,14 @@ impl Store {
 
     /// The changes that have marks of their description or of hunks, which the app looks for among the changes that jj
     /// rewrote into the stack, as `jj squash` does, because their marks count there.
-    pub async fn marked_changes(&self) -> Result<Vec<ChangeId>, Error> {
+    pub async fn marked_changes(&self) -> Result<impl ExactSizeIterator<Item = ChangeId> + use<>, Error> {
         let rows = sqlx::query_scalar!(
             r#"SELECT change_id AS "change_id!: String" FROM description_marks UNION SELECT change_id FROM hunk_marks"#
         )
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.into_iter().map(ChangeId::from).collect())
+        Ok(rows.into_iter().map(ChangeId::from))
     }
 
     /// Queues `write`, which the store applies after the writes queued before it.

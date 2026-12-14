@@ -347,8 +347,7 @@ async fn the_marked_changes_are_those_with_marks_of_descriptions_or_hunks() {
         .await
         .unwrap();
 
-    let mut marked = store.marked_changes().await.unwrap();
-    marked.sort_unstable();
+    let marked = store.marked_changes().await.unwrap().sorted_unstable().collect_vec();
 
     assert_eq!(marked, [change(), described]);
 }

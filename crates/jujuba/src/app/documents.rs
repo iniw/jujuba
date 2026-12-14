@@ -249,7 +249,7 @@ impl App {
     /// into keys.
     pub(super) fn update_documents(&mut self) {
         self.update_evolutions();
-        let prefetched = self.prefetched_entries();
+        let prefetched = self.prefetched_entries().collect_vec();
         let is_wanted = |app: &Self, key: &DocumentKey| app.names(&app.selection, key) || prefetched.contains(key);
 
         if self.documents.listed.iter().any(|listed| !is_wanted(self, &listed.key)) {
@@ -575,7 +575,7 @@ impl App {
     /// The entries of the stack's document that the files selected inside a range of several commits stand for, which
     /// `r` marks: a file in every selected commit that changes it, also under an earlier name. `None` while the
     /// selected entries aren't found.
-    pub(super) fn entries_in_commits(&self) -> Option<Vec<Node<'_, HunkId>>> {
+    pub(super) fn entries_in_commits(&self) -> Option<impl Iterator<Item = Node<'_, HunkId>>> {
         let scope = self.scope(&self.selection)?;
         let tree = &scope.document.tree;
         let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
@@ -583,49 +583,44 @@ impl App {
         let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
             return None;
         };
+        let first = range.first;
 
-        let mut entries = Vec::new();
-        for entry in nodes.nodes(tree) {
-            self.push_combined_entry_nodes(scope.document, range.first, entry, &mut entries);
-        }
-
-        Some(entries)
+        Some(
+            nodes
+                .nodes(tree)
+                .flat_map(move |entry| self.combined_entry_nodes(scope.document, first, entry)),
+        )
     }
 
-    /// Pushes the stack entry nodes that `entry` (an entry of the combined document `document`, starting at stack
-    /// commit `first`) stands for: the file in every commit of the range that changes it, also under an earlier name.
-    pub(super) fn push_combined_entry_nodes<'a>(
+    /// The stack entry nodes that `entry` (an entry of the combined document `document`, starting at stack commit
+    /// `first`) stands for: the file in every commit of the range that changes it, also under an earlier name.
+    pub(super) fn combined_entry_nodes<'a>(
         &'a self,
         document: &'a Document,
         first: usize,
         entry: Node<'_, HunkId>,
-        out: &mut Vec<Node<'a, HunkId>>,
-    ) {
-        let Some(combined_files) = document.commits.first().and_then(CommitModel::combined_files) else {
-            return;
-        };
-        let Some(combined_file) = combined_files.get(entry.index_in_parent()) else {
-            return;
-        };
+    ) -> impl Iterator<Item = Node<'a, HunkId>> {
+        let commit_files = document
+            .commits
+            .first()
+            .and_then(CommitModel::combined_files)
+            .and_then(|files| files.get(entry.index_in_parent()))
+            .map_or(&[][..], |file| &file.commit_files);
 
-        for commit_file in &combined_file.commit_files {
+        commit_files.iter().filter_map(move |commit_file| {
             let index = first + commit_file.commit;
-            let Some(commit) = self.commits().get(index) else {
-                continue;
-            };
-            let Ok(file) = commit.files().binary_search_by(|file| file.path.cmp(&commit_file.path)) else {
-                continue;
-            };
-            if let Some(node) = self
-                .stack_document
+            let commit = self.commits().get(index)?;
+            let file = commit
+                .files()
+                .binary_search_by(|file| file.path.cmp(&commit_file.path))
+                .ok()?;
+
+            self.stack_document
                 .tree
                 .root()
-                .child(index)
-                .and_then(|c| c.child(commit.file_entry(file)))
-            {
-                out.push(node);
-            }
-        }
+                .child(index)?
+                .child(commit.file_entry(file))
+        })
     }
 
     /// Moves the selection inside a range of several commits to the first entry after the selection that isn't
@@ -664,48 +659,39 @@ impl App {
     /// The documents of the evolution entries that a key may show next: the entries before and after the one that the
     /// selection names, around the ends, and the newest entry of the commit that the selection rests on outside lists,
     /// once the app keeps its evolution.
-    fn prefetched_entries(&self) -> Vec<DocumentKey> {
-        let Some(change) = self
+    fn prefetched_entries(&self) -> impl Iterator<Item = DocumentKey> + '_ {
+        let entries = self
             .selection
             .commits()
             .filter(|commits| commits.is_one())
             .map(CommitRange::head)
-        else {
-            return Vec::new();
-        };
-        let Some(evolution) = self.evolutions.get(change) else {
-            return Vec::new();
-        };
-        let Some(entries) = &evolution.entries else {
-            return Vec::new();
-        };
-        let indices = match self.selection.entry() {
-            Some(version) => {
-                let Some((index, _)) = evolution.entry(version) else {
-                    return Vec::new();
+            .and_then(|change| {
+                let evolution = self.evolutions.get(change)?;
+                let entries = evolution.entries.as_ref()?;
+                let indices = match self.selection.entry() {
+                    Some(version) => {
+                        let (index, _) = evolution.entry(version)?;
+                        let count = entries.len();
+                        // With two entries, both neighbours are the other entry, and `dedup` drops the second, which
+                        // follows it.
+                        Either::Left(
+                            [(index + count - 1) % count, (index + 1) % count]
+                                .into_iter()
+                                .filter(move |&neighbour| neighbour != index)
+                                .dedup(),
+                        )
+                    }
+                    None if self.list().is_none() && !entries.is_empty() => Either::Right(iter::once(0)),
+                    None => return None,
                 };
 
-                let count = entries.len();
-                // With two entries, both neighbours are the other entry, and `dedup` drops the second, which follows
-                // it.
-                Either::Left(
-                    [(index + count - 1) % count, (index + 1) % count]
-                        .into_iter()
-                        .filter(move |&neighbour| neighbour != index)
-                        .dedup(),
-                )
-            }
-            None if self.list().is_none() && !entries.is_empty() => Either::Right(iter::once(0)),
-            None => return Vec::new(),
-        };
+                Some(indices.map(move |index| DocumentKey::Entry {
+                    change: change.clone(),
+                    entry: entries[index].id().clone(),
+                }))
+            });
 
-        indices
-            .into_iter()
-            .map(|index| DocumentKey::Entry {
-                change: change.clone(),
-                entry: entries[index].id().clone(),
-            })
-            .collect()
+        entries.into_iter().flatten()
     }
 
     /// The document of `key`, whose files a worker lists. It keeps what `previous`, the document of the same range in

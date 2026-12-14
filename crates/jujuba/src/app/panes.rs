@@ -236,10 +236,11 @@ pub(crate) struct StackPaneLines {
 
 impl StackPaneLines {
     fn new(app: &App) -> Self {
-        let mut comments = app.stack_pane_comments();
         // A stable sort keeps the comments under one commit in the order of the comments list.
-        comments.sort_by_key(|&(commit, _)| commit);
-        let mut comments = comments.into_iter().peekable();
+        let mut comments = app
+            .stack_pane_comments()
+            .sorted_by_key(|&(commit, _)| commit)
+            .peekable();
         let count = app.commits().len() + app.shown_base().len();
         let mut lines = Vec::with_capacity(count + comments.len());
         let mut commit_lines = Vec::with_capacity(count);
@@ -793,7 +794,7 @@ impl App {
         let first_file = model.first_file_entry();
         // The stack's document has its commits at their indices in the stack.
         let first = (*self.document_key() == DocumentKey::Stack).then(|| commit.index_in_parent());
-        let mut comments = self.files_pane_comments(model, first).into_iter().into_group_map();
+        let mut comments = self.files_pane_comments(model, first).into_group_map();
         let mut rows = FileRows::default();
         // The separator comes before the first row of the files, after the description's row, if there are both.
         let mut is_separated = first_file == 0;

@@ -341,7 +341,8 @@ impl<'a> DiffPane<'a> {
                     ),
                     commented: self
                         .app
-                        .commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text),
+                        .commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text)
+                        .collect(),
                 }
             }
 
@@ -540,13 +541,16 @@ impl<'a> DiffPane<'a> {
             matches: self
                 .app
                 .matches_on(self.app.document_key(), line, MatchText::File(file.shown_key())),
-            commented: self.app.commented_bytes(
-                line.commit as usize,
-                line.entry.unwrap_or_default() as usize,
-                commented_side,
-                number,
-                row.text,
-            ),
+            commented: self
+                .app
+                .commented_bytes(
+                    line.commit as usize,
+                    line.entry.unwrap_or_default() as usize,
+                    commented_side,
+                    number,
+                    row.text,
+                )
+                .collect(),
             selected_tokens,
         })
     }

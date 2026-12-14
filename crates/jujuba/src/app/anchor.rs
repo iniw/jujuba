@@ -21,7 +21,7 @@ impl App {
         } else {
             document.node_at_row(window.row(scroll)).map(|node| {
                 (
-                    AnchorNode::Top(Step::path(node)),
+                    AnchorNode::Top(Step::path(node).collect()),
                     window.index(document.layout.rows_of(node).start),
                 )
             })

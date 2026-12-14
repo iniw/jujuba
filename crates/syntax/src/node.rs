@@ -136,8 +136,8 @@ impl<'tree> Node<'tree> {
             })
         };
 
-        let injections = self.injections();
-        if injections.is_empty() {
+        let mut injections = self.injections().peekable();
+        if injections.peek().is_none() {
             // tree-sitter finds the first child that ends after an offset by descending the balanced tree of
             // repeated children, so a seek in a long list doesn't step over each child before `byte`. The seek uses
             // the offset `byte - 1`, so that it also finds the children that have no text and start at `byte`, and
@@ -163,6 +163,7 @@ impl<'tree> Node<'tree> {
             );
         }
 
+        let injections = injections.collect_vec();
         // The injections are sorted and don't overlap, so only the last one that starts at or before a child can
         // hold it.
         let own_children = self
@@ -203,7 +204,7 @@ impl<'tree> Node<'tree> {
 
     /// Whether the text of an injection comes from this node.
     fn hosts_injections(&self) -> bool {
-        !self.injections().is_empty()
+        self.injections().next().is_some()
     }
 
     /// The injections whose text comes from this node, in the part of it that the walk shows.
@@ -211,26 +212,31 @@ impl<'tree> Node<'tree> {
     /// Injections whose language has no tree are left out, because they have no nodes to replace the text with. A
     /// node can have a child of the same range and kind, and then the innermost of them is the one that the text comes
     /// from. No vendored query has such a content node, but an update of the queries could bring one.
-    fn injections(&self) -> Vec<&'tree Injection> {
+    fn injections(&self) -> impl Iterator<Item = &'tree Injection> + use<'tree> {
         let node_range = self.node.byte_range();
         let node_kind = self.node.kind_id();
-        let injections = self
+        let range = self.range.clone();
+        let mut injections = self
             .hosts
             .of(self.layer, &node_range)
             .iter()
-            .filter(|injection| {
+            .filter(move |injection| {
                 injection.node_kind == node_kind
-                    && injection.range.start < self.range.end
-                    && injection.range.end > self.range.start
+                    && injection.range.start < range.end
+                    && injection.range.end > range.start
             })
-            .collect_vec();
-        let innermost = !injections.is_empty()
+            .peekable();
+        let innermost = injections.peek().is_some()
             && !self
                 .node
                 .children()
                 .any(|child| child.byte_range() == node_range && child.kind_id() == node_kind);
 
-        if innermost { injections } else { Vec::new() }
+        if innermost {
+            Either::Left(injections)
+        } else {
+            Either::Right(iter::empty())
+        }
     }
 }
 

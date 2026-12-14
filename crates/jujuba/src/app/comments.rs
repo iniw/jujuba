@@ -254,7 +254,6 @@ impl Comments {
         };
 
         self.on(changes, on_text)
-            .into_iter()
             .filter_map(move |id| {
                 let shown = self.shown.get(&id)?;
 
@@ -283,14 +282,24 @@ impl Comments {
             })
     }
 
-    /// The IDs of the comments in view whose ranges hold one of `changes`.
-    pub(crate) fn on<'a>(&self, changes: impl IntoIterator<Item = &'a ChangeId>, on_text: bool) -> BTreeSet<CommentId> {
-        changes
+    /// The IDs of the comments in view whose ranges hold one of `changes`, unique and in the order of their IDs.
+    pub(crate) fn on<'a, 'c>(
+        &'a self,
+        changes: impl IntoIterator<Item = &'c ChangeId>,
+        on_text: bool,
+    ) -> impl Iterator<Item = CommentId> + 'a {
+        let mut sets = changes
             .into_iter()
             .filter_map(|change| self.on_changes.get(change))
-            .flat_map(|comments| &comments[usize::from(on_text)])
-            .copied()
-            .collect()
+            .map(|comments| comments[usize::from(on_text)].iter().copied());
+        let Some(first) = sets.next() else {
+            return Either::Left(Either::Left(iter::empty()));
+        };
+        let Some(second) = sets.next() else {
+            return Either::Left(Either::Right(first));
+        };
+
+        Either::Right([first, second].into_iter().chain(sets).kmerge().dedup())
     }
 
     pub(crate) fn rank(&self, id: CommentId) -> Option<usize> {
@@ -313,7 +322,6 @@ impl Comments {
                     .map_or(u32::MAX, |rows| rows.start)
             },
         )
-        .into_iter()
         // A stable sort keeps the order of the stack in each group.
         .sorted_by_key(|comment| comment.yanked)
         .map(|comment| comment.id)
@@ -674,12 +682,12 @@ impl App {
         self.store == StoreState::Opening
     }
 
-    /// Asks the host to put the comments `ids` on the clipboard, as Markdown, or warns that the selection has none.
-    /// [`yanked`](Self::yanked) records which comment bodies the clipboard received.
-    pub(super) fn yank_comments(&mut self, ids: Vec<CommentId>) {
-        let comments = ids
-            .iter()
-            .filter_map(|&id| Some((id, self.comments.get(id)?.body.clone())))
+    /// Asks the host to put the comments of the selection or the comments list on the clipboard, as Markdown, or warns
+    /// that there are none. [`yanked`](Self::yanked) records which comment bodies the clipboard received.
+    pub(super) fn yank_comments(&mut self) {
+        let comments = self
+            .comments_to_act_on()
+            .filter_map(|id| Some((id, self.comments.get(id)?.body.clone())))
             .collect_vec();
         if comments.is_empty() {
             return self.notify(Warning::NoComments);
@@ -798,15 +806,21 @@ impl App {
         }
     }
 
-    /// Deletes the comments `ids`, as one step that `u` undoes, or warns that the selection has none.
-    pub(super) fn delete_comments(&mut self, ids: &[CommentId]) {
+    /// Deletes the selected comments of the comments list, or the nearest comment of the selection, as one step that
+    /// `u` undoes, or warns that there are none.
+    pub(super) fn delete_comments(&mut self) {
+        let ids = match self.selected_comments_in_list() {
+            Some(ids) => Either::Left(ids),
+            None => Either::Right(self.comment_to_delete().into_iter()),
+        }
+        .collect_vec();
         if ids.is_empty() {
             self.notify(Warning::NoComments);
             return;
         }
 
         let place = self.user_place();
-        let deleted = self.change_review(|review| review.delete(ids));
+        let deleted = self.change_review(|review| review.delete(&ids));
         self.record(
             format!("deleting {}", plural(ids.len(), "comment")),
             deleted.into_iter().collect(),
@@ -925,7 +939,7 @@ impl App {
         &'a self,
         model: &'a CommitModel,
         first: Option<usize>,
-    ) -> Vec<(CommentedRow<'a>, TargetId)> {
+    ) -> impl Iterator<Item = (CommentedRow<'a>, TargetId)> + 'a {
         let changes = model.changes();
         let first = model.combined_first().or(first);
 
@@ -941,17 +955,15 @@ impl App {
                 };
                 Some((row, id))
             })
-            .collect()
     }
 
     /// The comments on commits that the stack pane shows, each with the index of the commit whose row it shows under:
     /// the oldest commit of its range.
-    pub(crate) fn stack_pane_comments(&self) -> Vec<(usize, CommentId)> {
+    pub(crate) fn stack_pane_comments(&self) -> impl Iterator<Item = (usize, CommentId)> + '_ {
         self.comments
             .in_order()
             .filter(|comment| matches!(comment.targets.first(), CommentTarget::Commits))
             .filter_map(|comment| Some((*self.comments.indices(comment.id)?.end(), comment.id)))
-            .collect()
     }
 
     /// The node of the stack's document that the comment `id` is on, if the document shows it, as
@@ -1001,10 +1013,8 @@ impl App {
         side: Side,
         line: LineNumber,
         text: &str,
-    ) -> Vec<Range<usize>> {
-        self.layout()
-            .commented_bytes(commit, entry, side, line, text.len())
-            .collect()
+    ) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.layout().commented_bytes(commit, entry, side, line, text.len())
     }
 
     /// The indices of the commit of `change` in `stack`, the copy whose ID is `written_on` where the stack has

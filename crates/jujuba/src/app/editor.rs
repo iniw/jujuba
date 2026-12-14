@@ -102,9 +102,13 @@ impl App {
         }
     }
 
-    /// Opens the comment editor on `ids`, one comment at a time, or warns that there are no comments to edit.
-    pub(super) fn edit_comments(&mut self, ids: Vec<CommentId>) {
-        let mut queue: VecDeque<CommentId> = ids.into_iter().filter(|&id| self.comments.get(id).is_some()).collect();
+    /// Opens the comment editor on the comments of the selection or the comments list, one comment at a time, or warns
+    /// that there are no comments to edit.
+    pub(super) fn edit_comments(&mut self) {
+        let mut queue: VecDeque<CommentId> = self
+            .comments_to_act_on()
+            .filter(|&id| self.comments.get(id).is_some())
+            .collect();
         let total = queue.len();
         let Some(first) = queue.pop_front() else {
             return self.notify(Warning::NoComments);
@@ -299,28 +303,31 @@ impl Document {
     /// Anchors a comment to each entry covered by the selection, using only the selected nodes in each entry.
     fn comment_targets(&self, commits: ChangeRange, selected: &outline::Selection) -> Result<Target, TargetError> {
         let tree = &self.tree;
-        let entries = selected.at(tree, Level::Entry);
+        let mut entries = selected.at(tree, Level::Entry);
+        let first_entry = entries.next();
+        let second_entry = entries.next();
+        let is_single = second_entry.is_none();
         let (first, last) = selected.ends(tree);
         let level = selected.level();
         let mut targets = Vec::new();
         let mut commits = commits;
-        for entry in &entries {
+        for entry in first_entry.into_iter().chain(second_entry).chain(entries) {
             let commit = entry.ancestor(Level::Commit).expect("an entry belongs to a commit");
             let model = &self.commits[commit.index_in_parent()];
             let start = if first.ancestor(Level::Entry).is_some_and(|node| node.id() == entry.id()) {
                 first
             } else {
-                entry.descendants(level).next().unwrap_or(*entry)
+                entry.descendants(level).next().unwrap_or(entry)
             };
             let end = if last.ancestor(Level::Entry).is_some_and(|node| node.id() == entry.id()) {
                 last
             } else {
-                entry.descendants(level).next_back().unwrap_or(*entry)
+                entry.descendants(level).next_back().unwrap_or(entry)
             };
 
             match model.entry(entry.index_in_parent()) {
                 Some(Entry::File(file)) => {
-                    if selected.covers(*entry) {
+                    if selected.covers(entry) {
                         targets.push(CommentTarget::File {
                             path: file.path.clone(),
                         });
@@ -347,7 +354,7 @@ impl Document {
                             hunk.descendants(level).next_back()
                         };
                         if let Some((start, end)) = start.zip(end) {
-                            let target = file.comment_target(*entry, &Ends::new(start, end, level))?;
+                            let target = file.comment_target(entry, &Ends::new(start, end, level))?;
                             if matches!(target, CommentTarget::File { .. }) && std::mem::replace(&mut whole_file, true)
                             {
                                 continue;
@@ -357,7 +364,7 @@ impl Document {
                     }
                 }
                 Some(Entry::Description(description)) => {
-                    if entries.len() == 1 && description.lines.is_empty() {
+                    if is_single && description.lines.is_empty() {
                         commits = ChangeRange::one(model.change.clone());
                     }
                     targets.push(description.comment_target(&model.change, &Ends::new(start, end, level))?);

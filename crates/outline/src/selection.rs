@@ -1,4 +1,4 @@
-use std::{collections::HashSet, hash::Hash, mem, ops::Range};
+use std::{collections::HashSet, hash::Hash, iter, mem, ops::Range};
 
 use itertools::{Either, Itertools};
 use model::{ChangeId, RepoPath};
@@ -297,19 +297,25 @@ impl Selection {
     /// # Panics
     ///
     /// If the selection wasn't made in `tree`.
-    pub fn at<'t, H>(&self, tree: &'t Tree<H>, level: Level) -> Vec<Node<'t, H>> {
-        let mut nodes = self
-            .nodes(tree)
-            .flat_map(|node| tree.nodes_in(level, node.bounds_at(level)))
-            .collect_vec();
-        // The nodes of one range are in document order already.
-        if self.ranges.len() > 1 {
-            nodes.sort_unstable_by_key(|node| node.index());
-        }
+    pub fn at<'t, H>(&self, tree: &'t Tree<H>, level: Level) -> impl Iterator<Item = Node<'t, H>> {
+        self.check(tree);
+        let span_nodes = move |span: &Span| {
+            tree.nodes_in(span.level, span.start..span.end)
+                .flat_map(move |node| tree.nodes_in(level, node.bounds_at(level)))
+        };
 
-        nodes.dedup_by_key(|node| node.index());
+        let nodes = if self.ranges.len() <= 1 {
+            Either::Left(self.ranges.first().into_iter().flat_map(span_nodes))
+        } else {
+            Either::Right(
+                self.ranges
+                    .iter()
+                    .map(span_nodes)
+                    .kmerge_by(|a, b| a.index() < b.index()),
+            )
+        };
 
-        nodes
+        nodes.dedup_by(|a, b| a.index() == b.index())
     }
 
     /// Returns the runs of nodes at `level` that hold a selected node or are under one, in document order, each as its
@@ -571,14 +577,17 @@ impl Selection {
                         Some(folder) => Part::Folder(tree.folder_at(folder)),
                         None => Part::Node(tree.node_at(span.level, span.start)),
                     };
-                    [Step::path_to(first), Step::path(tree.node_at(span.level, span.end - 1))]
+                    [
+                        Step::path_to(first).collect(),
+                        Step::path(tree.node_at(span.level, span.end - 1)).collect(),
+                    ]
                 })
                 .collect(),
         };
 
         SelectionKeys {
-            anchor: Step::path_to(self.anchor.part(tree)),
-            head: Step::path_to(self.head.part(tree)),
+            anchor: Step::path_to(self.anchor.part(tree)).collect(),
+            head: Step::path_to(self.head.part(tree)).collect(),
             level: self.level,
             ranges,
         }
@@ -969,41 +978,39 @@ pub struct Step<H> {
 impl<H: Clone> Step<H> {
     /// Returns the path from the root to `part`, without the root: the path to a node, or to a folder's commit followed
     /// by the folder.
-    pub fn path_to(part: Part<'_, H>) -> Vec<Self> {
+    pub fn path_to(part: Part<'_, H>) -> impl Iterator<Item = Self> {
         match part {
-            Part::Node(node) => Self::path(node),
+            Part::Node(node) => Either::Left(Self::path(node)),
             Part::Folder(folder) => {
                 let first = folder.first();
-                let mut path = Self::path(first.parent().expect("an entry is in a commit"));
-                path.push(Self {
+                let parent = first.parent().expect("an entry is in a commit");
+                let step = Self {
                     key: OwnedKey::Folder(folder.key().clone()),
                     index_in_parent: Some(first.index_in_parent()),
-                });
+                };
 
-                path
+                Either::Right(Self::path(parent).chain(iter::once(step)))
             }
         }
     }
 
     /// Returns the path from the root to `node`, without the root, which [`Tree::find`] finds in another tree.
-    pub fn path(node: Node<'_, H>) -> Vec<Self> {
-        node.path()
-            .filter_map(|node| {
-                let key = match node.key() {
-                    Key::Root => return None,
-                    Key::Commit(change) => OwnedKey::Commit(change.clone()),
-                    Key::Entry(entry) => OwnedKey::Entry(entry.clone()),
-                    Key::Hunk(hunk) => OwnedKey::Hunk(hunk.clone()),
-                    Key::Line(line) => OwnedKey::Line(line),
-                    Key::Token(index) => OwnedKey::Token(index),
-                };
+    pub fn path(node: Node<'_, H>) -> impl Iterator<Item = Self> {
+        node.path().filter_map(|node| {
+            let key = match node.key() {
+                Key::Root => return None,
+                Key::Commit(change) => OwnedKey::Commit(change.clone()),
+                Key::Entry(entry) => OwnedKey::Entry(entry.clone()),
+                Key::Hunk(hunk) => OwnedKey::Hunk(hunk.clone()),
+                Key::Line(line) => OwnedKey::Line(line),
+                Key::Token(index) => OwnedKey::Token(index),
+            };
 
-                Some(Self {
-                    key,
-                    index_in_parent: Some(node.index_in_parent()),
-                })
+            Some(Self {
+                key,
+                index_in_parent: Some(node.index_in_parent()),
             })
-            .collect()
+        })
     }
 }
 

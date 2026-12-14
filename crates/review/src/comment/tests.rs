@@ -109,7 +109,7 @@ fn comments_follow_the_stack_then_the_range_then_files_then_positions() {
     let ordered = in_stack_order(&stack, &comments, |comment| positions[&comment.id]);
 
     assert_eq!(
-        ordered.iter().map(|comment| comment.body.as_ref()).collect_vec(),
+        ordered.map(|comment| comment.body.as_ref()).collect_vec(),
         (1..=13).map(|place| place.to_string()).collect_vec()
     );
 }

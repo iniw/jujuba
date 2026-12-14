@@ -897,7 +897,7 @@ fn a_new_tree_keeps_the_position_below_the_level() {
 #[test]
 fn the_path_of_a_node_finds_it_in_a_new_tree_and_a_gone_one_finds_the_nearest() {
     let outline = outline_at(STACK, "middle › d.rs › d1 › +1");
-    let path = Step::path(outline.head());
+    let path = Step::path(outline.head()).collect_vec();
     let mut reloaded = outline_at(STACK, "top");
     reloaded.replace_tree(build(STACK));
 

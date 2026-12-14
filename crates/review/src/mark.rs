@@ -126,7 +126,7 @@ impl Marks {
     /// `marks` loses the marks of its steps that make it count as reviewed, and its other hunks get marks of their own
     /// in the change, so that they stay reviewed.
     pub fn unmarking(&self, marks: &ChangeMarks) -> Unmarking {
-        let mut removed = self.marks_set_by_change(marks);
+        let mut removed = self.marks_set_by_change(marks).collect_vec();
         let carried = marks.files.iter().filter_map(|file| {
             let carried = self.carried.get(&marks.change)?.get(&file.path)?;
             let unmarks = carried.holds && file.hunks.iter().any(|hunk| carried.hunks.contains(hunk));
@@ -279,7 +279,7 @@ impl Marks {
 
     /// The marks of `marks`, marks of one change, that are set, each in the change that holds it: the change itself,
     /// or a change that jj rewrote into it.
-    fn marks_set_by_change(&self, marks: &ChangeMarks) -> Vec<ChangeMarks> {
+    fn marks_set_by_change<'a>(&'a self, marks: &'a ChangeMarks) -> impl Iterator<Item = ChangeMarks> + 'a {
         iter::once(&marks.change)
             .chain(self.rewritten.get(&marks.change).into_iter().flatten())
             .filter_map(|change| {
@@ -293,7 +293,6 @@ impl Marks {
 
                 (!set.is_empty()).then_some(set)
             })
-            .collect()
     }
 
     /// Updates whether the carried files at the paths of `files` count as reviewed, after the marks of `change` at

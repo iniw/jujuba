@@ -3,7 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fmt, mem,
+    fmt, iter, mem,
     sync::Arc,
 };
 
@@ -214,18 +214,20 @@ impl App {
         }
 
         let is_combined = scope == MarkScope::EntriesInCommits;
-        let units = match scope {
-            MarkScope::ListItems => Some(self.list_units()),
-            MarkScope::EntriesInCommits => self.entries_in_commits(),
-            MarkScope::Selection if self.stack.is_some() && self.selection.commits().is_none() => Some(Vec::new()),
+        let to_mark = match scope {
+            MarkScope::ListItems => Some(self.marks_under(self.list_units())),
+            MarkScope::EntriesInCommits => self.entries_in_commits().map(|units| self.marks_under(units)),
+            MarkScope::Selection if self.stack.is_some() && self.selection.commits().is_none() => {
+                Some(self.marks_under(iter::empty()))
+            }
             MarkScope::Selection => self
                 .selected_in_stack()
-                .map(|nodes| nodes.nodes(&self.stack_document.tree).collect_vec()),
+                .map(|nodes| self.marks_under(nodes.nodes(&self.stack_document.tree))),
         };
-        let Some(units) = units else {
+        let Some(to_mark) = to_mark else {
             return self.notify(Warning::SelectionLoading);
         };
-        let Some(ToMark { marks, versions }) = self.marks_under(&units) else {
+        let Some(ToMark { marks, versions }) = to_mark else {
             return self.notify(Warning::DiffsLoading);
         };
         if marks.is_empty() {
@@ -332,7 +334,7 @@ impl App {
         let review_order =
             |a: &Node<'_, HunkId>, b: &Node<'_, HunkId>| commit_of(*b).cmp(&commit_of(*a)).then(a.cmp_in_document(*b));
 
-        let (start, end) = match selection.at(tree, level).into_iter().minmax_by(review_order) {
+        let (start, end) = match selection.at(tree, level).minmax_by(review_order) {
             MinMaxResult::NoElements => return None,
             MinMaxResult::OneElement(node) => (node, node),
             MinMaxResult::MinMax(start, end) => (start, end),
@@ -426,27 +428,36 @@ impl App {
     /// The marks that `r` toggles for `units`, nodes of the stack's document: those of the hunks under them, or that
     /// hold them, which are hunks of files and of descriptions, with the versions of their changes that the panes show.
     /// `None` while the diff of a file under them is pending, whose hunks aren't known yet.
-    fn marks_under(&self, units: &[Node<'_, HunkId>]) -> Option<ToMark> {
-        // The nodes at `level` under the units, or that hold them, each once.
-        let at = |level: Level| {
-            units
-                .iter()
-                .flat_map(move |&unit| {
-                    unit.descendants(level)
-                        .chain(unit.ancestor(level).filter(|_| unit.level() > level))
-                })
-                .unique_by(|node| node.id())
-                .collect_vec()
+    fn marks_under<'t>(&self, units: impl IntoIterator<Item = Node<'t, HunkId>>) -> Option<ToMark> {
+        let commits = self.commits();
+        let at = |unit: Node<'t, HunkId>, level: Level| {
+            unit.descendants(level)
+                .chain(unit.ancestor(level).filter(|_| unit.level() > level))
         };
-        let entries = at(Level::Entry);
-        let is_pending = |&entry: &Node<'_, HunkId>| {
-            file_of(self.commits(), entry).is_some_and(|(_, file)| matches!(file.diff, DiffState::Pending))
-        };
-        if entries.iter().any(is_pending) {
+        let mut pending = false;
+        let mut seen_entries = HashSet::new();
+        let hunks = units
+            .into_iter()
+            .map_while(|unit| {
+                let has_pending = at(unit, Level::Entry)
+                    .filter(|entry| seen_entries.insert(entry.id()))
+                    .any(|entry| {
+                        file_of(commits, entry).is_some_and(|(_, file)| matches!(file.diff, DiffState::Pending))
+                    });
+                if has_pending {
+                    pending = true;
+                    return None;
+                }
+
+                Some(at(unit, Level::Hunk))
+            })
+            .flatten()
+            .unique_by(|node| node.id());
+
+        let (marks, versions) = group_marks(commits, hunks);
+        if pending {
             return None;
         }
-
-        let (marks, versions) = group_marks(self.commits(), at(Level::Hunk));
 
         Some(ToMark { marks, versions })
     }
@@ -488,11 +499,13 @@ impl App {
                         && let Some(part) = self.match_part(found)
                     {
                         match part {
-                            Part::Node(entry) => self.push_combined_entry_nodes(doc, first, entry, &mut nodes),
+                            Part::Node(entry) => nodes.extend(self.combined_entry_nodes(doc, first, entry)),
                             Part::Folder(folder) => {
-                                for entry in folder.entries() {
-                                    self.push_combined_entry_nodes(doc, first, entry, &mut nodes);
-                                }
+                                nodes.extend(
+                                    folder
+                                        .entries()
+                                        .flat_map(|entry| self.combined_entry_nodes(doc, first, entry)),
+                                );
                             }
                         }
                     }

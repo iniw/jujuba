@@ -1,8 +1,12 @@
 //! Draws the diff pane: the lines in view, from the scroll position down.
 
-use std::ops::Range;
+use std::{
+    iter::{self, Peekable},
+    ops::Range,
+};
 
 use diff::{RowHighlight, RowKind};
+use itertools::Either;
 use model::{LineNumber, Side};
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Style};
 
@@ -160,15 +164,16 @@ fn draw_item(buffer: &mut Buffer, area: Rect, item: DiffItem<'_>, bound: &mut te
             let width = line_count.ilog10() as usize + 1;
             let (fixed, viewport) = text::Viewport::with_gutter(buffer, area, width as u16, bound.column());
             text::write(buffer, fixed, &format!("{number:>width$}"), |_| theme::DIM);
-            let bytes = selected_bytes(
+            let mut bytes = selected_bytes(
                 &selected_tokens,
                 text,
                 usize::from(bound.column()) + usize::from(viewport.area.width),
-            );
+            )
+            .peekable();
             text::write_scrolled(buffer, viewport.area, text, viewport.column, Some(bound), |byte| {
                 let style = commented_style(search_match(Style::new(), matches, byte), &commented, byte);
 
-                selected_style(&selected_tokens, style, &bytes, byte)
+                selected_style(&selected_tokens, style, &mut bytes, byte)
             });
         }
 
@@ -469,11 +474,12 @@ fn draw_diff_text(
     let x = text::write(buffer, viewport.area, sign, |_| sign_style);
     let area = text::from_column(viewport.area, x);
 
-    let bytes = selected_bytes(
+    let mut bytes = selected_bytes(
         &line.selected_tokens,
         line.text,
         usize::from(column) + usize::from(area.width),
-    );
+    )
+    .peekable();
     let start = line.syntax_start;
     // The bytes come in order, so the span of each byte is the next one that doesn't end before it.
     let mut spans = line
@@ -501,7 +507,7 @@ fn draw_diff_text(
         let style = syntax.patch(if is_changed { changed } else { Style::new() });
         let style = commented_style(search_match(style, line.matches, byte), &line.commented, byte);
 
-        selected_style(&line.selected_tokens, style, &bytes, byte)
+        selected_style(&line.selected_tokens, style, &mut bytes, byte)
     })
 }
 
@@ -560,28 +566,41 @@ fn draw_fields(buffer: &mut Buffer, area: Rect, fields: Vec<Field>) {
 
 /// The byte ranges of the tokens of `text` that `selected` holds, when it holds some of them, as far as `columns`
 /// cells can show the text, so that a long line costs no more than a short one.
-fn selected_bytes(selected: &SelectedTokens, text: &str, columns: usize) -> Vec<Range<usize>> {
+fn selected_bytes<'a>(
+    selected: &'a SelectedTokens,
+    text: &'a str,
+    columns: usize,
+) -> impl Iterator<Item = Range<usize>> + 'a {
     let SelectedTokens::Some(selected) = selected else {
-        return Vec::new();
+        return Either::Left(iter::empty());
     };
 
     let drawable = &text[..text.floor_char_boundary(columns * text::BYTES_PER_CELL)];
 
-    diff::words(drawable)
-        .enumerate()
-        .skip(*selected.start())
-        .take_while(|(index, _)| selected.contains(index))
-        .map(|(_, range)| range)
-        .collect()
+    Either::Right(
+        diff::words(drawable)
+            .enumerate()
+            .skip(*selected.start())
+            .take_while(|(index, _)| selected.contains(index))
+            .map(|(_, range)| range),
+    )
 }
 
-/// `style`, with the selection's highlight if `byte` is in a token that `selected` holds, of which `bytes` are the
-/// bytes when it holds some of the line's tokens.
-fn selected_style(selected: &SelectedTokens, style: Style, bytes: &[Range<usize>], byte: usize) -> Style {
+/// `style`, with the selection's highlight if `byte` is in a token that `selected` holds, of which `bytes` yields the
+/// ranges in order when it holds some of the line's tokens. `byte` must advance in order across calls.
+fn selected_style(
+    selected: &SelectedTokens,
+    style: Style,
+    bytes: &mut Peekable<impl Iterator<Item = Range<usize>>>,
+    byte: usize,
+) -> Style {
     let is_selected = match selected {
         SelectedTokens::None => false,
         SelectedTokens::All => true,
-        SelectedTokens::Some(_) => bytes.iter().any(|range| range.contains(&byte)),
+        SelectedTokens::Some(_) => {
+            while bytes.next_if(|range| range.end <= byte).is_some() {}
+            bytes.peek().is_some_and(|range| range.contains(&byte))
+        }
     };
 
     if is_selected {

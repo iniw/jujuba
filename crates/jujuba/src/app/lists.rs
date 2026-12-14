@@ -27,7 +27,7 @@ use std::{
     ops::Range,
 };
 
-use itertools::Itertools as _;
+use itertools::{Either, Itertools as _};
 use keymap::{Action, ListKind};
 use model::{ChangeId, HunkId, RepoPath};
 use outline::{EntryKey, Key, Level, Moved, Movement, Node, Part, Tree};
@@ -259,7 +259,7 @@ impl<'a> ListRef<'a> {
     }
 
     /// The selected items, in order.
-    pub(crate) fn selected(&self) -> impl Iterator<Item = ListItem> + 'a {
+    pub(crate) fn selected(&self) -> impl Iterator<Item = ListItem> + use<'a> {
         let items = self.items;
 
         self.selected_range().filter_map(move |index| items.get(index))
@@ -403,15 +403,13 @@ impl App {
 
     /// The selected comments of the comments list (or of a search over it), or `None` when another list or pane has
     /// focus.
-    pub(super) fn selected_comments_in_list(&self) -> Option<Vec<CommentId>> {
+    pub(super) fn selected_comments_in_list(&self) -> Option<impl Iterator<Item = CommentId> + '_> {
         let list = self.list()?;
         match list.kind() {
-            ListKind::Comments => Some(list.selected_comments().to_vec()),
-            ListKind::Search if self.searches_comments() => Some(
-                list.selected()
-                    .filter_map(|item| self.searched_item(&item).comment())
-                    .collect(),
-            ),
+            ListKind::Comments => Some(Either::Left(list.selected_comments().iter().copied())),
+            ListKind::Search if self.searches_comments() => Some(Either::Right(
+                list.selected().filter_map(|item| self.searched_item(&item).comment()),
+            )),
             _ => None,
         }
     }

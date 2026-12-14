@@ -178,7 +178,7 @@ impl Diffs {
                 // the repository no longer has.
                 let located = new_text
                     .and_then(|new_text| {
-                        panic::catch_unwind(AssertUnwindSafe(|| request.locate(&new_text, &old_texts))).ok()
+                        panic::catch_unwind(AssertUnwindSafe(|| request.locate(&new_text, &old_texts).collect())).ok()
                     })
                     .unwrap_or_else(|| request.anchors.iter().map(|(id, _)| (*id, None)).collect());
 
@@ -498,34 +498,31 @@ impl Weight for Arc<RowsText> {
 impl LocateRequest {
     /// Locates each anchor through the changes from the text of its version, which `old_texts` holds, to `new_text`,
     /// the text of the request's version, or by its lines where its version's text is gone.
-    fn locate(
-        &self,
-        new_text: &Arc<str>,
-        old_texts: &HashMap<TextVersion, Option<Arc<str>>>,
-    ) -> Vec<(crate::app::TargetId, Option<Location>)> {
+    fn locate<'a>(
+        &'a self,
+        new_text: &'a Arc<str>,
+        old_texts: &'a HashMap<TextVersion, Option<Arc<str>>>,
+    ) -> impl Iterator<Item = (crate::app::TargetId, Option<Location>)> + 'a {
         let lines = std::cell::OnceCell::new();
         let mut changes: HashMap<&TextVersion, Option<Vec<TextChange>>> = HashMap::new();
 
-        self.anchors
-            .iter()
-            .map(|(id, anchor)| {
-                let from = anchor.version();
-                if from == &self.version {
-                    return (*id, Some(Location::SameVersion));
-                }
-                let changes = changes.entry(from).or_insert_with(|| {
-                    let old = old_texts.get(from)?.clone()?;
+        self.anchors.iter().map(move |(id, anchor)| {
+            let from = anchor.version();
+            if from == &self.version {
+                return (*id, Some(Location::SameVersion));
+            }
+            let changes = changes.entry(from).or_insert_with(|| {
+                let old = old_texts.get(from)?.clone()?;
 
-                    Some(FileDiff::new(old, new_text.clone()).ok()?.text_changes())
-                });
+                Some(FileDiff::new(old, new_text.clone()).ok()?.text_changes())
+            });
 
-                let lines = lines.get_or_init(|| new_text.lines().collect_vec());
-                let location = match changes {
-                    Some(changes) => anchor.locate(from, &self.version, lines, changes),
-                    None => Some(anchor.locate_without_diff(&self.version, lines)),
-                };
-                (*id, location)
-            })
-            .collect()
+            let lines = lines.get_or_init(|| new_text.lines().collect_vec());
+            let location = match changes {
+                Some(changes) => anchor.locate(from, &self.version, lines, changes),
+                None => Some(anchor.locate_without_diff(&self.version, lines)),
+            };
+            (*id, location)
+        })
     }
 }

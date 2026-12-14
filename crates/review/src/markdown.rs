@@ -71,7 +71,6 @@ impl<'a> Markdown<'a> {
                 .map(|(position, change)| (change, position))
                 .collect(),
             comments: comments
-                .into_iter()
                 .map(|comment| {
                     (
                         comment,

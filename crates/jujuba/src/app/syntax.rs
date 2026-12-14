@@ -675,14 +675,14 @@ impl App {
 
     /// The document that `selection` names and the rows that the diff pane would show of it, by the follow rule, once
     /// it showed `selection`, if the app holds the document.
-    fn rows_to_show(&self, selection: &Selection) -> Option<(&Document, Vec<u32>)> {
+    fn rows_to_show(&self, selection: &Selection) -> Option<(&Document, Range<u32>)> {
         let scope = self.scope(selection)?;
         let height = self.diff_body_height();
         let window = self.window(selection, scope);
         let selected = self.diff_selection(selection, scope, &window);
         let first = selected.follow(self.scrolls.first(Pane::Diff), height);
 
-        Some((scope.document, window.rows(first..first + height).collect()))
+        Some((scope.document, window.rows(first..first + height)))
     }
 }
 

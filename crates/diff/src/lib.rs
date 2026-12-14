@@ -88,7 +88,7 @@ impl FileDiff {
             input.reserve(old_lines.len() as u32, new_lines.len() as u32);
             input.update_before(old_lines.iter().map(|range| bytes_of(&old, range)));
             input.update_after(new_lines.iter().map(|range| bytes_of(&new, range)));
-            let changes = diff_lines(&input);
+            let changes = diff_lines(&input).hunks().collect_vec();
 
             let near_start = common.prefix_len > 0 && changes.first().is_some_and(|c| c.before.start < context_lines);
             let near_end = common.suffix_len > 0
@@ -262,7 +262,7 @@ impl FileDiff {
             input.update_before(before.clone().map(old_text));
             input.update_after(after.clone().map(new_text));
 
-            for line_change in diff_lines(&input) {
+            for line_change in diff_lines(&input).hunks() {
                 push(
                     before.start + line_change.before.start..before.start + line_change.before.end,
                     after.start + line_change.after.start..after.start + line_change.after.end,
@@ -865,7 +865,7 @@ impl CommonLines {
 /// the rest of the text again. So a long text is first diffed with Myers' algorithm, which has no such case, to count
 /// the changes. When their number times the number of lines exceeds `MAX_HISTOGRAM_WORK`, the line diff keeps the
 /// result of Myers' algorithm, which is the default algorithm of `git diff`.
-fn diff_lines(input: &InternedInput<&str>) -> Vec<gix_imara_diff::Hunk> {
+fn diff_lines(input: &InternedInput<&str>) -> Diff {
     /// The most changes times lines that the histogram algorithm may diff, which takes it about 13 ms when the changes
     /// are spread evenly over 50,000 lines.
     const MAX_HISTOGRAM_WORK: u64 = 10_000_000;
@@ -876,14 +876,14 @@ fn diff_lines(input: &InternedInput<&str>) -> Vec<gix_imara_diff::Hunk> {
         let mut myers = Diff::compute(Algorithm::Myers, input);
         if myers.hunks().count() as u64 * line_count > MAX_HISTOGRAM_WORK {
             myers.postprocess_lines(input);
-            return myers.hunks().collect_vec();
+            return myers;
         }
     }
 
     let mut histogram = Diff::compute(Algorithm::Histogram, input);
     histogram.postprocess_lines(input);
 
-    histogram.hunks().collect_vec()
+    histogram
 }
 
 /// Returns the byte ranges of the lines of `text` within `range`, each with its line ending. `range` must start at

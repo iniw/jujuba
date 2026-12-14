@@ -647,7 +647,7 @@ impl App {
             (SearchKind::Fuzzy, _) => Destination::Best,
             (SearchKind::Regex, SearchScope::List(kind)) => Destination::FromItem(self.list_place(*kind).index),
             (SearchKind::Regex, _) => Destination::FromFocus(MatchPlace {
-                path: Step::path(self.head_node()),
+                path: Step::path(self.head_node()).collect(),
                 start: 0,
             }),
         };
@@ -821,7 +821,7 @@ impl App {
     /// The place of `found`, which outlasts a reload, if its document has its node.
     pub(super) fn match_place(&self, found: &SearchMatch) -> Option<MatchPlace> {
         Some(MatchPlace {
-            path: Step::path_to(self.match_part(found)?),
+            path: Step::path_to(self.match_part(found)?).collect(),
             start: found.ranges.first().map_or(0, |range| range.start),
         })
     }

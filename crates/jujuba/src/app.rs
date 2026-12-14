@@ -1064,12 +1064,7 @@ impl App {
             Action::ToggleReviewed => self.toggle_reviewed(),
             Action::CycleDiffMode => self.cycle_diff_mode(),
             Action::Comment => self.open_editor(),
-            Action::EditComment => {
-                let ids = self
-                    .selected_comments_in_list()
-                    .unwrap_or_else(|| self.comments_of_selection());
-                self.edit_comments(ids);
-            }
+            Action::EditComment => self.edit_comments(),
             Action::SaveComment => self.save_comment(),
             Action::Align(alignment) => self.align(alignment),
             Action::InsertNewline => {
@@ -1095,18 +1090,8 @@ impl App {
             Action::RunSearch => self.run_search(),
             Action::ToggleSearchKind => self.toggle_search_kind(),
             Action::OpenList(ListKind::Search) => self.open_search_list(),
-            Action::YankComments => {
-                let ids = self
-                    .selected_comments_in_list()
-                    .unwrap_or_else(|| self.comments_of_selection());
-                self.yank_comments(ids);
-            }
-            Action::DeleteComment => {
-                let ids = self
-                    .selected_comments_in_list()
-                    .unwrap_or_else(|| Vec::from_iter(self.comment_to_delete()));
-                self.delete_comments(&ids);
-            }
+            Action::YankComments => self.yank_comments(),
+            Action::DeleteComment => self.delete_comments(),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
 

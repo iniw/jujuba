@@ -217,7 +217,11 @@ impl Snapshot {
     /// files. A watcher may report a directory instead, for example one that was moved into the workspace, so each of
     /// `paths` also comes with a `.gitignore` file in it, which needn't exist: a snapshot rescans the directory of each
     /// reported `.gitignore` file, because a changed `.gitignore` file may ignore other files.
-    fn paths_to_examine(&self, paths: &BTreeSet<RepoPath>, changed_in_jj: &[RepoPathBuf]) -> Vec<PathBuf> {
+    fn paths_to_examine<'a>(
+        &'a self,
+        paths: &'a BTreeSet<RepoPath>,
+        changed_in_jj: &'a [RepoPathBuf],
+    ) -> impl Iterator<Item = PathBuf> + 'a {
         let from_jj_state = self
             .dirty
             .iter()
@@ -231,7 +235,7 @@ impl Snapshot {
             [path, git_ignore]
         });
 
-        from_jj_state.chain(changed).collect()
+        from_jj_state.chain(changed)
     }
 }
 
@@ -320,7 +324,7 @@ impl Workspace {
         // jujuba's jj-lib is built without Watchman.
         let fsmonitor_settings = |changed_in_jj: &[RepoPathBuf]| match previous_paths {
             Some((previous, paths)) => FsmonitorSettings::Test {
-                changed_files: previous.paths_to_examine(paths, changed_in_jj),
+                changed_files: previous.paths_to_examine(paths, changed_in_jj).collect(),
             },
             None => FsmonitorSettings::None,
         };

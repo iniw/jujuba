@@ -208,7 +208,7 @@ pub fn in_stack_order<'c, 's, P: Ord>(
     stack: impl IntoIterator<Item = &'s ChangeId>,
     comments: impl IntoIterator<Item = &'c Comment>,
     position: impl Fn(&Comment) -> P,
-) -> Vec<&'c Comment> {
+) -> impl DoubleEndedIterator<Item = &'c Comment> + ExactSizeIterator {
     let positions: HashMap<_, _, foldhash::fast::RandomState> = stack
         .into_iter()
         .enumerate()
@@ -216,32 +216,29 @@ pub fn in_stack_order<'c, 's, P: Ord>(
         .collect();
     let position_of = |change: &ChangeId| positions.get(change).copied().unwrap_or(usize::MAX);
 
-    comments
-        .into_iter()
-        .sorted_by_cached_key(|&comment| {
-            let commits = &comment.commits;
-            let range = match (positions.get(commits.newest()), positions.get(commits.oldest())) {
-                (Some(&newest), Some(&oldest)) => (newest, Reverse(oldest)),
-                _ => (usize::MAX, Reverse(usize::MAX)),
-            };
+    comments.into_iter().sorted_by_cached_key(|&comment| {
+        let commits = &comment.commits;
+        let range = match (positions.get(commits.newest()), positions.get(commits.oldest())) {
+            (Some(&newest), Some(&oldest)) => (newest, Reverse(oldest)),
+            _ => (usize::MAX, Reverse(usize::MAX)),
+        };
 
-            let section = match comment.targets.first() {
-                CommentTarget::Commits => Section::Commits,
-                CommentTarget::Directory(path) => Section::File { path, position: None },
-                CommentTarget::Description { change, .. } => Section::Description {
-                    commit: position_of(change),
-                    position: position(comment),
-                },
-                CommentTarget::File { path, .. } => Section::File { path, position: None },
-                CommentTarget::Text { path, .. } => Section::File {
-                    path,
-                    position: Some(position(comment)),
-                },
-            };
+        let section = match comment.targets.first() {
+            CommentTarget::Commits => Section::Commits,
+            CommentTarget::Directory(path) => Section::File { path, position: None },
+            CommentTarget::Description { change, .. } => Section::Description {
+                commit: position_of(change),
+                position: position(comment),
+            },
+            CommentTarget::File { path, .. } => Section::File { path, position: None },
+            CommentTarget::Text { path, .. } => Section::File {
+                path,
+                position: Some(position(comment)),
+            },
+        };
 
-            (range, commits, section, comment.id)
-        })
-        .collect()
+        (range, commits, section, comment.id)
+    })
 }
 
 /// The part of a range of commits that a comment belongs to, which orders the comments within the range.
