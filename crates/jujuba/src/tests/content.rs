@@ -12,7 +12,8 @@ use super::{TestApp, support::*};
 use crate::{
     Options, SizeLimits,
     commits::CommitModel,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown},
+    content::{ShapeBody, WholeReason},
+    models::{PaneModel, PathStep, Shown},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -37,22 +38,23 @@ async fn adversarial_content_shows_escaped_or_summarized() {
     app.resize(260, 40);
 
     // Binary detection is part of the app's diff model.
-    let whole_notes = app
-        .diff_pane()
-        .lines()
-        .filter_map(|line| match line.item {
-            DiffItem::Whole { note, .. } => note,
-            _ => None,
-        })
-        .collect_vec();
-    assert!(
-        whole_notes.iter().any(|note| note == "Binary · added, 3 B"),
-        "{whole_notes:?}"
-    );
-    assert!(
-        whole_notes.iter().any(|note| note == "Binary · added, 5 B"),
-        "the Latin-1 file is binary: {whole_notes:?}"
-    );
+    for (path, size) in [("binary", 3), ("latin1", 5)] {
+        let shape = app
+            .shown_file(path)
+            .expect("file is listed")
+            .diff
+            .shape()
+            .expect("file is diffed");
+        assert_matches!(
+            shape.body,
+            ShapeBody::Whole {
+                reason: WholeReason::Binary,
+                old_size: None,
+                new_size: Some(actual),
+                ..
+            } if actual == size
+        );
+    }
 
     // Escaping control characters and cutting long lines at the terminal edge are view behaviour.
     let screen = app.screen();
@@ -81,12 +83,21 @@ async fn a_file_above_the_diff_limit_shows_only_its_size() {
     })
     .await;
 
-    assert!(app.diff_pane().lines().any(|line| {
-        matches!(
-            line.item,
-            DiffItem::Whole { note: Some(ref note), .. } if note == "Too large to diff · added, 11 B"
-        )
-    }));
+    let shape = app
+        .shown_file("f")
+        .expect("f is listed")
+        .diff
+        .shape()
+        .expect("f is diffed");
+    assert_matches!(
+        shape.body,
+        ShapeBody::Whole {
+            reason: WholeReason::TooLarge,
+            old_size: None,
+            new_size: Some(11),
+            ..
+        }
+    );
     assert!(app.diff_texts().is_empty());
 }
 
@@ -210,16 +221,8 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
             .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 4 of old"),
         "only the changed line differs"
     );
-    // The files pane names the file by its new path.
-    let paths = app
-        .files_pane()
-        .lines()
-        .filter_map(|line| match line {
-            FilesLine::File { path, .. } => Some(path.as_ref()),
-            _ => None,
-        })
-        .collect_vec();
-    assert!(paths.contains(&"new") && !paths.contains(&"old"), "{paths:?}");
+    // The commit's file list names the file by its new path.
+    assert!(app.shown_file("new").is_some() && app.shown_file("old").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

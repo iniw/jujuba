@@ -13,15 +13,8 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, ReviewRange, Unavailability, Warning,
-    models::{FilesLine, PaneModel, PathStep},
+    models::{PaneModel, PathStep},
 };
-
-/// Whether the files pane currently lists `path`.
-fn files_lists(app: &TestApp, path: &str) -> bool {
-    app.files_pane()
-        .lines()
-        .any(|line| matches!(line, FilesLine::File { path: listed, .. } if listed.as_ref() == path))
-}
 
 /// `[` shows the versions of a commit, newest first, numbered from the oldest, each with the files that it changed.
 /// Marks belong to the full commit, so `r` doesn't mark a version, and `esc` shows the full commit with the selection
@@ -50,7 +43,7 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
             reviewed: false,
         })
     );
-    assert!(files_lists(&app, "b") && !files_lists(&app, "a"));
+    assert!(app.shown_file("b").is_some() && app.shown_file("a").is_none());
 
     // The older version created the change, which changed `a`.
     app.keys(["["]).await;
@@ -62,7 +55,7 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
             reviewed: false,
         })
     );
-    assert!(files_lists(&app, "a"));
+    assert!(app.shown_file("a").is_some());
 
     app.keys(["r"]).await;
     assert_matches!(
@@ -127,13 +120,13 @@ async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description
                 .any(|line| matches!(line.kind, RowKind::Context { .. }) && line.text == "change"),
         "{texts:?}"
     );
-    assert!(!files_lists(&app, "a"));
+    assert!(app.shown_file("a").is_none());
     // The header's counts of added and removed lines include the description's lines.
     assert_eq!(app.diff_pane().header().lines, Some((2, 0)));
 
     // The version before created the change with its file, and the description that it had then, unchanged.
     app.keys(["["]).await;
-    assert!(files_lists(&app, "a"));
+    assert!(app.shown_file("a").is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -218,7 +211,7 @@ async fn the_evolution_skips_the_entries_that_leave_the_diff_alone() {
             reviewed: false,
         })
     );
-    assert!(files_lists(&app, "b") && !files_lists(&app, "a"));
+    assert!(app.shown_file("b").is_some() && app.shown_file("a").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -251,7 +244,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
             reviewed: false,
         })
     );
-    assert!(files_lists(&app, "a") && !files_lists(&app, "c"));
+    assert!(app.shown_file("a").is_some() && app.shown_file("c").is_none());
 
     // The newest version is the snapshot, which added `c`.
     app.keys(["]]"]).await;
@@ -263,7 +256,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
             reviewed: false,
         })
     );
-    assert!(files_lists(&app, "c"));
+    assert!(app.shown_file("c").is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -295,7 +288,7 @@ async fn rewritten_after_the_review() -> (TestRepo, TestApp) {
 
     let rewritten = repo.rewrite(&reviewed, &[("b.rs", Some("fn b() {}\n"))]);
     repo.edit(&rewritten);
-    app.wait_until_state(|app| files_lists(app, "b.rs")).await;
+    app.wait_until_state(|app| app.shown_file("b.rs").is_some()).await;
     app.settle().await;
 
     (repo, app)
@@ -347,7 +340,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
     // The agent adds a file to the reviewed change.
     let rewritten = repo.rewrite(&reviewed, &[("b.rs", Some("fn b() {}\n"))]);
     repo.edit(&rewritten);
-    app.wait_until_state(|app| files_lists(app, "b.rs")).await;
+    app.wait_until_state(|app| app.shown_file("b.rs").is_some()).await;
     app.settle().await;
 
     // `[` starts with the change since the review.
@@ -379,7 +372,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
     // A snapshot of the working copy has the ID of the commit that it amends, but isn't the reviewed version.
     app.keys(["}"]).await;
     repo.write("c.rs", "fn c() {}\n");
-    app.wait_until_state(|app| files_lists(app, "c.rs")).await;
+    app.wait_until_state(|app| app.shown_file("c.rs").is_some()).await;
     app.settle().await;
     app.keys(["[["]).await;
     assert_eq!(
@@ -425,7 +418,7 @@ async fn since_your_review_shows_a_new_description() {
                 .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "final words"),
         "{texts:?}"
     );
-    assert!(!files_lists(&app, "a.rs"));
+    assert!(app.shown_file("a.rs").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

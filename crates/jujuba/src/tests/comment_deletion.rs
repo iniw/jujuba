@@ -11,6 +11,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Info, Notice, Pane, Warning,
+    content::ShapeBody,
     models::{DiffItem, PaneModel, PathStep, RowSides, SideLine},
 };
 
@@ -217,9 +218,15 @@ async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     let rewritten = repo.rewrite(&commit, &[("f", Some(&lines(&[(6, "changed"), (16, "changed")])))]);
     repo.edit(&rewritten);
     app.wait_until_state(|app| {
-        app.diff_pane()
-            .lines()
-            .any(|line| matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -13,7 +13,7 @@"))
+        app.shown_file("f")
+            .and_then(|file| file.diff.shape())
+            .is_some_and(|shape| {
+                matches!(
+                    &shape.body,
+                    ShapeBody::Text(text)
+                        if text.hunks.len() == 2 && text.hunks[1].old_start == LineNumber::new(13)
+                )
+            })
     })
     .await;
     app.settle().await;

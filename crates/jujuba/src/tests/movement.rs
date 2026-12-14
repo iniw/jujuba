@@ -13,6 +13,7 @@ use super::{TestApp, split_keys, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
     commits::CommitModel,
+    content::{HunkLineCounts, ShapeBody},
     models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel},
 };
 
@@ -27,10 +28,28 @@ async fn opening_a_repository_shows_its_stack() {
 
     // The diff pane shows the oldest commit, where the review starts: its description, then its file with its hunk.
     assert!(app.diff_shows_file("src/lib.rs"));
-    assert!(
-        app.diff_pane().lines().any(|line| {
-            matches!(line.item, DiffItem::HunkHeader { ref header, .. } if header == "@@ -1,1 +1,2 @@")
-        })
+    let shape = app
+        .shown_file("src/lib.rs")
+        .expect("src/lib.rs is listed")
+        .diff
+        .shape()
+        .expect("src/lib.rs is diffed");
+    let ShapeBody::Text(text) = &shape.body else {
+        panic!("expected text diff for src/lib.rs");
+    };
+    assert_matches!(
+        text.hunks.as_slice(),
+        [hunk]
+            if hunk.old_start == LineNumber::new(1)
+                && hunk.new_start == LineNumber::new(1)
+                && matches!(
+                    hunk.line_counts,
+                    HunkLineCounts {
+                        context: 1,
+                        removed: 0,
+                        added: 1,
+                    }
+                )
     );
     assert!(app.diff_texts().iter().any(|line| {
         matches!(line.kind, RowKind::Added { new } if new == LineNumber::new(2)) && line.text == "fn b() {}"
@@ -586,19 +605,13 @@ async fn the_diff_pane_shows_the_entries_that_the_files_pane_selects() {
             .iter()
             .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5 changed")
     };
-    let shows_description = |app: &TestApp| {
-        app.diff_pane()
-            .lines()
-            .any(|line| matches!(line.item, DiffItem::DescriptionHeader { .. }))
-    };
-
     // The file `a` alone.
     app.keys(["lj"]).await;
     assert!(shows_line_5(&app) && !app.diff_shows_file("f"));
 
     // The description and `a`, then every entry.
     app.keys(["vk"]).await;
-    assert!(shows_description(&app) && shows_line_5(&app));
+    assert!(app.diff_shows_description() && shows_line_5(&app));
     assert!(!app.diff_shows_file("f"));
     app.keys(["<esc>%"]).await;
     assert!(shows_line_5(&app) && app.diff_shows_file("f"));

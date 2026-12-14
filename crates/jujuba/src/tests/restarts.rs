@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Event, Focused, Notice, Options, Pane, ReviewRange,
-    models::{DiffItem, PaneModel, PathStep},
+    models::{PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -253,9 +253,15 @@ async fn making_a_reviewed_script_executable_requires_review() {
     let mut app = app.restart(repo.root(), state.path()).await;
 
     assert_eq!(app.review_progress(), Progress::known(2, 3));
-    assert!(app.diff_pane().lines().any(|line| matches!(line.item,
-        DiffItem::HunkHeader { header, is_reviewed: Some(false), .. } if header == "Executable bit set"
-    )));
+    let commit = app.shown_commit().expect("commit is shown");
+    let file = app.shown_file("script").expect("script is listed");
+    let (_, mode) = file
+        .diff
+        .shape()
+        .and_then(|shape| shape.mode_hunk())
+        .expect("executable mode hunk is present");
+    assert!(mode.is_executable());
+    assert!(!app.state().is_hunk_reviewed(&commit.change, &file.path, mode.id()));
     app.keys(["ljljr"]).await;
     assert_eq!(app.review_progress(), Progress::known(3, 3));
 }

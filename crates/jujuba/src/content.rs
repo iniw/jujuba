@@ -542,6 +542,11 @@ pub(crate) struct FileModeChange {
 }
 
 impl FileModeChange {
+    #[cfg(test)]
+    pub(crate) fn is_executable(self) -> bool {
+        self.executable
+    }
+
     pub(crate) fn id(self) -> HunkId {
         review::file_mode_hunk(self.executable)
     }

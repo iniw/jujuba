@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Event,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown},
+    models::{DiffItem, FilesLine, PaneModel, PathStep},
 };
 
 /// Whether the comments in view include an open, up-to-date text comment at `expected_path`:`expected_line`.
@@ -213,18 +213,9 @@ async fn a_rename_in_the_working_copy_shows_after_a_snapshot_and_takes_the_comme
     };
 
     let shows_renamed = |app: &TestApp, from: &str, to: &str| {
-        let diff = app.diff_pane();
-
-        matches!(
-            diff.header().shown,
-            Shown::File(file) if file.path.as_ref() == to && file.copied_from.map(AsRef::as_ref) == Some(from)
-        ) || diff.lines().any(|line| {
-            matches!(
-                line.item,
-                DiffItem::FileHeader { file, .. }
-                    if file.path.as_ref() == to && file.copied_from.map(AsRef::as_ref) == Some(from)
-            )
-        })
+        app.shown_file(to)
+            .and_then(|file| file.copy_source.as_ref())
+            .is_some_and(|source| source.path.as_ref() == from)
     };
 
     // The agent renames the file.

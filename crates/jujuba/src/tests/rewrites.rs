@@ -11,7 +11,8 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Event, HunkRef, Info, ListItem, Notice, ReviewTarget,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, StackLine},
+    content::ShapeBody,
+    models::{DiffItem, PaneModel, PathStep, StackLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -30,25 +31,22 @@ async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
     app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "EIGHTEEN"))
         .await;
 
-    let hunks = app
-        .diff_pane()
-        .lines()
-        .filter_map(|line| match line.item {
-            DiffItem::HunkHeader {
-                header, is_reviewed, ..
-            } => Some((header, is_reviewed)),
-            _ => None,
+    let commit = app.shown_commit().expect("a commit is shown");
+    let file = app.shown_file("f").expect("f is shown");
+    let ShapeBody::Text(shape) = &file.diff.shape().expect("f is diffed").body else {
+        panic!("expected text diff for f");
+    };
+    let hunks = shape
+        .hunks
+        .iter()
+        .map(|hunk| {
+            (
+                hunk.old_start,
+                app.state().is_hunk_reviewed(&commit.change, &file.path, hunk.id),
+            )
         })
         .collect_vec();
-    assert_eq!(hunks.len(), 2, "{hunks:?}");
-    assert!(
-        hunks[0].0.starts_with("@@ -1,5") && hunks[0].1 == Some(true),
-        "{hunks:?}"
-    );
-    assert!(
-        hunks[1].0.starts_with("@@ -15,") && hunks[1].1 == Some(false),
-        "{hunks:?}"
-    );
+    assert_eq!(hunks, [(LineNumber::new(1), true), (LineNumber::new(15), false)]);
     assert_eq!(app.review_progress(), Progress::known(1, 3));
 }
 
@@ -221,19 +219,11 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     repo.write("z.txt", "z\n");
     app.wait_until_state(|app| app.commit_progress("Y: add y") == Some(Progress::known(0, 3)))
         .await;
-    assert!(
-        app.files_pane()
-            .lines()
-            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "w.txt"))
-    );
+    assert!(app.shown_file("w.txt").is_some());
 
     // The older copy shows neither comment.
     app.keys(["j"]).await;
-    assert!(
-        app.files_pane()
-            .lines()
-            .any(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "x.txt"))
-    );
+    assert!(app.shown_file("x.txt").is_some());
     assert!(!app.diff_pane().lines().any(|line| {
         matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
     }));
@@ -552,15 +542,9 @@ async fn selected_divergent_copies_show_both_files() {
     app.resize(160, 30);
 
     app.keys(["vk"]).await;
-    let pane = app.files_pane();
-    assert_eq!(pane.header().shown.map(|shown| shown.count), Some(2));
-    let paths = pane
-        .lines()
-        .filter_map(|line| match line {
-            FilesLine::File { path, .. } => Some(path.as_ref()),
-            _ => None,
-        })
-        .collect_vec();
+    let commit = app.shown_commit().expect("combined commit is shown");
+    assert_eq!(commit.changes().len(), 2);
+    let paths = commit.files().iter().map(|file| file.path.as_ref()).collect_vec();
     assert_eq!(paths, ["w.txt", "x.txt"]);
 
     app.keys(["<esc>lr"]).await;

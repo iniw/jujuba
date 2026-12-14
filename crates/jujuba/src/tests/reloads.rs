@@ -15,7 +15,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Event, Info, Notice,
-    models::{DiffItem, PaneModel, PathStep, RowSides, SideLine},
+    models::{PaneModel, PathStep},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -353,15 +353,7 @@ async fn select_in_the_middle(app: &mut TestApp, text: &str) {
     .await;
 
     for _ in 0..200 {
-        if app.diff_pane().lines().any(|line| {
-            matches!(
-                line.item,
-                DiffItem::Rows {
-                    sides: RowSides::Inline(ref side),
-                    ..
-                } if side.is_selected && matches!(side.line, SideLine::Text(ref row) if row.text.contains(text))
-            )
-        }) {
+        if app.selected_line_text().is_some_and(|line| line.contains(text)) {
             break;
         }
 

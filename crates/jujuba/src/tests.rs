@@ -5,11 +5,14 @@
 //! Behaviour and appearance are tested on opposite sides of the [`crate::models`] boundary that separates
 //! [`crate::app`] from [`crate::view`].
 //!
-//! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on the app's data models
-//! through [`TestApp::selection`], [`TestApp::stack_pane`], [`TestApp::files_pane`], [`TestApp::diff_pane`],
-//! [`TestApp::list_panel`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::notice`] and
-//! [`TestApp::review_progress`]. Because those models carry identity, text, counts and state without glyphs or
-//! styling, visual changes do not break behaviour tests.
+//! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on domain data first
+//! through [`TestApp::selection`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::notice`],
+//! [`TestApp::review_progress`], [`TestApp::commit_progress`], [`TestApp::file_progress`],
+//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`], [`TestApp::list_panel`] items/header and
+//! [`TestApp::state`]. Pane projection models ([`TestApp::stack_pane`], [`TestApp::files_pane`], [`TestApp::diff_pane`]
+//! and [`TestApp::list_panel`] lines) are reserved for pane headers, viewport scrolling and tests that specifically
+//! check how rows, comments or split diffs project into a pane. Because neither layer carries glyphs or styling, visual
+//! changes do not break behaviour tests.
 //!
 //! Appearance tests sit on the other side of the boundary. Representative layouts live as `insta` snapshots of
 //! [`TestApp::screen`] in the `snapshots` submodule. When colour itself is the behaviour (such as syntax highlights,
@@ -406,8 +409,8 @@ impl TestApp {
     /// The app's state, as the last frame showed it. Every event that the test app handles draws a frame if the state
     /// changed.
     ///
-    /// Behaviour tests assert on this state through the data-model accessors below (see the [module docs](self)) rather
-    /// than on rendered [`Screen`] text.
+    /// Behaviour tests assert on this state directly or through the domain accessors below (see the [module docs](self))
+    /// rather than on rendered [`Screen`] text or pane `.lines()`.
     pub fn state(&self) -> &App {
         self.session.app()
     }
@@ -427,22 +430,25 @@ impl TestApp {
         self.state().review_progress()
     }
 
-    /// The data model of the stack pane, for behaviour assertions without depending on rendered layout.
+    /// The pane projection model of the stack pane, for header, scroll and row-placement checks (see the
+    /// [module docs](self)).
     pub fn stack_pane(&self) -> StackPane<'_> {
         StackPane::new(self.state())
     }
 
-    /// The data model of the files pane, for behaviour assertions without depending on rendered layout.
+    /// The pane projection model of the files pane, for header, scroll and row-placement checks (see the
+    /// [module docs](self)).
     pub fn files_pane(&self) -> FilesPane<'_> {
         FilesPane::new(self.state())
     }
 
-    /// The data model of the diff pane, for behaviour assertions without depending on rendered layout.
+    /// The pane projection model of the diff pane, for header, scroll and row-placement checks (see the
+    /// [module docs](self)).
     pub fn diff_pane(&self) -> DiffPane<'_> {
         DiffPane::new(self.state())
     }
 
-    /// The data model of the list panel, for behaviour assertions on unreviewed, comment and search lists.
+    /// The list panel model, for list headers, items, selection and row-placement checks (see the [module docs](self)).
     pub fn list_panel(&self) -> ListPanel<'_> {
         ListPanel::new(self.state())
     }
@@ -616,6 +622,50 @@ impl TestApp {
         })
     }
 
+    /// Whether the diff pane's shown entries include the commit's description.
+    #[cfg(test)]
+    pub(crate) fn diff_shows_description(&self) -> bool {
+        self.diff_shows_entry(|model| model.description().map(|_| 0))
+    }
+
+    /// The commit whose entries are listed: the position's commit, combined range, or evolution version.
+    #[cfg(test)]
+    pub(crate) fn shown_commit(&self) -> Option<&crate::commits::CommitModel> {
+        self.state().shown_commit().map(|(_, model)| model)
+    }
+
+    /// The file at `path` in [`shown_commit`](Self::shown_commit), if present.
+    #[cfg(test)]
+    pub(crate) fn shown_file(&self, path: &str) -> Option<&crate::commits::FileModel> {
+        self.shown_commit()?
+            .files()
+            .iter()
+            .find(|file| file.path.as_ref() == path)
+    }
+
+    /// The text of the currently selected diff line, if the selection head is on a loaded diff line.
+    #[cfg(test)]
+    pub(crate) fn selected_line_text(&self) -> Option<&str> {
+        let state = self.state();
+        let line = state.head_node();
+        if line.level() != outline::Level::Line {
+            return None;
+        }
+        let hunk = line.parent()?;
+        let (_, file) = state.document().file_of(hunk.parent()?)?;
+
+        Some(
+            file.full
+                .as_ref()?
+                .text
+                .as_ref()?
+                .diff
+                .hunk(hunk.index_in_parent())?
+                .row(line.index_in_parent())?
+                .text,
+        )
+    }
+
     /// All diff text lines that the diff pane shows, from both inline and split rows.
     pub fn diff_texts(&self) -> Vec<DiffText<'_>> {
         fn side_text(side: DiffSide<'_>) -> Option<DiffText<'_>> {
@@ -657,8 +707,8 @@ impl TestApp {
     /// Draws a frame and returns the rendered [`Screen`].
     ///
     /// Intended for appearance snapshots (as in the `snapshots` submodule) and for waiting on rendered output in
-    /// [`wait_for`](Self::wait_for); behaviour assertions belong on the data models such as [`selection`](Self::selection)
-    /// and [`diff_pane`](Self::diff_pane) (see the [module docs](self)).
+    /// [`wait_for`](Self::wait_for); behaviour assertions belong on domain accessors such as
+    /// [`selection`](Self::selection) and [`state`](Self::state) (see the [module docs](self)).
     pub fn screen(&mut self) -> Screen {
         self.draw();
 

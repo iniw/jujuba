@@ -7,7 +7,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Pane,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, Shown},
+    models::{PaneModel, PathStep, Shown},
 };
 
 /// A selection of several commits shows as one revision. The files pane lists only the files that the commits change
@@ -20,25 +20,14 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
 
     app.keys(["zg<esc>vj"]).await;
 
-    let files = app.files_pane();
-    assert_eq!(files.header().shown.map(|shown| shown.count), Some(2));
-    let rows = files
-        .lines()
-        .filter_map(|line| match line {
-            FilesLine::Folder { path, row, .. } => Some((path.as_ref(), row.progress)),
-            FilesLine::File { path, row, .. } => Some((path.as_ref(), row.progress)),
-            FilesLine::Description { .. } => Some(("description", None)),
-            FilesLine::Separator | FilesLine::Comment { .. } => None,
-        })
-        .collect_vec();
-    assert_eq!(
-        rows,
-        [
-            ("src", Some(Progress::known(0, 2))),
-            ("src/c.rs", Some(Progress::known(0, 1))),
-            ("src/lib.rs", Some(Progress::known(0, 1))),
-        ]
-    );
+    let commit = app.shown_commit().expect("combined commit is shown");
+    assert_eq!(commit.changes().len(), 2);
+    assert!(commit.description().is_none());
+    let paths = commit.files().iter().map(|file| file.path.as_ref()).collect_vec();
+    assert_eq!(paths, ["src/c.rs", "src/lib.rs"]);
+    assert_eq!(app.folder_progress("src"), Some(Progress::known(0, 2)));
+    assert_eq!(app.file_progress("src/c.rs"), Some(Progress::known(0, 1)));
+    assert_eq!(app.file_progress("src/lib.rs"), Some(Progress::known(0, 1)));
     // The files of the selection are those that the commits change together, from the trunk to the newest commit.
     let added = app
         .diff_texts()
@@ -72,12 +61,8 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     app.keys(["%l%l"]).await;
     assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(3));
     assert!(["m", "n", "o"].iter().all(|file| app.diff_shows_file(file)));
-    let diff = app.diff_pane();
-    assert_eq!(diff.header().shown, Shown::Files(3));
-    assert!(!diff.lines().any(|line| matches!(
-        line.item,
-        DiffItem::DescriptionHeader { .. } | DiffItem::DescriptionLine { .. } | DiffItem::DescriptionPlaceholder { .. }
-    )));
+    assert_eq!(app.diff_pane().header().shown, Shown::Files(3));
+    assert!(!app.diff_shows_description());
 
     // The hunks of `m`, `n` and `o`.
     assert_eq!(
