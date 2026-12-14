@@ -357,8 +357,6 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
                 Action::CycleDiffMode => Some(app.diff_mode().to_string()),
                 Action::CycleSplitMode => Some(options.split.to_string()),
                 Action::ToggleFileTree => Some(options.folds.layout().to_string()),
-                Action::ToggleFilesPane => Some(options.files_pane.to_string()),
-                Action::ToggleStackPane => Some(options.stack_pane.to_string()),
                 _ => None,
             };
             if let Some(value) = value {

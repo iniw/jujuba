@@ -342,8 +342,6 @@ impl App {
             unreviewed: lists::Unreviewed::default(),
             list_panel_rows: lists::ListPanelRows::default(),
             view_options: ViewOptions {
-                stack_pane: PaneVisibility::Shown,
-                files_pane: PaneVisibility::Shown,
                 split: SplitMode::Auto,
                 folds: outline::Folds::default(),
                 diff_mode: DiffMode::default(),
@@ -1146,14 +1144,6 @@ impl App {
                     FileLayout::Tree => FileLayout::Flat,
                 });
             }
-            Action::ToggleFilesPane => {
-                self.view_options.files_pane.toggle();
-                self.lay_out_panes();
-            }
-            Action::ToggleStackPane => {
-                self.view_options.stack_pane.toggle();
-                self.lay_out_panes();
-            }
 
             Action::Extend => self.start_extending(),
             Action::OpenMenu(menu) => self.modes.open_menu(menu),
@@ -1766,11 +1756,6 @@ impl keymap::TextInput for OverlayState {
 /// How the user arranged the panes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewOptions {
-    /// Whether the stack pane shows, with the list panel under it.
-    pub stack_pane: PaneVisibility,
-
-    pub files_pane: PaneVisibility,
-
     /// How the diff pane arranges the old and new lines.
     pub split: SplitMode,
 
@@ -1780,23 +1765,6 @@ pub struct ViewOptions {
 
     /// What the diff pane highlights within the changed lines of every file.
     pub diff_mode: DiffMode,
-}
-
-/// Whether a pane takes up space on the screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
-#[strum(serialize_all = "lowercase")]
-pub enum PaneVisibility {
-    Hidden,
-    Shown,
-}
-
-impl PaneVisibility {
-    fn toggle(&mut self) {
-        *self = match self {
-            Self::Hidden => Self::Shown,
-            Self::Shown => Self::Hidden,
-        };
-    }
 }
 
 /// How the diff pane arranges the old and new lines.

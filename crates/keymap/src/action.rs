@@ -257,14 +257,6 @@ pub enum Action {
     #[strum(message = "File layout")]
     ToggleFileTree,
 
-    /// Collapses or expands the files pane.
-    #[strum(message = "Files pane")]
-    ToggleFilesPane,
-
-    /// Collapses or expands the stack pane, with the list panel under it.
-    #[strum(message = "Stack pane")]
-    ToggleStackPane,
-
     /// Stops jujuba as ctrl-z stops a program in a shell, until the shell's `fg` continues it.
     #[strum(message = "Suspend")]
     Suspend,
@@ -310,7 +302,7 @@ impl Action {
             | Self::ToggleSearchKind => Group::Lists,
 
             Self::OpenView
-            | Self::OpenMenu(crate::Menu::Settings | crate::Menu::Panes)
+            | Self::OpenMenu(crate::Menu::Settings)
             | Self::OpenFolder
             | Self::CloseFolder
             | Self::OpenInEditor
@@ -324,9 +316,7 @@ impl Action {
             | Self::Align(_)
             | Self::CycleDiffMode
             | Self::CycleSplitMode
-            | Self::ToggleFileTree
-            | Self::ToggleFilesPane
-            | Self::ToggleStackPane => Group::View,
+            | Self::ToggleFileTree => Group::View,
 
             Self::Close
             | Self::StopExtending

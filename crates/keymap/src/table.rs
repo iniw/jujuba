@@ -26,11 +26,8 @@ pub enum Table {
     /// The keys of the comments menu, which act on the comments of the panes' selection.
     CommentsMenu,
 
-    /// The settings of the pane with the focus, and the panes menu.
+    /// The settings of the app.
     SettingsMenu,
-
-    /// The keys that show and hide the panes.
-    PanesMenu,
 
     /// The keys of every menu.
     Menus,
@@ -60,7 +57,6 @@ impl Table {
             Self::ListsMenu => LISTS_MENU,
             Self::CommentsMenu => COMMENTS_MENU,
             Self::SettingsMenu => SETTINGS_MENU,
-            Self::PanesMenu => PANES_MENU,
             Self::Menus => MENUS,
             Self::View => VIEW,
             Self::CommentEditor => COMMENT_EDITOR,
@@ -214,8 +210,6 @@ static COMMENTS_MENU: &[Binding] = &[
     Binding::new(Key::char('c'), &[Action::Comment]),
 ];
 
-/// A pane that hides can't keep its toggle in the settings, which only show the settings of the pane with the focus,
-/// so the settings open the panes menu.
 static SETTINGS_MENU: &[Binding] = &[
     Binding::new(Key::char('b'), &[Action::OpenPicker(Picker::Base)]),
     Binding::new(Key::char('h'), &[Action::OpenPicker(Picker::Head)]),
@@ -224,12 +218,6 @@ static SETTINGS_MENU: &[Binding] = &[
     Binding::new(Key::char('t'), &[Action::ToggleFileTree]),
     Binding::new(Key::char('d'), &[Action::CycleDiffMode]),
     Binding::new(Key::char('v'), &[Action::CycleSplitMode]),
-    Binding::new(Key::char('p'), &[Action::OpenMenu(Menu::Panes)]),
-];
-
-static PANES_MENU: &[Binding] = &[
-    Binding::new(Key::char('s'), &[Action::ToggleStackPane]),
-    Binding::new(Key::char('f'), &[Action::ToggleFilesPane]),
 ];
 
 static MENUS: &[Binding] = &[Binding::new(Key::plain(KeyCode::Esc), &[Action::Close])];

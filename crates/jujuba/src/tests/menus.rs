@@ -58,9 +58,9 @@ async fn the_keymaps_menu_lists_what_each_key_means_where_the_focus_is(
 
 /// The settings list only the settings of the pane with the focus, and the panes menu.
 #[rstest]
-#[case::stack_pane(&[], "b, h, B, w, p")]
-#[case::files_pane(&["l"], "t, p")]
-#[case::diff_pane(&["l", "l"], "d, v, p")]
+#[case::stack_pane(&[], "b, h, B, w")]
+#[case::files_pane(&["l"], "t")]
+#[case::diff_pane(&["l", "l"], "d, v")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_settings_list_those_of_the_pane_with_the_focus(#[case] keys: &[&str], #[case] settings: &str) {
     let repo = round_trips();

@@ -16,10 +16,7 @@ use ratatui::{
 use review::CommentId;
 
 use crate::{
-    app::{
-        App, CommentedRow, DocumentKey, Pane, PaneVisibility, Selection, TargetId, ViewOptions, document::Window,
-        selection::Scope,
-    },
+    app::{App, CommentedRow, DocumentKey, Pane, Selection, TargetId, document::Window, selection::Scope},
     commits::{CommitModel, Revision},
 };
 
@@ -36,16 +33,12 @@ pub(crate) struct Panes {
 }
 
 impl Panes {
-    /// The panes on a screen of `area`, of which `options` shows some. The diff pane takes the width that the stack
-    /// and files panes leave, and at least half of the screen's width, so that it has room to show the hunks side by
-    /// side.
-    pub(crate) fn new(area: Rect, options: &ViewOptions) -> Self {
+    /// The panes on a screen of `area`. The diff pane takes the width that the stack and files panes leave, and at
+    /// least half of the screen's width, so that it has room to show the hunks side by side.
+    pub(crate) fn new(area: Rect) -> Self {
         let [main, statusline] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 
-        let (stack, files) = (
-            STACK_PANE_WIDTH.of(options.stack_pane, main.width),
-            FILES_PANE_WIDTH.of(options.files_pane, main.width),
-        );
+        let (stack, files) = (STACK_PANE_WIDTH.of(main.width), FILES_PANE_WIDTH.of(main.width));
         // On a narrow screen, the stack and files panes shrink in proportion to their widths.
         let room = main.width / DIFF_PANE_MIN_SHARE;
         let (stack, files) = if stack + files > room {
@@ -112,12 +105,9 @@ struct SidePaneWidth {
 }
 
 impl SidePaneWidth {
-    /// The width of a pane with `visibility` on a screen of `screen_width` columns.
-    fn of(&self, visibility: PaneVisibility, screen_width: u16) -> u16 {
-        match visibility {
-            PaneVisibility::Hidden => 0,
-            PaneVisibility::Shown => (screen_width / self.screen_share).clamp(self.min, self.max),
-        }
+    /// The width of a pane on a screen of `screen_width` columns.
+    fn of(&self, screen_width: u16) -> u16 {
+        (screen_width / self.screen_share).clamp(self.min, self.max)
     }
 }
 
@@ -780,17 +770,16 @@ impl App {
     pub(crate) fn panes(&self) -> Panes {
         debug_assert_eq!(
             self.panes,
-            Panes::new(self.area(), &self.view_options),
-            "the areas are laid out again whenever the screen's size or the shown panes change"
+            Panes::new(self.area()),
+            "the areas are laid out again whenever the screen's size changes"
         );
 
         self.panes
     }
 
-    /// Lays out the areas of the panes again, after the screen's size or the shown panes changed, so that reading them
-    /// costs nothing.
+    /// Lays out the areas of the panes again, after the screen's size changed, so that reading them costs nothing.
     pub(super) fn lay_out_panes(&mut self) {
-        self.panes = Panes::new(self.area(), &self.view_options);
+        self.panes = Panes::new(self.area());
     }
 
     /// The current scroll positions.

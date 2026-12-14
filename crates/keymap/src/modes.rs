@@ -359,10 +359,8 @@ pub enum Menu {
     /// The actions on the comments of the tree's selection: writing one, yanking them and deleting them.
     Comments,
 
-    /// The settings of the pane with the focus.
+    /// The settings of the app.
     Settings,
-
-    Panes,
 }
 
 impl Menu {
@@ -373,7 +371,6 @@ impl Menu {
             Self::Lists => "Lists",
             Self::Comments => "Comments",
             Self::Settings => "Settings",
-            Self::Panes => "Panes",
         }
     }
 
@@ -384,7 +381,6 @@ impl Menu {
             Self::Lists => Some(Table::ListsMenu),
             Self::Comments => Some(Table::CommentsMenu),
             Self::Settings => Some(Table::SettingsMenu),
-            Self::Panes => Some(Table::PanesMenu),
         }
     }
 }

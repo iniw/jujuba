@@ -142,7 +142,7 @@ fn a_menu_opens_only_over_menus(#[case] open: fn(&mut Modes), #[case] open_modes
 #[case::unavailable(Pressed::Unavailable { key: Key::char('r'), actions: vec![ToggleReviewed] }, &[Mode::Tree])]
 #[case::unmapped(Pressed::Unmapped(Key::char('x')), &[Mode::Tree])]
 #[case::another_menu(
-    Pressed::Action(OpenMenu(Menu::Panes)),
+    Pressed::Action(OpenMenu(Menu::Settings)),
     &[Mode::Tree, Mode::Overlay(Overlay::Menu(Menu::Keymaps)), Mode::Overlay(Overlay::Menu(Menu::Settings))],
 )]
 #[case::close(
@@ -268,7 +268,7 @@ fn every_key_means_what_the_menus_say(
     #[values(
         |_: Action| true,
         |_: Action| false,
-        |action: Action| !matches!(action, OpenFolder | Parent | Leave | Close | OpenMenu(Menu::Panes) | OpenPicker(_)),
+        |action: Action| !matches!(action, OpenFolder | Parent | Leave | Close | OpenPicker(_)),
     )]
     applies: fn(Action) -> bool,
     #[values(
@@ -279,8 +279,8 @@ fn every_key_means_what_the_menus_say(
         |modes: &mut Modes| modes.open_menu(Menu::Comments),
         |modes: &mut Modes| modes.open_menu(Menu::Settings),
         |modes: &mut Modes| {
+            modes.open_menu(Menu::Keymaps);
             modes.open_menu(Menu::Settings);
-            modes.open_menu(Menu::Panes);
         },
     )]
     open: fn(&mut Modes),

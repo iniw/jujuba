@@ -32,7 +32,7 @@ impl App {
             | Action::StopExtending
             | Action::Close
             | Action::OpenView
-            | Action::OpenMenu(Menu::Keymaps | Menu::Lists | Menu::Panes)
+            | Action::OpenMenu(Menu::Keymaps | Menu::Lists)
             | Action::OpenList(_)
             | Action::RunSearch
             | Action::ToggleSearchKind
@@ -40,8 +40,6 @@ impl App {
             | Action::SaveComment
             | Action::InsertNewline
             | Action::Input(_)
-            | Action::ToggleFilesPane
-            | Action::ToggleStackPane
             | Action::Suspend
             | Action::Quit => Ok(()),
 
