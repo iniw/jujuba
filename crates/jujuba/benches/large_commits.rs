@@ -197,9 +197,7 @@ fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
                 harness.keys(["j"]).await;
             }
 
-            harness.keys(["cc"]).await;
-            harness.type_text(&format!("Comment {comment}.")).await;
-            harness.key(KeyCode::Enter).await;
+            harness.keys(["cc", &format!("Comment {comment}."), "<enter>"]).await;
         }
     });
 

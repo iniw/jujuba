@@ -176,20 +176,6 @@ impl TestApp {
         self.settle().await;
     }
 
-    /// Types `text` into the open text input, character by character, and waits until the app is idle.
-    pub async fn type_text(&mut self, text: &str) {
-        for character in text.chars() {
-            let code = if character == '\n' {
-                KeyCode::Enter
-            } else {
-                KeyCode::Char(character)
-            };
-            self.send_key(code, KeyModifiers::NONE);
-        }
-
-        self.settle().await;
-    }
-
     /// Clicks the first place on the screen that shows `text`, and waits until the app is idle.
     ///
     /// # Panics
@@ -636,9 +622,7 @@ impl TestApp {
 
     /// Writes the comment `body` on the selection.
     pub async fn write_comment(&mut self, body: &str) {
-        self.keys(["cc"]).await;
-        self.type_text(body).await;
-        self.keys(["<enter>"]).await;
+        self.keys(["cc", body, "<enter>"]).await;
     }
 
     /// Closes this session and starts a new one in the workspace at `root`, with the state directory `state_dir` where

@@ -63,8 +63,7 @@ async fn every_pane_draws_at_any_size_down_to_one_cell() {
         draw_all_sizes(&mut app);
     }
 
-    app.keys(["cc"]).await;
-    app.type_text("a comment").await;
+    app.keys(["cc", "a comment"]).await;
     draw_all_sizes(&mut app);
     app.keys(["<enter>"]).await;
 

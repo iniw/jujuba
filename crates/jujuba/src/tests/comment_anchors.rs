@@ -535,8 +535,7 @@ async fn a_new_comment_can_have_one_target_already_outdated_at_the_head() {
             .any(|row| row.contains("Comment") && row.contains("Outdated")),
         "{screen}"
     );
-    app.type_text("These outputs should agree.").await;
-    app.keys(["<enter>sccy"]).await;
+    app.keys(["These outputs should agree.", "<enter>sccy"]).await;
     assert_eq!(
         app.session
             .app

@@ -243,9 +243,7 @@ async fn ctrl_z_suspends_from_the_panes_and_from_the_comment_editor() {
     assert_eq!(app.suspensions(), 1);
     assert_eq!(app.selection(), selected);
 
-    app.keys(["cc"]).await;
-    app.type_text("Draft").await;
-    app.keys(["<c-z>"]).await;
+    app.keys(["cc", "Draft", "<c-z>"]).await;
     assert_eq!(app.suspensions(), 2);
     let editor = app.comment_editor().expect("the comment editor stays open");
     assert_eq!(editor.textarea.lines(), ["Draft"]);
