@@ -322,67 +322,148 @@ pub const MATCH_BACKGROUND: Color = Color::Yellow;
 /// The colour of the bar of the comment that the next `cd` deletes.
 pub const NEXT_DELETED_COMMENT_COLOR: Color = Color::LightYellow;
 
-/// Draws the panel of `menu`, the innermost menu, or of view mode if `None`, with its keys, above the right end of the
-/// statusline. The keys that don't fit the height of the screen continue in another column.
+/// Draws the panel of `menu`, the innermost menu, or of view mode if `None`, with its categorized sections and keys,
+/// above the right end of the statusline. Sections that don't fit the height of the screen continue in another column
+/// without splitting a section header from its rows.
 fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
     let applies = |action| app.applies(action);
-    let (overlay, name, rows) = match menu {
+    let (overlay, name, sections) = match menu {
         Some(menu) => (
             Overlay::Menu(menu),
             menu.label(),
-            app.modes().menu_rows(menu, app.is_extending(), applies),
+            app.modes().menu_sections(menu, app.is_extending(), applies),
         ),
-        None => (Overlay::View, "View", Table::View.rows(applies)),
+        None => (Overlay::View, "View", Table::View.sections(applies)),
     };
 
-    // The keys of a row are joined by a muted comma, such as `j, down`.
-    let keys_width = |row: &MenuRow| row.keys.iter().map(|key| key.to_string().width() + 2).sum::<usize>() - 2;
-    let key_width = rows.iter().map(keys_width).max().unwrap_or(0);
-    let cells = rows
+    // Format each row's keys once so measuring and rendering reuse the same strings.
+    let key_strings: Vec<Vec<(Vec<String>, usize)>> = sections
         .iter()
-        .map(|row| {
-            let mut spans = vec![Span::raw(" ")];
-            for (index, key) in row.keys.iter().enumerate() {
-                if index > 0 {
-                    spans.push(Span::styled(", ", theme::DIM));
-                }
-
-                spans.push(Span::raw(key.to_string()));
-            }
-
-            spans.push(Span::raw(" ".repeat(key_width - keys_width(row) + 2)));
-            spans.push(Span::raw(row.label()));
-            let options = app.view_options();
-            let value = match row.action {
-                Action::CycleDiffMode => Some(app.diff_mode().to_string()),
-                Action::CycleSplitMode => Some(options.split.to_string()),
-                Action::ToggleFileTree => Some(options.folds.layout().to_string()),
-                _ => None,
-            };
-            if let Some(value) = value {
-                spans.push(Span::styled(format!(" · {value}"), theme::DIM));
-            }
-
-            Line::from(spans)
+        .map(|section| {
+            section
+                .rows
+                .iter()
+                .map(|row| {
+                    let names = row.keys.iter().map(ToString::to_string).collect_vec();
+                    let width = names
+                        .iter()
+                        .map(|name| name.width() + 2)
+                        .sum::<usize>()
+                        .saturating_sub(2);
+                    (names, width)
+                })
+                .collect_vec()
         })
         .collect_vec();
-    let cell_width = cells.iter().map(Line::width).max().unwrap_or(0);
-    // The panel's borders and the statusline take three rows.
-    let height = usize::from(frame.area().height.saturating_sub(3)).clamp(1, cells.len().max(1));
-    let lines = (0..height)
-        .map(|row| {
-            let mut line = Line::default();
-            for cell in cells.iter().skip(row).step_by(height) {
-                if line.width() > 0 {
-                    line.push_span(" ".repeat(cell_width + 1 - line.width() % (cell_width + 1)));
-                }
+    let key_width = key_strings.iter().flatten().map(|(_, width)| *width).max().unwrap_or(0);
 
-                line.extend(cell.spans.iter().cloned());
+    let format_row = |row: &MenuRow, (names, width): (Vec<String>, usize)| {
+        let mut spans = vec![Span::raw(" ")];
+        let text_style = if row.available { Style::new() } else { theme::DIM };
+
+        for (index, name) in names.into_iter().enumerate() {
+            if index > 0 {
+                spans.push(Span::styled(", ", theme::DIM));
             }
 
+            spans.push(Span::styled(name, text_style));
+        }
+
+        spans.push(Span::raw(" ".repeat(key_width - width + 2)));
+        spans.push(Span::styled(row.label(), text_style));
+
+        let options = app.view_options();
+        let value = match row.action {
+            Action::CycleDiffMode => Some(app.diff_mode().to_string()),
+            Action::CycleSplitMode => Some(options.split.to_string()),
+            Action::ToggleFileTree => Some(options.folds.layout().to_string()),
+            _ => None,
+        };
+        if let Some(value) = value {
+            spans.push(Span::styled(format!(" · {value}"), theme::DIM));
+        }
+
+        Line::from(spans)
+    };
+
+    let formatted_sections = sections
+        .iter()
+        .zip(key_strings)
+        .map(|(section, section_keys)| {
+            let rows = section
+                .rows
+                .iter()
+                .zip(section_keys)
+                .map(|(row, keys)| format_row(row, keys))
+                .collect_vec();
+            (section.title, rows)
+        })
+        .collect_vec();
+    let cell_width = formatted_sections
+        .iter()
+        .flat_map(|(title, rows)| rows.iter().map(Line::width).chain(title.map(|t| 1 + t.width() + 2)))
+        .max()
+        .unwrap_or(0);
+
+    let format_header = |title: &'static str| {
+        let rule_width = cell_width.saturating_sub(1 + title.width() + 1).max(1);
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(title, theme::DIM),
+            Span::raw(" "),
+            Span::styled("─".repeat(rule_width), theme::BORDER),
+        ])
+    };
+
+    // The panel's borders and the statusline take three rows.
+    let max_height = usize::from(frame.area().height.saturating_sub(3)).max(1);
+    let mut columns: Vec<Vec<Line<'_>>> = vec![Vec::new()];
+
+    for (title, rows) in formatted_sections {
+        let section_len = rows.len() + usize::from(title.is_some());
+        let current_len = columns.last().map_or(0, Vec::len);
+
+        // Keep a whole section in one column when it fits in a column, and never orphan a header on the last row.
+        if current_len > 0
+            && ((section_len <= max_height && current_len + section_len > max_height)
+                || (title.is_some() && current_len + 2 > max_height))
+        {
+            columns.push(Vec::new());
+        }
+
+        if let Some(title) = title {
+            columns
+                .last_mut()
+                .expect("columns is non-empty")
+                .push(format_header(title));
+        }
+
+        for row in rows {
+            if columns.last().expect("columns is non-empty").len() >= max_height {
+                columns.push(Vec::new());
+            }
+            columns.last_mut().expect("columns is non-empty").push(row);
+        }
+    }
+
+    let height = columns.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let column_stride = cell_width + 2;
+    let lines = (0..height)
+        .map(|row_index| {
+            let mut line = Line::default();
+            for (col_index, column) in columns.iter_mut().enumerate() {
+                if let Some(cell) = column.get_mut(row_index) {
+                    let target_x = col_index * column_stride;
+                    if line.width() < target_x {
+                        line.push_span(" ".repeat(target_x - line.width()));
+                    }
+                    line.extend(std::mem::take(&mut cell.spans));
+                }
+            }
             line
         })
         .collect_vec();
+
     // The body leaves a column after the longest line, as before the first.
     let width = lines.iter().map(Line::width).max().unwrap_or(0) + 1;
     let placement = Placement::Corner {
@@ -580,7 +661,7 @@ fn draw_open_picker(app: &App, picker: &PickerState, frame: &mut Frame) {
 
 /// The hints at the end of the input's header, with the first key and label of each action, such as `esc Close`.
 fn hints(app: &App, input: Input) -> impl Iterator<Item = Field> {
-    input.hints(|action| app.applies(action)).into_iter().map(|row| {
+    input.hints(|action| app.applies(action)).map(|row| {
         Field::new(
             Kind::Hint,
             vec![(format!("{} {}", row.keys[0], row.label()), theme::DIM)],

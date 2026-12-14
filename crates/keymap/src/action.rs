@@ -144,7 +144,7 @@ pub enum Action {
     ///
     /// It is an action of its own rather than [`Close`](Self::Close), because the `?` menu lists the extend keys with
     /// this action, and a key that means [`Close`](Self::Close) there would close the `?` menu instead.
-    #[strum(message = "Close")]
+    #[strum(message = "Stop extending")]
     StopExtending,
 
     /// Leaves the innermost list. Over another list, that list takes the keys and selects the item at its cursor again.
@@ -253,7 +253,7 @@ pub enum Action {
 }
 
 impl Action {
-    /// The group of the action, by which the `?` menu orders its rows.
+    /// The category of the action in the `?` keymaps menu.
     pub fn group(self) -> Group {
         match self {
             Self::Next
@@ -266,34 +266,35 @@ impl Action {
             | Self::Last
             | Self::SelectLevel
             | Self::MoveHalfPage(_)
-            | Self::Extend => Group::Moving,
+            | Self::Extend
+            | Self::StopExtending
+            | Self::OpenFolder
+            | Self::GoToItems
+            | Self::CloseFolder => Group::Movement,
 
-            Self::ToggleReviewed | Self::Undo | Self::Redo | Self::OpenPicker(_) => Group::Reviewing,
-
-            Self::OpenMenu(crate::Menu::Comments)
+            Self::ToggleReviewed
+            | Self::Undo
+            | Self::Redo
+            | Self::OpenMenu(crate::Menu::Comments)
             | Self::Comment
             | Self::EditComment
             | Self::YankComments
             | Self::DeleteComment
             | Self::SaveComment
-            | Self::InsertNewline => Group::Comments,
+            | Self::InsertNewline
+            | Self::OpenInEditor => Group::Review,
+
+            Self::OlderVersion | Self::NewerVersion | Self::ReviewedVersion | Self::FullCommit => Group::Versions,
 
             Self::OpenMenu(crate::Menu::Lists)
             | Self::OpenList(_)
-            | Self::GoToItems
             | Self::OpenSearchPrompt
             | Self::RunSearch
             | Self::ToggleSearchKind => Group::Lists,
 
             Self::OpenView
             | Self::OpenMenu(crate::Menu::Settings)
-            | Self::OpenFolder
-            | Self::CloseFolder
-            | Self::OpenInEditor
-            | Self::OlderVersion
-            | Self::NewerVersion
-            | Self::ReviewedVersion
-            | Self::FullCommit
+            | Self::OpenPicker(_)
             | Self::ScrollRows(_)
             | Self::ScrollColumns(_)
             | Self::ScrollPage(_)
@@ -303,7 +304,6 @@ impl Action {
             | Self::ToggleFileTree => Group::View,
 
             Self::Close
-            | Self::StopExtending
             | Self::Leave
             | Self::OpenMenu(crate::Menu::Keymaps)
             | Self::Pick
@@ -311,20 +311,6 @@ impl Action {
             | Self::Suspend
             | Self::Quit => Group::General,
         }
-    }
-
-    /// Where the `?` menu lists the action: the actions by group, then the keys that open more keys, which are the
-    /// menus and view mode, by group, so that they read as one block, then the other general actions, such as
-    /// suspending, and quitting last.
-    pub(crate) fn keymaps_place(self) -> (u8, Group) {
-        let block = match (self, self.group()) {
-            (Self::OpenMenu(_) | Self::OpenView, _) => 1,
-            (Self::Quit, _) => 3,
-            (_, Group::General) => 2,
-            _ => 0,
-        };
-
-        (block, self.group())
     }
 }
 
@@ -355,23 +341,31 @@ pub enum Alignment {
     Bottom,
 }
 
-/// A kind of action, in the order in which the `?` menu lists them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// A category of actions in the `?` keymaps menu, in the order in which its sections appear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
 pub enum Group {
     /// Moving the selection, or the cursor of a list.
-    Moving,
+    Movement,
 
-    /// Marking what is reviewed, undoing it, and choosing what to review.
-    Reviewing,
+    /// Marking what is reviewed, undoing it, commenting, and opening in `$EDITOR`.
+    Review,
 
-    Comments,
+    /// Walking the evolution versions of a commit.
+    Versions,
 
     /// The lists and the search.
     Lists,
 
-    /// What the panes show and how.
+    /// Scrolling, view options, and settings.
     View,
 
-    /// Closing, the `?` menu and quitting.
+    /// Closing, the `?` menu, suspending, and quitting.
     General,
+}
+
+impl Group {
+    /// The heading that the `?` menu draws above the section's rows.
+    pub fn title(self) -> &'static str {
+        self.into()
+    }
 }

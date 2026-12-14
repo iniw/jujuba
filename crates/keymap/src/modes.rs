@@ -6,7 +6,7 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use itertools::{Either, Itertools as _};
 
-use crate::{Action, Binding, Key, MenuRow, Table};
+use crate::{Action, Binding, Key, MenuRow, MenuSection, Table};
 
 #[cfg(test)]
 mod tests;
@@ -102,19 +102,31 @@ impl<L, T: TextInput> ModeStack<L, T> {
             .find_map(|binding| binding.action(&applies))
     }
 
-    /// The rows that the panel of `menu` lists, one per action, where `extending` says whether movements currently
-    /// extend the selection and `applies` says which actions apply. A menu lists its own keys in the order of its
-    /// table, and the `?` menu lists every key of the modes under it, with what the key means there, with the keys that
-    /// open more keys together before the general ones, and quitting last.
-    pub fn menu_rows(&self, menu: Menu, extending: bool, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
+    /// The categorized sections that the panel of `menu` lists, where `extending` says whether movements currently
+    /// extend the selection and `applies` says which actions apply. The `?` menu lists every key of the modes under it
+    /// grouped by [`Group`](crate::Group) (with quitting last in General), and unavailable keys remain listed with
+    /// `available: false` so they stay discoverable.
+    pub fn menu_sections(&self, menu: Menu, extending: bool, applies: impl Fn(Action) -> bool) -> Vec<MenuSection> {
         let Some(table) = menu.table() else {
             let mut rows = MenuRow::rows(self.tables_under_overlay(extending).flat_map(Table::bindings), applies);
-            // A stable sort keeps the order of the tables in each group.
-            rows.sort_by_key(|row| row.action.keymaps_place());
-            return rows;
+            // A stable sort keeps the order of the tables in each category, with quitting last in General.
+            rows.sort_by_key(|row| (row.action.group(), row.action == Action::Quit));
+            return MenuSection::group_by(rows, |action| action.group().title());
         };
 
-        table.rows(applies)
+        table.sections(applies)
+    }
+
+    /// All rows of [`menu_sections`](Self::menu_sections) in order.
+    pub fn menu_rows(
+        &self,
+        menu: Menu,
+        extending: bool,
+        applies: impl Fn(Action) -> bool,
+    ) -> impl Iterator<Item = MenuRow> {
+        self.menu_sections(menu, extending, applies)
+            .into_iter()
+            .flat_map(|section| section.rows)
     }
 
     /// Opens `menu` over the open menus, unless it is open already. A menu opens only over menus, because view mode
@@ -439,11 +451,11 @@ pub enum Input {
 }
 
 impl Input {
-    /// The bindings that the input's header shows. It omits suspend, which works in every mode.
-    pub fn hints(self, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
-        MenuRow::rows(self.tables().into_iter().flat_map(Table::bindings), |action| {
-            action != Action::Suspend && applies(action)
-        })
+    /// The bindings that the input's header shows. It omits unavailable actions and suspend, which works in every mode.
+    pub fn hints(self, applies: impl Fn(Action) -> bool) -> impl Iterator<Item = MenuRow> {
+        MenuRow::rows(self.tables().into_iter().flat_map(Table::bindings), applies)
+            .into_iter()
+            .filter(|row| row.available && row.action != Action::Suspend)
     }
 
     fn tables(self) -> [Table; 2] {

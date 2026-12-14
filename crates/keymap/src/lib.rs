@@ -7,7 +7,7 @@
 pub use action::{Action, Alignment, Group, VerticalDirection};
 pub use key::Key;
 pub use modes::{Focus, Input, ListKind, Menu, Mode, ModeStack, Overlay, Picker, Pressed, TextInput};
-pub use table::{Binding, MenuRow, Table};
+pub use table::{Binding, MenuRow, MenuSection, Table};
 
 mod action;
 mod key;

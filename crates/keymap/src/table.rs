@@ -11,8 +11,9 @@ mod tests;
 /// A table of [`Binding`]s: the keys of a mode, or keys that several modes share.
 ///
 /// A mode looks a key up in its tables in order, as [`ModeStack`](crate::ModeStack) lists them, and the key means the
-/// first of its actions that applies in the app's state. So the menus and the hints leave out a key whose actions
-/// don't apply, and pressing it is [`Unavailable`](crate::Pressed::Unavailable).
+/// first of its actions that applies in the app's state. Pressing a key whose actions don't apply is
+/// [`Unavailable`](crate::Pressed::Unavailable); input hints leave such keys out, while menus keep them visible with
+/// `available: false` so they stay discoverable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumIter)]
 pub enum Table {
     /// The keys of the panes and of the lists, which share the movements and act on what the keys move.
@@ -67,9 +68,29 @@ impl Table {
         }
     }
 
-    /// The rows of the table's panel, one per action that applies, in the order of the table.
+    /// The rows of the table's panel, one per bound action, in the order of the table.
     pub fn rows(self, applies: impl Fn(Action) -> bool) -> Vec<MenuRow> {
         MenuRow::rows(self.bindings(), applies)
+    }
+
+    /// The categorized sections of the table's panel. Larger tables (`SettingsMenu` and `View`) group their rows under
+    /// headings; smaller tables return one unnamed section.
+    pub fn sections(self, applies: impl Fn(Action) -> bool) -> Vec<MenuSection> {
+        let rows = self.rows(applies);
+
+        match self {
+            Self::SettingsMenu => MenuSection::group_by(rows, |action| match action {
+                Action::OpenPicker(_) => "Range",
+                _ => "Display",
+            }),
+            Self::View => MenuSection::group_by(rows, |action| match action {
+                Action::ScrollRows(_) | Action::ScrollColumns(_) | Action::ScrollPage(_) => "Scroll",
+                Action::MoveHalfPage(_) | Action::First | Action::Last => "Move",
+                Action::Align(_) => "Align",
+                _ => "General",
+            }),
+            _ => vec![MenuSection { title: None, rows }],
+        }
     }
 }
 
@@ -93,6 +114,34 @@ impl Binding {
     }
 }
 
+/// A categorized group of [`MenuRow`]s in a menu panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuSection {
+    /// The heading drawn with a horizontal separator above the rows, or `None` for small ungrouped menus.
+    pub title: Option<&'static str>,
+
+    pub rows: Vec<MenuRow>,
+}
+
+impl MenuSection {
+    /// Groups consecutive `rows` that share the heading returned by `title`, keeping their order.
+    pub(crate) fn group_by(rows: Vec<MenuRow>, title: impl Fn(Action) -> &'static str) -> Vec<Self> {
+        let mut sections: Vec<Self> = Vec::new();
+        for row in rows {
+            let heading = title(row.action);
+            match sections.last_mut() {
+                Some(section) if section.title == Some(heading) => section.rows.push(row),
+                _ => sections.push(Self {
+                    title: Some(heading),
+                    rows: vec![row],
+                }),
+            }
+        }
+
+        sections
+    }
+}
+
 /// A row of a menu or of the hints of a text input: an action and the keys that mean it, such as `j` and `down` for
 /// [`Action::Next`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +150,10 @@ pub struct MenuRow {
     pub keys: Vec<Key>,
 
     pub action: Action,
+
+    /// Whether the action currently applies in the app's state. Unavailable rows still appear in menus so keys stay
+    /// discoverable, and the view draws them dimmed.
+    pub available: bool,
 }
 
 impl MenuRow {
@@ -132,26 +185,39 @@ impl MenuRow {
         }
     }
 
-    /// The rows of `bindings`, one per action that a key means, in the order of `bindings`. A key means the first of
-    /// the actions of its first binding that `applies` accepts, as [`ModeStack`](crate::ModeStack) looks it up, and a
-    /// key that means nothing has no row.
+    /// The rows of `bindings`, one per action, in the order of `bindings`. Each bound key resolves to the first of its
+    /// actions that `applies` accepts across all tables (`available: true`), or else falls back to the first action of
+    /// its first binding (`available: false`) so unavailable keys remain visible in menus.
     pub(crate) fn rows<'a>(
         bindings: impl IntoIterator<Item = &'a Binding>,
         applies: impl Fn(Action) -> bool,
     ) -> Vec<Self> {
+        let bindings: Vec<&'a Binding> = bindings.into_iter().collect();
         let mut rows: Vec<Self> = Vec::new();
-        for binding in bindings {
-            if rows.iter().any(|row| row.keys.contains(&binding.key)) {
+        let mut seen_keys: Vec<Key> = Vec::new();
+
+        for binding in &bindings {
+            if seen_keys.contains(&binding.key) {
                 continue;
             }
-            let Some(action) = binding.action(&applies) else {
+            seen_keys.push(binding.key);
+
+            let resolved = bindings
+                .iter()
+                .filter(|candidate| candidate.key == binding.key)
+                .find_map(|candidate| candidate.action(&applies))
+                .map(|action| (action, true))
+                .or_else(|| binding.actions.first().copied().map(|action| (action, false)));
+            let Some((action, available)) = resolved else {
                 continue;
             };
+
             match rows.iter_mut().find(|row| row.action == action) {
                 Some(row) => row.keys.push(binding.key),
                 None => rows.push(Self {
                     keys: vec![binding.key],
                     action,
+                    available,
                 }),
             }
         }
@@ -230,8 +296,6 @@ static VIEW: &[Binding] = &[
     Binding::new(Key::char('K'), &[Action::ScrollRows(-5)]),
     Binding::new(Key::char('H'), &[Action::ScrollColumns(-8)]),
     Binding::new(Key::char('L'), &[Action::ScrollColumns(8)]),
-    Binding::new(Key::char('d'), &[Action::MoveHalfPage(VerticalDirection::Down)]),
-    Binding::new(Key::char('u'), &[Action::MoveHalfPage(VerticalDirection::Up)]),
     Binding::new(
         Key::plain(KeyCode::PageDown),
         &[Action::ScrollPage(VerticalDirection::Down)],
@@ -240,6 +304,8 @@ static VIEW: &[Binding] = &[
         Key::plain(KeyCode::PageUp),
         &[Action::ScrollPage(VerticalDirection::Up)],
     ),
+    Binding::new(Key::char('d'), &[Action::MoveHalfPage(VerticalDirection::Down)]),
+    Binding::new(Key::char('u'), &[Action::MoveHalfPage(VerticalDirection::Up)]),
     Binding::new(Key::char('g'), &[Action::First]),
     Binding::new(Key::char('e'), &[Action::Last]),
     Binding::new(Key::char('t'), &[Action::Align(Alignment::Top)]),

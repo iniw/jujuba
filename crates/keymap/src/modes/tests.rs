@@ -1,3 +1,5 @@
+use std::assert_matches;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, ModifierKeyCode};
 use itertools::Itertools;
 use rstest::rstest;
@@ -47,10 +49,14 @@ fn key_event(name: &str) -> KeyEvent {
     KeyEvent::new(code, modifiers)
 }
 
-/// The keys of `rows` in the notation of the menus, with the action of each.
-fn keys_of(rows: &[crate::MenuRow]) -> Vec<(String, Action)> {
-    rows.iter()
-        .flat_map(|row| row.keys.iter().map(|key| (key.to_string(), row.action)))
+/// The keys of `rows` in the notation of the menus, with the action and availability of each.
+fn keys_of(rows: impl IntoIterator<Item = crate::MenuRow>) -> Vec<(String, Action, bool)> {
+    rows.into_iter()
+        .flat_map(|row| {
+            row.keys
+                .into_iter()
+                .map(move |key| (key.to_string(), row.action, row.available))
+        })
         .collect()
 }
 
@@ -306,15 +312,15 @@ fn every_key_means_what_the_menus_say(
         _ => None,
     };
     let listed = match menu {
-        Some(menu) => keys_of(&modes.menu_rows(menu, extending, applies)),
+        Some(menu) => keys_of(modes.menu_rows(menu, extending, applies)),
         None => {
             let mut keymaps = modes.clone();
             keymaps.open_menu(Menu::Keymaps);
 
-            keys_of(&keymaps.menu_rows(Menu::Keymaps, extending, applies))
+            keys_of(keymaps.menu_rows(Menu::Keymaps, extending, applies))
         }
     };
-    assert!(listed.iter().map(|(key, _)| key).all_unique(), "{listed:?}");
+    assert!(listed.iter().map(|(key, _, _)| key).all_unique(), "{listed:?}");
 
     for event in characters.chain(ctrl_characters).chain(named) {
         let key = Key::from(event);
@@ -323,8 +329,12 @@ fn every_key_means_what_the_menus_say(
             "`{key}` in {:?} (extending={extending}): {pressed:?}",
             modes.iter().collect_vec()
         );
-        let expected = match listed.iter().find(|(listed, _)| *listed == key.to_string()) {
-            Some(&(_, action)) => action,
+        let expected = match listed.iter().find(|(listed, _, _)| *listed == key.to_string()) {
+            Some(&(_, action, true)) => action,
+            Some(&(_, _, false)) => {
+                assert_matches!(pressed, Some(Pressed::Unavailable { .. }), "{context}");
+                continue;
+            }
             None if menu.is_some() && event.code == KeyCode::Esc && applies(Close) => Close,
             None if menu.is_some() && key == Key::ctrl('c') && applies(Quit) => Quit,
             None if menu.is_some() && key == Key::ctrl('z') && applies(Suspend) => Suspend,
