@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT change_id AS \"change_id!: String\" FROM description_marks UNION SELECT change_id FROM hunk_marks",
+  "query": "SELECT change_id AS \"change_id!: String\" FROM description_marks\n            UNION SELECT change_id FROM hunk_marks\n            UNION SELECT value FROM (SELECT DISTINCT change_ids FROM combined_hunk_marks), json_each(change_ids)",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "7fdd7b31e285fe6d170cb5acbf17150f5ce019487f4254b7cd5cbac388d978bb"
+  "hash": "6117b3207228539c26ab216daa5881663dd1dab9ce7c6175e77cfc6e5e895936"
 }

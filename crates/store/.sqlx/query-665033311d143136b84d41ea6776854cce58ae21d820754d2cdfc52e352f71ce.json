@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT change_ids, path, group_concat(hex(hunk), '') AS \"hunks!: String\" FROM combined_hunk_marks\n            GROUP BY change_ids, path ORDER BY change_ids, path",
+  "describe": {
+    "columns": [
+      {
+        "name": "change_ids",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "combined_hunk_marks",
+            "name": "change_ids"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "combined_hunk_marks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "hunks!: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "665033311d143136b84d41ea6776854cce58ae21d820754d2cdfc52e352f71ce"
+}

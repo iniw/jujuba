@@ -4,8 +4,8 @@ use futures::future::try_join_all;
 use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use review::{
-    Anchor, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, DescriptionHash,
-    FileMarks, Marks, ReviewedVersion, TextLevel, TextVersion,
+    Anchor, Body, ChangeGroup, ChangeMarks, ChangeRange, CombinedMarks, Comment, CommentId, CommentTarget,
+    CommentTargets, DescriptionHash, FileMarks, Marks, ReviewedVersion, TextLevel, TextVersion,
 };
 use sqlx::{Connection, SqliteConnection};
 use tempfile::TempDir;
@@ -555,4 +555,45 @@ async fn the_reviewed_version_can_be_forgotten_and_the_marks_stay() {
         reviewed.is_hunk_reviewed(&repo_path("src/main.rs"), 1),
         "the marks stay"
     );
+}
+
+#[tokio::test]
+async fn combined_marks_round_trip_and_appear_in_marked_changes() {
+    let directory = TempDir::new().unwrap();
+    let other = ChangeId::from("vrmnkxqzlpwtsoyuvrmnkxqzlpwtsoyu");
+    let group = ChangeGroup::new([change(), other.clone()]).unwrap();
+    let path = repo_path("src/main.rs");
+
+    let store = store_in(&directory).await.unwrap();
+    drop(store.write(Write::CombinedMarks {
+        marks: vec![CombinedMarks {
+            group: group.clone(),
+            files: vec![FileMarks {
+                path: path.clone(),
+                hunks: vec![1, 2, u128::MAX],
+            }],
+        }],
+        set: true,
+    }));
+    drop(store.write(Write::CombinedMarks {
+        marks: vec![CombinedMarks {
+            group: group.clone(),
+            files: vec![FileMarks {
+                path: path.clone(),
+                hunks: vec![1],
+            }],
+        }],
+        set: false,
+    }));
+    store.close().await;
+
+    let store = store_in(&directory).await.unwrap();
+    let mut marks = Marks::default();
+    marks.load_combined(store.combined_marks().await.unwrap());
+    assert!(!marks.is_combined_hunk_reviewed(&group, &path, 1));
+    assert!(marks.is_combined_hunk_reviewed(&group, &path, 2));
+    assert!(marks.is_combined_hunk_reviewed(&group, &path, u128::MAX));
+
+    let marked: Vec<ChangeId> = store.marked_changes().await.unwrap().sorted().collect();
+    assert_eq!(marked, [change(), other].into_iter().sorted().collect_vec());
 }

@@ -246,7 +246,11 @@ impl<'a> Review<'a> {
             let (removed, kept): (Vec<_>, Vec<_>) = selection
                 .iter()
                 .map(|selected| {
-                    let Unmarking { removed, kept } = marks.unmarking(selected);
+                    let Unmarking {
+                        removed,
+                        removed_combined: _,
+                        kept,
+                    } = marks.unmarking(selected);
 
                     (removed, kept)
                 })

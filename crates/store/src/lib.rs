@@ -1,9 +1,10 @@
 //! Persists the review in a SQLite database: the marks, the version of each change that the user last reviewed, and the
 //! comments.
 //!
-//! Review rows belong to individual changes and are written only in response to user actions. The store never prunes
-//! rows for commits that left the stack or were abandoned, because jj operations such as `jj undo` or `jj op restore`
-//! can restore abandoned commits at any time, bringing those marks and comments back into view.
+//! Review rows belong to individual changes or groups of changes (`ChangeGroup` for combined hunk marks, `ChangeRange`
+//! for comments) and are written only in response to user actions. The store never prunes rows for commits that left
+//! the stack or were abandoned, because jj operations such as `jj undo` or `jj op restore` can restore abandoned
+//! commits at any time, bringing those marks and comments back into view.
 //!
 //! All the workspaces of a repository share one database, so several instances of the app may use it at the same time.
 //! The database is in WAL mode, so that reads don't wait for writes. The app keeps the review in memory, and for each
@@ -26,8 +27,8 @@ use std::{
 use itertools::Itertools as _;
 use model::{ChangeId, CommitId, LineNumber, RepoPath, TextPosition};
 use review::{
-    Anchor, AnchorError, Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets,
-    DescriptionHash, FileMarks, InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
+    Anchor, AnchorError, Body, ChangeGroup, ChangeMarks, ChangeRange, CombinedMarks, Comment, CommentId, CommentTarget,
+    CommentTargets, DescriptionHash, FileMarks, InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
 };
 use serde::Serialize;
 use sqlx::{
@@ -189,15 +190,7 @@ impl Store {
             description_hash: None,
             files: vec![FileMarks {
                 path: RepoPath::new(row.path),
-                hunks: row
-                    .hunks
-                    .as_bytes()
-                    .chunks(32)
-                    .map(|hex| {
-                        let hex = str::from_utf8(hex).expect("`hex` returns ASCII");
-                        u128::from_str_radix(hex, 16).expect("`hex` returns hexadecimal digits")
-                    })
-                    .collect(),
+                hunks: decode_hex_hunks(&row.hunks),
             }],
         });
 
@@ -260,11 +253,56 @@ impl Store {
             .collect()
     }
 
-    /// The changes that have marks of their description or of hunks, which the app looks for among the changes that jj
-    /// rewrote into the stack, as `jj squash` does, because their marks count there.
+    /// The combined hunk marks of all groups of changes. They are grouped by change set and path, and loaded once when
+    /// the store opens alongside comments.
+    pub async fn combined_marks(&self) -> Result<Vec<CombinedMarks>, Error> {
+        let rows = sqlx::query!(
+            r#"SELECT change_ids, path, group_concat(hex(hunk), '') AS "hunks!: String" FROM combined_hunk_marks
+            GROUP BY change_ids, path ORDER BY change_ids, path"#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut marks: Vec<CombinedMarks> = Vec::new();
+        let mut last_change_ids: Option<String> = None;
+
+        for row in rows {
+            let file = FileMarks {
+                path: RepoPath::new(row.path),
+                hunks: decode_hex_hunks(&row.hunks),
+            };
+
+            if last_change_ids.as_deref() == Some(row.change_ids.as_str()) {
+                marks
+                    .last_mut()
+                    .expect("previous iteration pushed a group for matching change_ids")
+                    .files
+                    .push(file);
+                continue;
+            }
+
+            let changes: Vec<String> =
+                serde_json::from_str(&row.change_ids).expect("the schema checks that the change IDs are a JSON array");
+            let group = ChangeGroup::new(changes.into_iter().map(ChangeId::from))
+                .expect("the schema checks that a combined mark has at least one change");
+
+            last_change_ids = Some(row.change_ids);
+            marks.push(CombinedMarks {
+                group,
+                files: vec![file],
+            });
+        }
+
+        Ok(marks)
+    }
+
+    /// The changes that have marks of their description or of hunks (single or combined), which the app looks for among
+    /// the changes that jj rewrote into the stack, as `jj squash` does, because their marks count there.
     pub async fn marked_changes(&self) -> Result<impl ExactSizeIterator<Item = ChangeId> + use<>, Error> {
         let rows = sqlx::query_scalar!(
-            r#"SELECT change_id AS "change_id!: String" FROM description_marks UNION SELECT change_id FROM hunk_marks"#
+            r#"SELECT change_id AS "change_id!: String" FROM description_marks
+            UNION SELECT change_id FROM hunk_marks
+            UNION SELECT value FROM (SELECT DISTINCT change_ids FROM combined_hunk_marks), json_each(change_ids)"#
         )
         .fetch_all(&self.pool)
         .await?;
@@ -358,6 +396,10 @@ pub enum Write {
     /// memory.
     Marks { marks: Vec<ChangeMarks>, set: bool },
 
+    /// Set combined `marks` if `set`, and else remove them, as [`review::Marks::insert_combined`] and
+    /// [`review::Marks::remove_combined`] do in memory.
+    CombinedMarks { marks: Vec<CombinedMarks>, set: bool },
+
     /// Make `version` the version of `change` that the user last reviewed, or forget that version when `version` is
     /// `None`, as [`review::Marks::set_reviewed_version`] does in memory.
     ReviewedVersion {
@@ -442,6 +484,38 @@ impl Write {
                                 "DELETE FROM hunk_marks WHERE change_id = ?1 AND path = ?2 \
                                 AND hunk IN (SELECT unhex(value) FROM json_each(?3))",
                                 change_id,
+                                path,
+                                hunks,
+                            )
+                            .execute(&mut *connection)
+                            .await?;
+                        }
+                    }
+                }
+            }
+            Self::CombinedMarks { marks, set } => {
+                for group_marks in marks {
+                    let change_ids = json_strings(group_marks.group.changes().iter().map(AsRef::<str>::as_ref));
+
+                    for file in &group_marks.files {
+                        let path: &str = file.path.as_ref();
+                        let hunks = json_strings(file.hunks.iter().map(|&hunk| format!("{hunk:032x}")));
+
+                        if *set {
+                            sqlx::query!(
+                                "INSERT OR IGNORE INTO combined_hunk_marks (change_ids, path, hunk) \
+                                SELECT ?1, ?2, unhex(value) FROM json_each(?3)",
+                                change_ids,
+                                path,
+                                hunks,
+                            )
+                            .execute(&mut *connection)
+                            .await?;
+                        } else {
+                            sqlx::query!(
+                                "DELETE FROM combined_hunk_marks WHERE change_ids = ?1 AND path = ?2 \
+                                AND hunk IN (SELECT unhex(value) FROM json_each(?3))",
+                                change_ids,
                                 path,
                                 hunks,
                             )
@@ -783,6 +857,18 @@ async fn apply_together(connection: &mut SqliteConnection, writes: &[Write]) -> 
     transaction.commit().await?;
 
     Ok(true)
+}
+
+/// Decodes concatenated 32-character hexadecimal hunk IDs returned by SQLite's `group_concat(hex(hunk), '')`.
+fn decode_hex_hunks(hunks: &str) -> Vec<u128> {
+    hunks
+        .as_bytes()
+        .chunks(32)
+        .map(|hex| {
+            let hex = str::from_utf8(hex).expect("`hex` returns ASCII");
+            u128::from_str_radix(hex, 16).expect("`hex` returns hexadecimal digits")
+        })
+        .collect()
 }
 
 /// Decodes a hunk ID, a description hash or a comment ID, which the schema checks to be 16 bytes long.

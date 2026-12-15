@@ -16,6 +16,16 @@ CREATE TABLE hunk_marks (
     PRIMARY KEY (change_id, path, hunk)
 ) STRICT, WITHOUT ROWID;
 
+-- The hunks of combined diffs that the user reviewed.
+-- The change IDs are stored as a canonical sorted JSON array of one or more distinct change IDs.
+CREATE TABLE combined_hunk_marks (
+    change_ids TEXT NOT NULL
+        CHECK (json_valid(change_ids) AND json_type(change_ids) = 'array' AND json_array_length(change_ids) > 0),
+    path TEXT NOT NULL,
+    hunk BLOB NOT NULL CHECK (length(hunk) = 16),
+    PRIMARY KEY (change_ids, path, hunk)
+) STRICT, WITHOUT ROWID;
+
 -- The version of each change that the user last reviewed, as the app encodes it, such as the trees that the user saw.
 CREATE TABLE reviewed_versions (
     change_id TEXT PRIMARY KEY,

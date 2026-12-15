@@ -3,7 +3,9 @@ use model::{ChangeId, HunkId, RepoPath};
 use rstest::rstest;
 
 use crate::{
-    CarriedFile, ChangeMarks, DescriptionHash, FileMarks, FoldStep, Marks, ReviewedVersion, Unmarking, whole_file_hunk,
+    CarriedFile, ChangeGroup, ChangeMarks, CombinedFileSelection, CombinedMarks, CombinedUnmarking, CoveredGroup,
+    CoveredTarget, DescriptionHash, FileMarks, FoldStep, Marks, ReviewedVersion, Unmarking, file_mode_hunk,
+    no_net_change_hunk, whole_file_hunk,
 };
 
 fn change() -> ChangeId {
@@ -168,6 +170,7 @@ fn the_marks_of_a_change_rewritten_into_another_count_for_it() {
         all.unmarking(&unmarked),
         Unmarking {
             removed: vec![marks(None, &[("a.rs", &[1])]), squashed_marks],
+            removed_combined: Vec::new(),
             kept: marks(None, &[]),
         }
     );
@@ -307,4 +310,273 @@ fn unmarking_a_hunk_of_a_folded_file_removes_the_marks_of_its_steps_and_keeps_it
     let of_change = all.of(&change()).unwrap();
     assert!(!of_change.is_hunk_reviewed(&repo_path("a.rs"), 1));
     assert!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 2));
+}
+
+#[test]
+fn a_change_group_canonicalizes_and_requires_at_least_one_change() {
+    let [second, ..] = steps();
+    assert_eq!(ChangeGroup::new([]), None);
+    assert_eq!(ChangeGroup::new([change()]).unwrap().changes(), &[change()]);
+    assert_eq!(ChangeGroup::new([change(), change()]).unwrap().changes(), &[change()]);
+
+    let forward = ChangeGroup::new([change(), second.clone()]).unwrap();
+    let reverse = ChangeGroup::new([second.clone(), change(), second]).unwrap();
+    assert_eq!(forward, reverse);
+}
+
+#[test]
+fn combined_marks_cover_individual_commits_once_complete_and_unmarking_preserves_siblings() {
+    let [second, ..] = steps();
+    let group = ChangeGroup::new([change(), second.clone()]).unwrap();
+    let mut all = Marks::default();
+    all.load([change(), second.clone()], Vec::new(), []);
+    all.set_covered(vec![CoveredGroup {
+        group: group.clone(),
+        path: repo_path("new.rs"),
+        hunks: vec![100, 200],
+        targets: vec![
+            CoveredTarget {
+                change: change(),
+                path: repo_path("old.rs"),
+                hunks: vec![1, 2],
+            },
+            CoveredTarget {
+                change: second.clone(),
+                path: repo_path("new.rs"),
+                hunks: vec![3],
+            },
+        ],
+    }]);
+
+    // Marking only one of the two combined hunks doesn't cover the commits yet.
+    all.insert_combined(&[CombinedMarks {
+        group: group.clone(),
+        files: vec![FileMarks {
+            path: repo_path("new.rs"),
+            hunks: vec![100],
+        }],
+    }]);
+    assert!(all.is_combined_hunk_reviewed(&group, &repo_path("new.rs"), 100));
+    assert!(!all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("old.rs"), 1));
+    assert!(!all.of(&second).unwrap().is_hunk_reviewed(&repo_path("new.rs"), 3));
+
+    // Marking the remaining combined hunk covers both commits immediately, including across the rename.
+    all.insert_combined(&[CombinedMarks {
+        group: group.clone(),
+        files: vec![FileMarks {
+            path: repo_path("new.rs"),
+            hunks: vec![200],
+        }],
+    }]);
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("old.rs"), 1));
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("old.rs"), 2));
+    assert!(all.of(&second).unwrap().is_hunk_reviewed(&repo_path("new.rs"), 3));
+
+    // Unmarking one hunk in the first commit breaks the combined coverage and keeps the commit's other hunk marked.
+    let unmarking = all.unmarking(&marks(None, &[("old.rs", &[1])]));
+    assert!(unmarking.removed.is_empty());
+    assert_eq!(
+        unmarking.removed_combined,
+        vec![CombinedMarks {
+            group,
+            files: vec![FileMarks {
+                path: repo_path("new.rs"),
+                hunks: vec![100, 200],
+            }],
+        }]
+    );
+    assert_eq!(unmarking.kept, marks(None, &[("old.rs", &[2])]));
+
+    all.remove_combined(&unmarking.removed_combined);
+    all.insert(&[unmarking.kept]);
+    assert!(!all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("old.rs"), 1));
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&repo_path("old.rs"), 2));
+    assert!(!all.of(&second).unwrap().is_hunk_reviewed(&repo_path("new.rs"), 3));
+}
+
+#[test]
+fn combined_marks_carry_onto_a_squashed_commit_including_partial_marks() {
+    let [second, ..] = steps();
+    let group = ChangeGroup::new([change(), second.clone()]).unwrap();
+    let mut all = Marks::default();
+    all.load([change(), second.clone()], Vec::new(), []);
+    all.insert_combined(&[CombinedMarks {
+        group: group.clone(),
+        files: vec![FileMarks {
+            path: repo_path("a.rs"),
+            hunks: vec![100],
+        }],
+    }]);
+    // `second` was squashed into `change()`, so all changes of `group` are now represented by `change()`.
+    all.set_rewritten([(change(), vec![second])]);
+
+    let of_change = all.of(&change()).unwrap();
+    assert!(of_change.is_hunk_reviewed(&repo_path("a.rs"), 100));
+    assert!(!of_change.is_hunk_reviewed(&repo_path("a.rs"), 200));
+
+    let unmarking = all.unmarking(&marks(None, &[("a.rs", &[100])]));
+    assert_eq!(
+        unmarking.removed_combined,
+        vec![CombinedMarks {
+            group,
+            files: vec![FileMarks {
+                path: repo_path("a.rs"),
+                hunks: vec![100],
+            }],
+        }]
+    );
+    assert!(unmarking.kept.is_empty());
+}
+
+#[test]
+fn unmarking_combined_preserves_siblings_and_handles_independent_commit_marks() {
+    let [second, ..] = steps();
+    let group = ChangeGroup::new([change(), second.clone()]).unwrap();
+    let path = repo_path("a.rs");
+    let commit_marks = vec![marks_in(&change(), &[1]), marks_in(&second, &[2])];
+
+    // 1. Direct combined marks only: removing hunk 100 removes only hunk 100.
+    let mut all = Marks::default();
+    all.load([change(), second.clone()], Vec::new(), []);
+    all.upsert_covered(CoveredGroup {
+        group: group.clone(),
+        path: path.clone(),
+        hunks: vec![100, 200],
+        targets: vec![
+            CoveredTarget {
+                change: change(),
+                path: path.clone(),
+                hunks: vec![1],
+            },
+            CoveredTarget {
+                change: second.clone(),
+                path: path.clone(),
+                hunks: vec![2],
+            },
+        ],
+    });
+    all.insert_combined(&[CombinedMarks {
+        group: group.clone(),
+        files: vec![FileMarks {
+            path: path.clone(),
+            hunks: vec![100, 200],
+        }],
+    }]);
+    let selection = |all_commit_diffs_ready| CombinedFileSelection {
+        group: group.clone(),
+        path: path.clone(),
+        selected: vec![100],
+        all_hunks: vec![100, 200],
+        commit_marks: commit_marks.clone(),
+        all_commit_diffs_ready,
+    };
+
+    assert_eq!(
+        all.unmarking_combined(&[selection(true)]),
+        CombinedUnmarking {
+            removed: Vec::new(),
+            removed_combined: vec![CombinedMarks {
+                group: group.clone(),
+                files: vec![FileMarks {
+                    path: path.clone(),
+                    hunks: vec![100],
+                }],
+            }],
+            kept: Vec::new(),
+            kept_combined: Vec::new(),
+        }
+    );
+
+    // 2. Independent per-commit marks on both commits: missing_combined returns empty, and unmarking hunk 100 removes
+    // the individual marks and keeps sibling hunk 200 in combined marks.
+    let mut all = Marks::default();
+    all.load([change(), second], commit_marks.clone(), []);
+    assert_eq!(all.missing_combined(&[selection(true)]), Some(Vec::new()));
+    let unmarking = all.unmarking_combined(&[selection(true)]);
+    assert_eq!(unmarking.removed.len(), 2);
+    assert!(unmarking.removed_combined.is_empty());
+    assert!(unmarking.kept.is_empty());
+    assert_eq!(
+        unmarking.kept_combined,
+        vec![CombinedMarks {
+            group: group.clone(),
+            files: vec![FileMarks {
+                path: path.clone(),
+                hunks: vec![200],
+            }],
+        }]
+    );
+
+    // 3. When constituent commit diffs aren't all ready, never treat commits as independently reviewed.
+    assert_eq!(
+        all.missing_combined(&[selection(false)]),
+        Some(vec![CombinedMarks {
+            group: group.clone(),
+            files: vec![FileMarks {
+                path: path.clone(),
+                hunks: vec![100],
+            }],
+        }])
+    );
+    let unmarking = all.unmarking_combined(&[selection(false)]);
+    assert!(unmarking.removed.is_empty());
+    assert!(unmarking.kept_combined.is_empty());
+
+    // 4. Incremental upsert_covered / remove_covered toggles coverage without touching other groups.
+    all.upsert_covered(CoveredGroup {
+        group: group.clone(),
+        path: path.clone(),
+        hunks: vec![100],
+        targets: vec![CoveredTarget {
+            change: change(),
+            path: path.clone(),
+            hunks: vec![9],
+        }],
+    });
+    all.insert_combined(&[CombinedMarks {
+        group: group.clone(),
+        files: vec![FileMarks {
+            path: path.clone(),
+            hunks: vec![100],
+        }],
+    }]);
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&path, 9));
+    all.remove_covered(&group, &path);
+    assert!(!all.of(&change()).unwrap().is_hunk_reviewed(&path, 9));
+
+    // 5. Duplicate target `(change, path)` entries (e.g. divergent copies sharing a ChangeId) merge their hunks.
+    let single = ChangeGroup::new([change()]).unwrap();
+    all.upsert_covered(CoveredGroup {
+        group: single.clone(),
+        path: path.clone(),
+        hunks: vec![300],
+        targets: vec![
+            CoveredTarget {
+                change: change(),
+                path: path.clone(),
+                hunks: vec![11],
+            },
+            CoveredTarget {
+                change: change(),
+                path: path.clone(),
+                hunks: vec![12],
+            },
+        ],
+    });
+    all.insert_combined(&[CombinedMarks {
+        group: single,
+        files: vec![FileMarks {
+            path: path.clone(),
+            hunks: vec![300],
+        }],
+    }]);
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&path, 11));
+    assert!(all.of(&change()).unwrap().is_hunk_reviewed(&path, 12));
+}
+
+#[test]
+fn no_net_change_hunk_is_distinct() {
+    assert_ne!(no_net_change_hunk(), whole_file_hunk(None, None));
+    assert_ne!(no_net_change_hunk(), file_mode_hunk(false));
+    assert_ne!(no_net_change_hunk(), file_mode_hunk(true));
 }

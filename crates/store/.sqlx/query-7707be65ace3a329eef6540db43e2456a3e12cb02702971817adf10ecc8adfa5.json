@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO combined_hunk_marks (change_ids, path, hunk) SELECT ?1, ?2, unhex(value) FROM json_each(?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7707be65ace3a329eef6540db43e2456a3e12cb02702971817adf10ecc8adfa5"
+}
