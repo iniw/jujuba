@@ -933,6 +933,25 @@ impl App {
         Some((range.first, self.document_with_key(&DocumentKey::Combined(range))?))
     }
 
+    /// Whether the last search targets a multi-commit files or diff scope (not a historical version).
+    pub(super) fn searches_combined(&self) -> bool {
+        matches!(
+            self.search_scope(),
+            Some(SearchScope::Files { range, version: None } | SearchScope::Diff { range, version: None, .. })
+                if !range.is_one()
+        )
+    }
+
+    /// Whether a combined files/diff search is still waiting for its document or re-search results after a reload.
+    pub(super) fn is_combined_search_loading(&self) -> bool {
+        self.searches_combined()
+            && (self.search_waits
+                || self
+                    .search
+                    .as_ref()
+                    .is_some_and(|search| search.pending.is_some() || !search.is_done))
+    }
+
     /// Whether any comment match in `range` of the current comments-list search is markable, in O(1).
     pub(super) fn has_markable_in_search(&self, range: Range<usize>) -> bool {
         let Some(search) = &self.search else {

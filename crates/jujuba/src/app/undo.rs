@@ -32,13 +32,19 @@ use std::{collections::VecDeque, sync::Arc};
 use itertools::Itertools as _;
 use keymap::{Action, ListKind};
 use model::ChangeId;
-use review::{Body, ChangeMarks, Comment, CommentId, Marks, ReviewedVersion, Unmarking};
+use review::{
+    Body, ChangeMarks, ChangeMarksBuilder, CombinedFileSelection, CombinedMarks, CombinedUnmarking, Comment, CommentId,
+    Marks, ReviewedVersion, Unmarking,
+};
 
-use crate::app::{
-    App, Comments, Effect, SavedSelection,
-    lists::ListPlace,
-    marks::MarkCount,
-    notice::{Info, Warning},
+use crate::{
+    app::{
+        App, Comments, Effect, SavedSelection,
+        lists::ListPlace,
+        marks::MarkCount,
+        notice::{Info, Warning},
+    },
+    commits::Revision,
 };
 
 #[cfg(test)]
@@ -135,6 +141,12 @@ pub(crate) enum ReviewEdit {
     /// These marks were set and are removed now.
     Unmarked(Vec<ChangeMarks>),
 
+    /// These combined marks were missing and are set now.
+    CombinedMarked(Vec<CombinedMarks>),
+
+    /// These combined marks were set and are removed now.
+    CombinedUnmarked(Vec<CombinedMarks>),
+
     /// The version of `change` that the user last reviewed changed from `before` to `after`.
     ReviewedVersion {
         change: ChangeId,
@@ -164,6 +176,8 @@ impl ReviewEdit {
         match self.clone() {
             Self::Marked(marks) => Self::Unmarked(marks),
             Self::Unmarked(marks) => Self::Marked(marks),
+            Self::CombinedMarked(marks) => Self::CombinedUnmarked(marks),
+            Self::CombinedUnmarked(marks) => Self::CombinedMarked(marks),
             Self::ReviewedVersion { change, before, after } => Self::ReviewedVersion {
                 change,
                 before: after,
@@ -208,6 +222,7 @@ pub(crate) struct Review<'a> {
     marks: &'a mut Marks,
     comments: &'a mut Comments,
     writes: Vec<store::Write>,
+    combined_keys_changed: bool,
 }
 
 impl<'a> Review<'a> {
@@ -216,7 +231,13 @@ impl<'a> Review<'a> {
             marks,
             comments,
             writes: Vec::new(),
+            combined_keys_changed: false,
         }
+    }
+
+    /// Whether any `(ChangeGroup, RepoPath)` key in combined marks was newly created or emptied.
+    pub(crate) fn combined_keys_changed(&self) -> bool {
+        self.combined_keys_changed
     }
 
     /// The writes that make the changes in the store, in the order of the changes.
@@ -224,56 +245,97 @@ impl<'a> Review<'a> {
         self.writes
     }
 
-    /// Toggles the reviewed state of a selection, whose hunks and descriptions are `selection`: if all of them are
-    /// marked, removes their marks, and else sets the missing marks and makes `versions`, the current versions of the
-    /// selection's changes, the reviewed ones. Changes nothing if the marks of the selection's changes aren't loaded.
+    /// Toggles the reviewed state of a selection, whose per-commit hunks and descriptions are `selection` and whose
+    /// multi-commit combined file hunks are `combined`: if all of them are marked, removes their marks, and else sets
+    /// the missing marks and makes `versions`, the current versions of the selection's changes, the reviewed ones.
+    /// Changes nothing if the marks of any referenced change aren't loaded.
     pub(crate) fn toggle(
         &mut self,
         selection: Vec<ChangeMarks>,
+        combined: Vec<CombinedFileSelection>,
         versions: Vec<(ChangeId, ReviewedVersion)>,
     ) -> Result<Toggled, NotLoaded> {
         let marks = &*self.marks;
-        let missing = selection
+        let missing_single = selection
             .iter()
             .map(|selected| Some(marks.of(&selected.change)?.filter(selected.clone(), false)))
             .collect::<Option<Vec<_>>>()
             .ok_or(NotLoaded)?;
 
-        let mut edits = Vec::new();
-        if missing.iter().all(ChangeMarks::is_empty) {
-            // A mark may be on a edit that jj rewrote into the selected one, which keeps it, and a carried hunk is
-            // reviewed through the marks of the steps of its file.
-            let (removed, kept): (Vec<_>, Vec<_>) = selection
-                .iter()
-                .map(|selected| {
-                    let Unmarking {
-                        removed,
-                        removed_combined: _,
-                        kept,
-                    } = marks.unmarking(selected);
+        let missing_combined = marks.missing_combined(&combined).ok_or(NotLoaded)?;
 
-                    (removed, kept)
-                })
-                .unzip();
-            edits.push(ReviewEdit::Unmarked(removed.into_iter().flatten().collect()));
-            let kept = kept.into_iter().filter(|kept| !kept.is_empty()).collect_vec();
+        let mut edits = Vec::new();
+
+        if missing_single.iter().all(ChangeMarks::is_empty) && missing_combined.is_empty() {
+            let CombinedUnmarking {
+                mut removed,
+                mut removed_combined,
+                kept: combined_kept,
+                kept_combined,
+            } = marks.unmarking_combined(&combined);
+            let mut kept_builder = ChangeMarksBuilder::default();
+            kept_builder.extend(combined_kept);
+
+            // A mark may be on a change that jj rewrote into the selected one, which keeps it, and a carried or
+            // covered hunk is reviewed through its fold steps or combined group.
+            for selected in &selection {
+                let Unmarking {
+                    removed: removed_part,
+                    removed_combined: removed_combined_part,
+                    kept: kept_part,
+                } = marks.unmarking(selected);
+                removed.extend(removed_part);
+                removed_combined.extend(removed_combined_part);
+
+                if !kept_part.is_empty() {
+                    kept_builder.extend(std::iter::once(kept_part));
+                }
+            }
+
+            let kept = kept_builder.finish_excluding(&removed);
+
+            if !removed.is_empty() {
+                edits.push(ReviewEdit::Unmarked(removed));
+            }
+
+            if !removed_combined.is_empty() {
+                edits.push(ReviewEdit::CombinedUnmarked(removed_combined));
+            }
 
             if !kept.is_empty() {
                 edits.push(ReviewEdit::Marked(kept));
             }
 
+            if !kept_combined.is_empty() {
+                edits.push(ReviewEdit::CombinedMarked(kept_combined));
+            }
+
             self.apply_all(&edits);
+
+            let mut count = mark_count(&selection);
+            count.hunks += combined.iter().map(|target| target.selected.len()).sum::<usize>();
 
             return Ok(Toggled {
                 marked: false,
-                count: mark_count(&selection),
+                count,
                 edits,
             });
         }
 
-        let missing = missing.into_iter().filter(|marks| !marks.is_empty()).collect_vec();
-        let count = mark_count(&missing);
-        edits.push(ReviewEdit::Marked(missing));
+        let missing_single = missing_single
+            .into_iter()
+            .filter(|marks| !marks.is_empty())
+            .collect_vec();
+        let mut count = mark_count(&missing_single);
+        count.hunks += combined_mark_count(&missing_combined);
+
+        if !missing_single.is_empty() {
+            edits.push(ReviewEdit::Marked(missing_single));
+        }
+
+        if !missing_combined.is_empty() {
+            edits.push(ReviewEdit::CombinedMarked(missing_combined));
+        }
 
         for (change, version) in versions {
             let before = self
@@ -359,6 +421,8 @@ impl<'a> Review<'a> {
             ReviewEdit::Yanked(ids) | ReviewEdit::Reopened(ids) => ids.is_empty(),
             ReviewEdit::Marked(_)
             | ReviewEdit::Unmarked(_)
+            | ReviewEdit::CombinedMarked(_)
+            | ReviewEdit::CombinedUnmarked(_)
             | ReviewEdit::ReviewedVersion { .. }
             | ReviewEdit::Edited { .. } => false,
         };
@@ -392,6 +456,22 @@ impl<'a> Review<'a> {
                 self.marks.remove(marks);
 
                 store::Write::Marks {
+                    marks: marks.clone(),
+                    set: false,
+                }
+            }
+            ReviewEdit::CombinedMarked(marks) => {
+                self.combined_keys_changed |= self.marks.insert_combined(marks);
+
+                store::Write::CombinedMarks {
+                    marks: marks.clone(),
+                    set: true,
+                }
+            }
+            ReviewEdit::CombinedUnmarked(marks) => {
+                self.combined_keys_changed |= self.marks.remove_combined(marks);
+
+                store::Write::CombinedMarks {
                     marks: marks.clone(),
                     set: false,
                 }
@@ -466,6 +546,11 @@ impl App {
     pub(super) fn change_review<T>(&mut self, act: impl FnOnce(&mut Review<'_>) -> T) -> T {
         let mut review = Review::new(&mut self.marks, &mut self.comments);
         let result = act(&mut review);
+
+        if review.combined_keys_changed() {
+            self.combined_keys_revision = Revision::next();
+        }
+
         let writes = review.into_writes();
         self.write_review(writes);
 
@@ -483,6 +568,33 @@ impl App {
                     if *set {
                         // The marks count for the commits that jj rewrites the changes into later.
                         Arc::make_mut(&mut self.named_changes).extend(changes.cloned());
+                    }
+                }
+                store::Write::CombinedMarks { marks, set } => {
+                    self.combined_marks_revision = Revision::next();
+
+                    // Include both `group.changes()` (so unmarking/undoing the last mark of a squashed group still
+                    // dirties the commit it was rewritten into via `self.rewritten`) and any covered target changes.
+                    let affected = marks
+                        .iter()
+                        .flat_map(|group_marks| {
+                            group_marks.group.changes().iter().chain(
+                                group_marks
+                                    .files
+                                    .iter()
+                                    .flat_map(|file| self.marks.covered_changes_of(&group_marks.group, &file.path)),
+                            )
+                        })
+                        .unique()
+                        .cloned()
+                        .collect_vec();
+                    self.marks_changed_in(affected);
+
+                    if *set {
+                        let changes = marks
+                            .iter()
+                            .flat_map(|group_marks| group_marks.group.changes().iter().cloned());
+                        Arc::make_mut(&mut self.named_changes).extend(changes);
                     }
                 }
                 store::Write::InsertComments(comments) => {
@@ -552,6 +664,10 @@ impl App {
         } else {
             self.undo.redo(&mut review)
         };
+
+        if review.combined_keys_changed() {
+            self.combined_keys_revision = Revision::next();
+        }
 
         let writes = review.into_writes();
         self.write_review(writes);
@@ -638,6 +754,14 @@ fn mark_count(marks: &[ChangeMarks]) -> MarkCount {
             .map(|file| file.hunks.len())
             .sum(),
     }
+}
+
+fn combined_mark_count(marks: &[CombinedMarks]) -> usize {
+    marks
+        .iter()
+        .flat_map(|group| &group.files)
+        .map(|file| file.hunks.len())
+        .sum()
 }
 
 /// The most actions that `u` undoes, which bounds the memory that the stack takes in a long session.

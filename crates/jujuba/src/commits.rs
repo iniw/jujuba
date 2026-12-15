@@ -48,6 +48,9 @@ pub(crate) struct CommitModel {
     /// `i` holds the sums of the entries before entry `i`, and the last element those of all entries. The first call of
     /// [`entries_line_counts`](Self::entries_line_counts) after a change of the files computes them.
     line_sums: OnceLock<Vec<(u32, u32)>>,
+
+    /// Whether any file in `files` currently has [`DiffState::Pending`], cached until [`touch`](Self::touch).
+    has_pending_diffs: OnceLock<bool>,
 }
 
 impl CommitModel {
@@ -79,6 +82,7 @@ impl CommitModel {
             files,
             revision: Revision::next(),
             line_sums: OnceLock::new(),
+            has_pending_diffs: OnceLock::new(),
         }
     }
 
@@ -102,6 +106,7 @@ impl CommitModel {
             files,
             revision: Revision::next(),
             line_sums: OnceLock::new(),
+            has_pending_diffs: OnceLock::new(),
         }
     }
 
@@ -256,6 +261,13 @@ impl CommitModel {
         &self.files
     }
 
+    /// The index and model of the file at `path`, if this commit changes it.
+    pub(crate) fn file(&self, path: &RepoPath) -> Option<(usize, &FileModel)> {
+        let index = self.files.binary_search_by(|file| file.path.cmp(path)).ok()?;
+
+        Some((index, &self.files[index]))
+    }
+
     /// The files that the commit changes, to change them. The model gets a new revision, so that what the app derived
     /// from the files is derived again.
     pub(crate) fn files_mut(&mut self) -> &mut Vec<FileModel> {
@@ -267,6 +279,25 @@ impl CommitModel {
     /// The number that changes whenever the files change.
     pub(crate) fn revision(&self) -> Revision {
         self.revision
+    }
+
+    /// Whether any file of this commit currently has [`DiffState::Pending`], cached until the files change.
+    pub(crate) fn has_pending_diffs(&self) -> bool {
+        *self
+            .has_pending_diffs
+            .get_or_init(|| self.files.iter().any(|file| matches!(file.diff, DiffState::Pending)))
+    }
+
+    /// The version of this commit that a mark records, or `None` if it has no version or currently shows an outdated
+    /// diff from an earlier stack.
+    pub(crate) fn current_version(&self) -> Option<&review::ReviewedVersion> {
+        let version = self.details.version.as_ref()?;
+        let shows_outdated = self
+            .files()
+            .iter()
+            .any(|file| matches!(file.diff, DiffState::Outdated { .. }));
+
+        (!shows_outdated).then_some(version)
     }
 
     /// The lines that the diffs of the files add and remove, as far as the diffs are ready, and in an interdiff, the
@@ -404,6 +435,7 @@ impl CommitModel {
     fn touch(&mut self) {
         self.revision = Revision::next();
         self.line_sums = OnceLock::new();
+        self.has_pending_diffs = OnceLock::new();
     }
 }
 
@@ -647,13 +679,29 @@ pub enum DiffError {
     Panicked,
 }
 
+/// How a file of a combined diff reads and writes review marks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CombinedMarkKey {
+    /// The combined diff is identical to one commit's diff (`commit_files.len() == 1`, not [`FileStatus::Unchanged`],
+    /// and both path and [`DiffKey`] match), so marks read and write that commit's normal per-commit marks directly.
+    Direct { commit: usize, path: RepoPath },
+
+    /// All other combined files (multiple touching commits, divergent copies sharing one `ChangeId`, cancelled-out
+    /// files, or a cross-commit copy/rename whose combined diff key differs from the single commit's) read and write
+    /// combined marks under this canonical [`ChangeGroup`](review::ChangeGroup).
+    Group(review::ChangeGroup),
+}
+
 /// What a combined diff keeps of one of its files besides the file's model: the files of the selected
-/// commits that it stands for, and the commits that changed each of its hunks.
+/// commits that it stands for, how its review marks are keyed, and the commits that changed each of its hunks.
 #[derive(Debug)]
 pub(crate) struct CombinedFile {
     /// The files of the selected commits that the file stands for, newest first: the file in each commit that changes
     /// it.
     pub(crate) commit_files: Vec<CommitFile>,
+
+    /// How review marks for this combined file are read and written, precomputed when the combined document is built.
+    pub(crate) mark_key: Option<CombinedMarkKey>,
 
     pub(crate) hunk_commits: HunkCommits,
 }

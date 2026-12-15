@@ -7,15 +7,15 @@ use std::{
     sync::Arc,
 };
 
-use itertools::Itertools as _;
+use itertools::{Either, Itertools as _};
 use model::{ChangeId, CommitId, HunkId, RepoPath};
 use outline::Level;
-use repo::{FileChange, Stack};
+use repo::{ChangedFile, FileChange, Parent, Stack};
 use review::DescriptionHash;
 
 use crate::{
     app::{App, DiffRequest, Effect, Selection, graph::Graph},
-    commits::{CommitDetails, CommitModel, DiffError, DiffKey, DiffState, FileModel, FileStatus},
+    commits::{CommitDetails, CommitModel, DiffError, DiffKey, DiffState, FileModel, FileStatus, Revision},
     content::{DiffShape, PreparedDiff, SizeLimits},
 };
 
@@ -48,12 +48,24 @@ pub(super) struct StackModel {
 
     /// Whether the stack pane shows rows for the base of the review range.
     pub(super) shows_base: bool,
+
+    /// Per-commit revision stamped once per reload, reused when a commit's ID, version, relative parent offsets, and
+    /// file/copy metadata are unchanged so `app::coverage` checks range plans in O(1) without cloning commits.
+    pub(super) plan_revisions: Vec<Revision>,
 }
 
 impl StackModel {
     /// The index in the stack of the commit of `change`, unless it isn't in the stack.
     pub(super) fn index_of(&self, change: &ChangeId) -> Option<usize> {
         self.indices.get(change).copied()
+    }
+
+    /// All indices in the stack of commits belonging to `change` (including every copy of a divergent change).
+    pub(super) fn indices_of(&self, change: &ChangeId) -> impl Iterator<Item = usize> + '_ {
+        match self.copies.get(change) {
+            Some(copies) => Either::Left(copies.iter().copied()),
+            None => Either::Right(self.index_of(change).into_iter()),
+        }
     }
 
     /// The index of the copy of the commit of `change` whose ID is `id`, where the stack has several copies of a
@@ -142,6 +154,7 @@ impl App {
         // The commits that the stack had, whose models are at the same indices, by their IDs and by their changes, so
         // that each copy of a divergent change finds its own model while its ID stays.
         let old_recorded = old_stack.as_ref().map_or(&[][..], |old| old.stack.commits());
+        let old_plan = old_stack.as_ref().map_or(&[][..], |old| old.plan_revisions.as_slice());
         let old_by_id: HashMap<&CommitId, usize> = (0..)
             .zip(old_recorded)
             .map(|(index, commit)| (&commit.metadata.commit_id, index))
@@ -155,6 +168,7 @@ impl App {
         let working_copy = stack.working_copy().map(|working_copy| working_copy.index);
         let mut requests = Vec::new();
         let mut full_diff_commits = Vec::new();
+        let mut plan_revisions = Vec::with_capacity(stack.commits().len());
         let commits = stack
             .commits()
             .iter()
@@ -176,6 +190,16 @@ impl App {
                 }
 
                 let old_recorded = old_index.filter(|_| old.is_some()).map(|index| &*old_recorded[index]);
+                let plan_revision = old_index
+                    .zip(old_recorded)
+                    .filter(|&(prev, old)| {
+                        old.metadata.commit_id == commit.metadata.commit_id
+                            && old.shows_same_version(commit)
+                            && same_relative_parents(prev, &old.parents, index, &commit.parents)
+                            && same_files(&old.files, &commit.files)
+                    })
+                    .map_or_else(Revision::next, |(prev, _)| old_plan[prev]);
+                plan_revisions.push(plan_revision);
                 // A commit that shows what it showed before keeps its version, which takes an encoding to make.
                 let version = old
                     .as_ref()
@@ -288,6 +312,7 @@ impl App {
             selected_commit: None,
             graph,
             shows_base,
+            plan_revisions,
         });
         self.carry_ranges(old_stack.as_ref());
         self.list_documents_again(document);
@@ -622,5 +647,31 @@ fn has_same_files(old: &[FileModel], files: &[repo::ChangedFile]) -> bool {
                 && file.copy_source == new.source
                 && file.key.before.as_ref() == new.change.before()
                 && file.key.after.as_ref() == new.change.after()
+        })
+}
+
+/// Whether two `Arc<[ChangedFile]>` lists represent the same paths, versions, and copy/rename sources, with an O(1)
+/// pointer fast path when `Stack` kept the previous slice unchanged.
+fn same_files(old: &Arc<[ChangedFile]>, new: &Arc<[ChangedFile]>) -> bool {
+    Arc::ptr_eq(old, new)
+        || (old.len() == new.len()
+            && old.iter().zip(new.iter()).all(|(a, b)| {
+                a.path == b.path
+                    && a.source == b.source
+                    && a.change.before() == b.change.before()
+                    && a.change.after() == b.change.after()
+            }))
+}
+
+/// Whether two commits at `old_index` and `new_index` have identical parent edges relative to their own indices, so
+/// adding or removing unrelated commits above a range does not invalidate its coverage plan.
+fn same_relative_parents(old_index: usize, old: &[Parent], new_index: usize, new: &[Parent]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|(a, b)| match (*a, *b) {
+            (Parent::Stack(pa), Parent::Stack(pb)) => {
+                pa.checked_sub(old_index) == pb.checked_sub(new_index)
+                    && old_index.checked_sub(pa) == new_index.checked_sub(pb)
+            }
+            (a, b) => a == b,
         })
 }

@@ -394,12 +394,7 @@ impl<'a> DiffPane<'a> {
 
                 DiffItem::HunkHeader {
                     header: hunk_header(hunk_shape),
-                    // A hunk of the combined diff of several commits belongs to no one commit, so it has no mark of
-                    // its own.
-                    is_reviewed: (!model.is_combined()).then(|| {
-                        self.app
-                            .is_hunk_reviewed(&model.change, &file_model.path, hunk_shape.id)
-                    }),
+                    is_reviewed: self.app.is_commit_hunk_reviewed(model, file, hunk_shape.id),
                     fallback: self
                         .app
                         .semantic_fallback(&file_model.path, file_model.shown_key(), hunk_shape.id)
@@ -461,8 +456,7 @@ impl<'a> DiffPane<'a> {
 
                 DiffItem::HunkHeader {
                     header: mode_change_label(mode).to_owned(),
-                    is_reviewed: (!model.is_combined())
-                        .then(|| self.app.is_hunk_reviewed(&model.change, &file_model.path, mode.id())),
+                    is_reviewed: self.app.is_commit_hunk_reviewed(model, file, mode.id()),
                     fallback: None,
                     is_selected: is_selected(child(child(entry(file), hunk), 0)),
                     is_split: false,
@@ -812,8 +806,7 @@ pub enum DiffItem<'a> {
         /// The lines that the hunk covers on each side, as `git diff` writes them.
         header: String,
 
-        /// Whether the hunk is reviewed, or `None` for a hunk of the combined diff of several commits, which has no
-        /// mark of its own.
+        /// Whether the hunk is reviewed, or `None` while the marks of its commit(s) aren't loaded yet.
         is_reviewed: Option<bool>,
 
         /// Why the semantic mode shows the hunk with the word mode's highlights, if it does.

@@ -29,6 +29,7 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
                             Ok(StoredReview {
                                 comments: opened.comments().await?,
                                 marked: opened.marked_changes().await?.collect(),
+                                combined_marks: opened.combined_marks().await?,
                             })
                         }
                         .await;

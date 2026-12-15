@@ -101,7 +101,8 @@ impl App {
     }
 
     /// Whether the app still waits for something that decides what reviews the stack's hunks, until which the progress
-    /// may still change: the changes that jj rewrote into the stack's commits, their marks, or their carried files.
+    /// may still change: the changes that jj rewrote into the stack's commits, their marks, their carried files, or
+    /// active combined-mark coverage.
     pub(super) fn awaits_review(&self) -> bool {
         self.awaits_rewrites
             || self
@@ -109,6 +110,7 @@ impl App {
                 .keys()
                 .any(|change| self.marks.marked_in(change).is_none())
             || self.folds.values().any(|fold| !fold.is_found)
+            || self.coverage.is_pending()
     }
 }
 

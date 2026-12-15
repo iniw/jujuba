@@ -15,6 +15,8 @@
 
 use std::{
     any::Any,
+    collections::HashMap,
+    ops::RangeInclusive,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     sync::{
@@ -27,7 +29,7 @@ use std::{
 use futures::future;
 use itertools::Itertools as _;
 use model::RepoPath;
-use review::CarriedFile;
+use review::{CarriedFile, CoveredGroup, CoveredTarget};
 use tokio::{
     sync::{Notify, mpsc},
     task::{JoinHandle, JoinSet},
@@ -36,11 +38,12 @@ use tokio::{
 use crate::{
     HostRequest,
     app::{
-        Effect, Event, EvolutionRequest, FilesRequest, FilesSource, FoldRequest, FoldsRequest, FoundFold,
-        ListedCombined, ListedFiles, ListedInterdiff, MAX_BRANCHES, MAX_EVOLUTION_ENTRIES, MAX_PICKER_COMMITS,
-        MovedFilesRequest, Now, ResolveRequest, RewritesRequest, TraceRequest,
+        CombinedEntryKind, CoverageItem, CoverageRequest, Effect, Event, EvolutionRequest, FilesRequest, FilesSource,
+        FoldRequest, FoldsRequest, FoundCoverage, FoundFold, ListedCombined, ListedFiles, ListedInterdiff,
+        MAX_BRANCHES, MAX_EVOLUTION_ENTRIES, MAX_PICKER_COMMITS, MovedFilesRequest, Now, ResolveRequest,
+        RewritesRequest, TraceRequest, trace_combined_files,
     },
-    commits::DiffKey,
+    commits::{CombinedMarkKey, DiffKey},
     content::SizeLimits,
     runtime::{diffs::Diffs, store::StoreCommand},
 };
@@ -173,6 +176,9 @@ impl Runtime {
             }
             Effect::FindFolds(request) => {
                 tokio::spawn(find_folds(*request, self.diffs.clone(), self.outbox.start()));
+            }
+            Effect::FindCoverage(request) => {
+                tokio::spawn(find_coverage(*request, self.diffs.clone(), self.outbox.start()));
             }
             Effect::Parse(request) => self.parser.parse(self.outbox.start(), *request),
             Effect::SemanticDiff(request) => self.parser.semantic(self.outbox.start(), *request),
@@ -510,6 +516,122 @@ async fn find_folds(FoldsRequest { stack, folds }: FoldsRequest, diffs: Diffs, j
     }
 
     job.send(Event::FoldsFound(found));
+}
+
+/// Resolves the combined and per-commit hunk IDs for stored combined marks active in `stack`.
+///
+/// Groups items by their commit range so `stack.diff` and [`trace_combined_files`] run at most once per unique range,
+/// guaranteeing exact agreement with combined document construction while skipping cancelled items.
+async fn find_coverage(CoverageRequest { stack, items }: CoverageRequest, diffs: Diffs, job: Job) {
+    let mut by_range: HashMap<(usize, usize), Vec<CoverageItem>> = HashMap::new();
+    for item in items {
+        by_range
+            .entry((*item.range.start(), *item.range.end()))
+            .or_default()
+            .push(item);
+    }
+
+    let range_futs = by_range.into_iter().map(async |((first, last), group_items)| {
+        if group_items.iter().all(|item| item.waited_for.strong_count() == 0) {
+            return Vec::new();
+        }
+
+        let range: RangeInclusive<usize> = first..=last;
+        let Ok(net_files) = stack.diff(range.clone()).await else {
+            return group_items
+                .into_iter()
+                .filter(|item| item.waited_for.strong_count() > 0)
+                .map(|item| FoundCoverage {
+                    group: item.group,
+                    path: item.path,
+                    key: item.key,
+                    covered: None,
+                })
+                .collect_vec();
+        };
+
+        let stack_for_trace = stack.clone();
+        let (net_files, traced) = tokio::task::spawn_blocking(move || {
+            let traced = trace_combined_files(stack_for_trace.commits(), range, &net_files);
+
+            (net_files, traced)
+        })
+        .await
+        .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
+
+        let item_futs = group_items.into_iter().map(async |item| {
+            let CoverageItem {
+                group,
+                path,
+                key,
+                waited_for,
+                ..
+            } = item;
+
+            if waited_for.strong_count() == 0 {
+                return None;
+            }
+
+            let entry = traced
+                .binary_search_by(|entry| entry.path.cmp(&path))
+                .ok()
+                .map(|index| &traced[index])
+                .filter(|entry| matches!(entry.mark_key.as_ref(), Some(CombinedMarkKey::Group(g)) if g == &group));
+
+            let covered = match entry {
+                Some(entry) => {
+                    let combined_hunks = match entry.kind {
+                        CombinedEntryKind::NoNetChange => Some(vec![review::no_net_change_hunk()]),
+                        CombinedEntryKind::Net(index) => {
+                            let diff_key = DiffKey::of(&net_files[index].change);
+                            diffs.hunk_ids(&path, &diff_key, first).await.ok()
+                        }
+                    };
+
+                    match combined_hunks {
+                        Some(hunks) => {
+                            let target_futs = entry.commit_files.iter().map(async |cf| {
+                                let commit = first + cf.commit;
+                                let target_hunks = diffs.hunk_ids(&cf.path, &cf.key, commit).await.ok()?;
+
+                                Some(CoveredTarget {
+                                    change: stack.commits()[commit].metadata.change_id.clone(),
+                                    path: cf.path.clone(),
+                                    hunks: target_hunks,
+                                })
+                            });
+                            let resolved_targets: Option<Vec<CoveredTarget>> =
+                                future::join_all(target_futs).await.into_iter().collect();
+
+                            resolved_targets.map(|targets| CoveredGroup {
+                                group: group.clone(),
+                                path: path.clone(),
+                                hunks,
+                                targets,
+                            })
+                        }
+                        None => None,
+                    }
+                }
+                None => None,
+            };
+
+            Some(FoundCoverage {
+                group,
+                path,
+                key,
+                covered,
+            })
+        });
+
+        future::join_all(item_futs).await.into_iter().flatten().collect_vec()
+    });
+
+    let found = future::join_all(range_futs).await.into_iter().flatten().collect_vec();
+
+    if !found.is_empty() {
+        job.send(Event::CoverageFound(found));
+    }
 }
 
 /// The steps of the review of `steps`, the steps of the chain of the file at `path` of the commit at `commit`, with the

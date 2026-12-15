@@ -614,6 +614,7 @@ impl App {
                 let Some(CombinedFile {
                     commit_files,
                     hunk_commits,
+                    ..
                 }) = node
                     .ancestor(Level::Entry)
                     .and_then(|entry| combined_files.get(entry.index_in_parent()))

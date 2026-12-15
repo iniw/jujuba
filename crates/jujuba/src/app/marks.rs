@@ -9,21 +9,24 @@ use std::{
 
 use itertools::{Either, Itertools as _, MinMaxResult};
 use keymap::ListKind;
-use model::{ChangeId, DiffMode, HunkId};
+use model::{ChangeId, DiffMode, HunkId, RepoPath};
 use outline::{Key, Level, Node, Part, Tree, Within};
-use review::{ChangeMarks, CommentId, CommentTarget, FileMarks, Marks, ReviewedVersion};
+use review::{
+    ChangeMarks, ChangeMarksBuilder, CombinedFileMarks, CombinedFileSelection, CommentId, CommentTarget, FileMarks,
+    Marks, ReviewedInChange, ReviewedVersion,
+};
 
 use crate::{
     app::{
-        App, ChangesReview, CommitRange, Depth, Effect, ListItem, ReviewProgress, RewritesRequest, StoreState,
-        StoredReview, TargetId,
+        App, ChangesReview, CommitRange, Depth, Document, DocumentKey, Effect, ListItem, Loading, ReviewProgress,
+        RewritesRequest, Selection, StoreState, StoredReview, TargetId,
         availability::Unavailability,
         notice::{Emptied, Info, Notice, Warning},
         placement::Under,
         search::SearchScope,
         text::plural,
     },
-    commits::{CommitModel, DiffState, Entry, file_of},
+    commits::{CombinedMarkKey, CommitModel, DiffState, Entry, Revision, file_of},
     content::ShapeBody,
 };
 
@@ -35,6 +38,70 @@ impl App {
         self.marks
             .of(change)
             .is_some_and(|reviewed| reviewed.is_hunk_reviewed(path, hunk))
+    }
+
+    /// Whether `hunk` of the file at `file_index` in `model` (either a single commit or a combined diff) is reviewed,
+    /// or `None` while the marks of one of a combined diff's commits aren't loaded yet.
+    pub(crate) fn is_commit_hunk_reviewed(&self, model: &CommitModel, file_index: usize, hunk: HunkId) -> Option<bool> {
+        if model.is_combined() {
+            self.is_combined_hunk_reviewed(model, file_index, hunk)
+        } else {
+            let file = model.files().get(file_index)?;
+
+            Some(self.is_hunk_reviewed(&model.change, &file.path, hunk))
+        }
+    }
+
+    /// Whether `hunk` of the file at `file_index` in a combined `model` is reviewed, or `None` while the marks of one
+    /// of its commits aren't loaded yet.
+    pub(crate) fn is_combined_hunk_reviewed(
+        &self,
+        model: &CommitModel,
+        file_index: usize,
+        hunk: HunkId,
+    ) -> Option<bool> {
+        let first = model.combined_first()?;
+        let combined_file = model.combined_files()?.get(file_index)?;
+        let file = model.files().get(file_index)?;
+        let commits = self.commits();
+
+        match combined_file.mark_key.as_ref()? {
+            CombinedMarkKey::Group(group) => {
+                // Fast O(1) path for rendering: `ListedDocument::progress` is already refreshed before `view::draw`,
+                // so a known, incomplete file progress proves not all constituent commits are complete without
+                // re-scanning them per visible hunk header.
+                if let Some(file_progress) = self
+                    .documents
+                    .combined_progress(model.revision(), self.progress.revision(), self.combined_marks_revision)
+                    .and_then(|progress| progress.files.get(file_index).copied())
+                {
+                    if !file_progress.is_known() {
+                        return None;
+                    }
+
+                    if file_progress.is_complete() {
+                        return Some(true);
+                    }
+
+                    return Some(self.marks.is_combined_hunk_reviewed(group, &file.path, hunk));
+                }
+
+                let all_commits_complete = self.progress.are_commit_files_complete(
+                    first,
+                    group,
+                    &combined_file.commit_files,
+                    commits,
+                    &self.marks,
+                )?;
+
+                Some(all_commits_complete || self.marks.is_combined_hunk_reviewed(group, &file.path, hunk))
+            }
+            CombinedMarkKey::Direct { commit, path } => {
+                let change = &commits.get(first + commit)?.change;
+
+                Some(self.marks.of(change)?.is_hunk_reviewed(path, hunk))
+            }
+        }
     }
 
     pub(super) fn review_loaded(&mut self, result: Result<StoredReview, store::Error>) {
@@ -50,6 +117,9 @@ impl App {
                         .collect(),
                 );
                 self.comments.replace(review.comments);
+                self.marks.load_combined(review.combined_marks);
+                self.combined_marks_revision = Revision::next();
+                self.combined_keys_revision = Revision::next();
                 self.store = StoreState::Open;
             }
             Err(error) => {
@@ -58,9 +128,10 @@ impl App {
             }
         }
 
-        // The stack may have arrived while the store was opening, which asked for no marks and no rewrites.
+        // The stack may have arrived while the store was opening, which asked for no marks, coverage, or rewrites.
         self.load_changes();
         self.find_rewrites();
+        self.update_coverage();
     }
 
     pub(super) fn changes_loaded(&mut self, result: Result<ChangesReview, store::Error>) {
@@ -193,10 +264,10 @@ impl App {
         self.notify_unreviewed();
     }
 
-    /// Toggles the marks of what [`mark_scope`](Self::mark_scope) names. A mark also moves to the next thing that isn't
-    /// reviewed: the list's next item, or else the next node at the selection's level, or the next entry in a range of
-    /// several commits. It closes extend mode after a mark, because the next unreviewed node becomes the whole
-    /// selection, and also after an unmark, so that `r` leaves the same mode either way.
+    /// Toggles the marks of what [`mark_scope`](Self::mark_scope) names. A mark also moves to the next unreviewed
+    /// thing: the list's next item, or else the next unreviewed node at the selection's level (including within a
+    /// combined document of several commits). It closes extend mode after a mark, because the next unreviewed node
+    /// becomes the whole selection, and also after an unmark, so that `r` leaves the same mode either way.
     ///
     /// On an empty description, which has nothing to review, it moves to the next unreviewed node without marking
     /// anything.
@@ -213,10 +284,10 @@ impl App {
             return;
         }
 
-        let is_combined = scope == MarkScope::EntriesInCommits;
+        let is_combined = scope == MarkScope::CombinedSelection;
         let to_mark = match scope {
-            MarkScope::ListItems => Some(self.marks_under(self.list_units())),
-            MarkScope::EntriesInCommits => self.entries_in_commits().map(|units| self.marks_under(units)),
+            MarkScope::ListItems => self.list_marks(),
+            MarkScope::CombinedSelection => self.selected_combined_marks(),
             MarkScope::Selection if self.stack.is_some() && self.selection.commits().is_none() => {
                 Some(self.marks_under(iter::empty()))
             }
@@ -227,15 +298,20 @@ impl App {
         let Some(to_mark) = to_mark else {
             return self.notify(Warning::SelectionLoading);
         };
-        let Some(ToMark { marks, versions }) = to_mark else {
+        let Some(ToMark {
+            marks,
+            combined,
+            versions,
+        }) = to_mark
+        else {
             return self.notify(Warning::DiffsLoading);
         };
-        if marks.is_empty() {
+        if marks.is_empty() && combined.is_empty() {
             return self.notify(Warning::NothingToReview);
         }
 
         let place = self.user_place();
-        let Ok(toggled) = self.change_review(|review| review.toggle(marks, versions)) else {
+        let Ok(toggled) = self.change_review(|review| review.toggle(marks, combined, versions)) else {
             return self.notify(Warning::ReviewLoading);
         };
         let marks = toggled.count;
@@ -248,11 +324,11 @@ impl App {
 
         // The list already moved to the next item during refresh.
         if self.list().is_none() && toggled.marked {
-            let found = match is_combined {
-                true => self.go_to_next_unreviewed_in_combined(),
-                false => self.go_to_next_unreviewed(),
-            };
-            if !found {
+            if is_combined {
+                if self.go_to_next_unreviewed_in_combined() == CombinedNext::Complete {
+                    self.notify(Info::Emptied(Emptied::Review));
+                }
+            } else if !self.go_to_next_unreviewed() {
                 self.notify(Info::Emptied(Emptied::Review));
             }
         }
@@ -261,11 +337,10 @@ impl App {
     }
 
     /// Where `r` takes what it marks from, or why it is blocked: the selected items of any open list, the selected
-    /// entries in each commit of a range of several commits, or else everything under the part of the selection that
-    /// the keys move.
+    /// entries or hunks of a combined document of several commits, or else everything under the part of the selection
+    /// that the keys move in the stack's document.
     ///
-    /// Marks belong to the full commit, so nothing is marked on a historical version of a commit. Hunks of a combined
-    /// diff across several commits belong to no single commit, so they can't be marked either.
+    /// Marks belong to the full commit, so nothing is marked on a historical version of a commit.
     pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
         if self.selection.entry().is_some() {
             return Err(Unavailability::MarkOnVersion);
@@ -287,9 +362,6 @@ impl App {
                     Some(SearchScope::Files { version: Some(_), .. } | SearchScope::Diff { version: Some(_), .. }) => {
                         return Err(Unavailability::MarkOnVersion);
                     }
-                    Some(SearchScope::Diff { range, .. }) if !range.is_one() => {
-                        return Err(Unavailability::MarkMultipleCommitsInList);
-                    }
                     _ => {}
                 },
                 ListKind::Unreviewed => {}
@@ -302,8 +374,7 @@ impl App {
             self.selection.depth(),
             self.selection.commits().map(CommitRange::is_one),
         ) {
-            (Depth::Files, Some(false)) => Ok(MarkScope::EntriesInCommits),
-            (Depth::Diff, Some(false)) => Err(Unavailability::MarkMultipleCommitsInDiff),
+            (Depth::Files | Depth::Diff, Some(false)) => Ok(MarkScope::CombinedSelection),
             _ => Ok(MarkScope::Selection),
         }
     }
@@ -459,15 +530,175 @@ impl App {
             return None;
         }
 
-        Some(ToMark { marks, versions })
+        Some(ToMark {
+            marks,
+            combined: Vec::new(),
+            versions,
+        })
     }
 
-    /// The stack nodes that the selected list items refer to, including the entries of folders, the targets of
-    /// comments, and the stack entries behind combined-files search matches. Matches and text comments on a combined
-    /// diff or a historical version have no node in the current stack.
-    fn list_units(&self) -> Vec<Node<'_, HunkId>> {
+    /// The marks that `r` toggles for the selected entries or hunks of the open combined document. Returns `None`
+    /// while the combined document or selection is still loading, or `Some(None)` while a relevant diff is pending.
+    fn selected_combined_marks(&self) -> Option<Option<ToMark>> {
+        let scope = self.scope(&self.selection)?;
+        let tree = &scope.document.tree;
+        let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
+        let listed = scope.listed?;
+        let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
+            return None;
+        };
+
+        Some(self.combined_marks_under(scope.document, range.first, nodes.nodes(tree)))
+    }
+
+    /// The marks that `r` toggles for `units`, nodes of the combined document `doc` starting at stack commit `first`:
+    /// files keyed by [`CombinedMarkKey::Direct`] map to per-commit marks, and files keyed by
+    /// [`CombinedMarkKey::Group`] map to [`CombinedFileSelection`]s. Returns `None` while any touched combined or
+    /// constituent commit diff is still pending.
+    fn combined_marks_under<'t>(
+        &self,
+        doc: &'t Document,
+        first: usize,
+        units: impl IntoIterator<Item = Node<'t, HunkId>>,
+    ) -> Option<ToMark> {
+        let model = doc.commits.first()?;
+        let combined_files = model.combined_files()?;
+        let commits = self.commits();
+        let at = |unit: Node<'t, HunkId>, level: Level| {
+            unit.descendants(level)
+                .chain(unit.ancestor(level).filter(|_| unit.level() > level))
+        };
+
+        let mut pending = false;
+        let mut seen_entries = HashSet::new();
+        let mut by_file: Vec<(usize, Vec<HunkId>, HashSet<HunkId>)> = Vec::new();
+        let mut file_positions: HashMap<usize, usize> = HashMap::new();
+
+        for unit in units {
+            let has_pending = at(unit, Level::Entry)
+                .filter(|entry| seen_entries.insert(entry.id()))
+                .any(|entry| self.combined_entry_is_pending(model, first, entry.index_in_parent()));
+
+            if has_pending {
+                pending = true;
+                break;
+            }
+
+            for hunk in at(unit, Level::Hunk) {
+                let (Some(entry), Key::Hunk(hunk_id)) = (hunk.ancestor(Level::Entry), hunk.key()) else {
+                    continue;
+                };
+
+                let file_index = entry.index_in_parent();
+                let pos = *file_positions.entry(file_index).or_insert_with(|| {
+                    by_file.push((file_index, Vec::new(), HashSet::new()));
+                    by_file.len() - 1
+                });
+
+                if by_file[pos].2.insert(*hunk_id) {
+                    by_file[pos].1.push(*hunk_id);
+                }
+            }
+        }
+
+        if pending {
+            return None;
+        }
+
+        let mut single_marks = ChangeMarksBuilder::default();
+        let mut combined_selections: Vec<CombinedFileSelection> = Vec::new();
+        let mut versions: Vec<(ChangeId, ReviewedVersion)> = Vec::new();
+        let mut version_seen: HashSet<ChangeId> = HashSet::new();
+
+        for (file_index, selected, _) in by_file {
+            let (Some(file), Some(combined_file)) = (model.files().get(file_index), combined_files.get(file_index))
+            else {
+                continue;
+            };
+            let Some(all_hunks) = file.hunk_ids().map(itertools::Itertools::collect_vec) else {
+                continue;
+            };
+
+            for source in &combined_file.commit_files {
+                if let Some(commit) = commits.get(first + source.commit)
+                    && !version_seen.contains(&commit.change)
+                    && let Some(version) = commit.current_version()
+                {
+                    version_seen.insert(commit.change.clone());
+                    versions.push((commit.change.clone(), version.clone()));
+                }
+            }
+
+            match combined_file.mark_key.as_ref() {
+                Some(CombinedMarkKey::Group(group)) => {
+                    let mut commit_marks = ChangeMarksBuilder::default();
+                    let mut all_commit_diffs_ready = !combined_file.commit_files.is_empty();
+
+                    for source in &combined_file.commit_files {
+                        let Some(commit) = commits.get(first + source.commit) else {
+                            all_commit_diffs_ready = false;
+                            continue;
+                        };
+                        let Some((_, commit_file)) = commit.file(&source.path) else {
+                            all_commit_diffs_ready = false;
+                            continue;
+                        };
+                        let Some(hunks) = commit_file.hunk_ids() else {
+                            all_commit_diffs_ready = false;
+                            continue;
+                        };
+
+                        commit_marks.push(&commit.change, &source.path, hunks);
+                    }
+
+                    combined_selections.push(CombinedFileSelection {
+                        group: group.clone(),
+                        path: file.path.clone(),
+                        selected,
+                        all_hunks,
+                        commit_marks: commit_marks.finish(),
+                        all_commit_diffs_ready,
+                    });
+                }
+                Some(CombinedMarkKey::Direct { commit, path }) => {
+                    if let Some(commit) = commits.get(first + commit) {
+                        single_marks.push(&commit.change, path, selected);
+                    }
+                }
+                None => {}
+            }
+        }
+
+        Some(ToMark {
+            marks: single_marks.finish(),
+            combined: combined_selections,
+            versions,
+        })
+    }
+
+    /// The nodes of the combined search document selected in the open search list.
+    pub(super) fn combined_search_selected_nodes(&self) -> impl Iterator<Item = Node<'_, HunkId>> {
+        self.list().into_iter().flat_map(|list| {
+            list.selected().flat_map(|item| {
+                let ListItem::Match(found) = self.searched_item(&item) else {
+                    return Either::Left(None.into_iter());
+                };
+
+                match self.match_part(found) {
+                    Some(Part::Node(node)) => Either::Left(Some(node).into_iter()),
+                    Some(Part::Folder(folder)) => Either::Right(folder.entries()),
+                    None => Either::Left(None.into_iter()),
+                }
+            })
+        })
+    }
+
+    /// The marks that `r` toggles for the selected items of the open list: stack nodes for unreviewed items, comments,
+    /// and stack searches, or combined nodes for combined files/diff searches. Returns `None` while a combined search's
+    /// document or matches are still loading, or `Some(None)` while a touched diff is pending.
+    fn list_marks(&self) -> Option<Option<ToMark>> {
         let Some(list) = self.list() else {
-            return Vec::new();
+            return Some(self.marks_under(iter::empty()));
         };
 
         fn push_part<'a>(part: Part<'a, HunkId>, out: &mut Vec<Node<'a, HunkId>>) {
@@ -476,11 +707,19 @@ impl App {
                 Part::Folder(folder) => out.extend(folder.entries()),
             }
         }
-        let mut nodes = Vec::new();
-        let combined_files_search = matches!(self.search_scope(), Some(SearchScope::Files { version: None, .. }))
-            .then(|| self.search_combined_document())
-            .flatten();
 
+        if list.kind() == ListKind::Search && self.searches_combined() {
+            if self.is_combined_search_loading() {
+                return None;
+            }
+
+            let (first, doc) = self.search_combined_document()?;
+            let nodes = self.combined_search_selected_nodes();
+
+            return Some(self.combined_marks_under(doc, first, nodes));
+        }
+
+        let mut nodes = Vec::new();
         for item in list.selected() {
             match self.searched_item(&item) {
                 ListItem::Unreviewed { .. } => {
@@ -494,26 +733,11 @@ impl App {
                         push_part(part, &mut nodes);
                     }
                 }
-                ListItem::Match(found) => {
-                    if let Some((first, doc)) = combined_files_search
-                        && let Some(part) = self.match_part(found)
-                    {
-                        match part {
-                            Part::Node(entry) => nodes.extend(self.combined_entry_nodes(doc, first, entry)),
-                            Part::Folder(folder) => {
-                                nodes.extend(
-                                    folder
-                                        .entries()
-                                        .flat_map(|entry| self.combined_entry_nodes(doc, first, entry)),
-                                );
-                            }
-                        }
-                    }
-                }
+                ListItem::Match(_) => {}
             }
         }
 
-        nodes
+        Some(self.marks_under(nodes))
     }
 
     /// Pushes the stack nodes that `r` marks for the comment `id`: every target of the comment that maps to a node in
@@ -605,6 +829,236 @@ impl App {
         true
     }
 
+    /// Moves the selection inside a range of several commits to the first unreviewed node at the selection's level
+    /// (entries in the files pane; hunks, lines or tokens in the diff pane), wrapping within the range, and reports
+    /// whether one was found, whether entries are still loading, or whether every combined hunk is reviewed.
+    fn go_to_next_unreviewed_in_combined(&mut self) -> CombinedNext {
+        let next = match self.next_unreviewed_in_combined() {
+            CombinedNextNode::Found(next) => next,
+            CombinedNextNode::Pending => return CombinedNext::Pending,
+            CombinedNextNode::Complete => return CombinedNext::Complete,
+        };
+        let Some(commits) = self.selection.commits() else {
+            return CombinedNext::Complete;
+        };
+        let selection = Selection::of_part(commits, Part::Node(next));
+        self.selection = self.keeping_entries(selection);
+
+        CombinedNext::Moved
+    }
+
+    /// The first unreviewed node at the selection's level inside the selected combined document, after the selection
+    /// then wrapping around before it. Does not report [`CombinedNextNode::Complete`] while any entry in the combined
+    /// document still has a [`DiffState::Pending`] diff.
+    fn next_unreviewed_in_combined(&self) -> CombinedNextNode<'_> {
+        let Some(scope) = self.scope(&self.selection) else {
+            return CombinedNextNode::Complete;
+        };
+        let Some(listed) = scope.listed else {
+            return CombinedNextNode::Complete;
+        };
+        let Some(model) = scope.document.commits.first() else {
+            return CombinedNextNode::Complete;
+        };
+        let tree = &scope.document.tree;
+        let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {
+            return CombinedNextNode::Complete;
+        };
+        let Some(within) = self.pane_within() else {
+            return CombinedNextNode::Complete;
+        };
+        let selection_level = nodes.level();
+        // Search at `Level::Hunk` when selecting lines or tokens so each hunk's review state is checked once rather
+        // than once per line, then step down to the first line/token of the unreviewed hunk.
+        let search_level = match selection_level {
+            Level::Line | Level::Token => Level::Hunk,
+            level => level,
+        };
+
+        let (start, end) = match nodes.at(tree, search_level).minmax_by(|a, b| a.cmp_in_document(*b)) {
+            MinMaxResult::NoElements => return CombinedNextNode::Complete,
+            MinMaxResult::OneElement(node) => (node, node),
+            MinMaxResult::MinMax(start, end) => (start, end),
+        };
+
+        let progress = listed.progress();
+        let is_entry_unreviewed = |entry: &Node<'_, HunkId>| {
+            progress
+                .and_then(|progress| progress.entry(entry.index_in_parent()))
+                .is_none_or(|progress| !progress.is_complete())
+        };
+
+        enum EntryReview<'a> {
+            AllReviewed,
+            Combined(CombinedFileMarks<'a>),
+            Direct(Option<ReviewedInChange<'a>>, &'a RepoPath),
+            Unknown,
+        }
+
+        let first = model.combined_first();
+        let commits = self.commits();
+        let mut cached_entry: Option<(usize, EntryReview<'_>)> = None;
+
+        let mut is_unreviewed = |node: &Node<'_, HunkId>| match node.level() {
+            Level::Root | Level::Commit => progress.is_none_or(|progress| !progress.total.is_complete()),
+            Level::Entry => is_entry_unreviewed(node),
+            Level::Hunk => {
+                let Some(entry) = node.ancestor(Level::Entry) else {
+                    return true;
+                };
+
+                if !is_entry_unreviewed(&entry) {
+                    return false;
+                }
+
+                let Key::Hunk(hunk) = node.key() else {
+                    return true;
+                };
+
+                let file_index = entry.index_in_parent();
+                let review = match &cached_entry {
+                    Some((cached, review)) if *cached == file_index => review,
+                    _ => {
+                        let state = (|| {
+                            let first = first?;
+                            let combined_file = model.combined_files()?.get(file_index)?;
+                            let file = model.files().get(file_index)?;
+
+                            match combined_file.mark_key.as_ref()? {
+                                CombinedMarkKey::Group(group) => {
+                                    // We already checked `!is_entry_unreviewed(&entry)` above: if `progress` is known
+                                    // for this file, it is incomplete, so `all_complete` is already known to be false.
+                                    let known_incomplete = progress
+                                        .and_then(|progress| progress.entry(file_index))
+                                        .is_some_and(review::Progress::is_known);
+
+                                    let all_complete = if known_incomplete {
+                                        false
+                                    } else {
+                                        self.progress.are_commit_files_complete(
+                                            first,
+                                            group,
+                                            &combined_file.commit_files,
+                                            commits,
+                                            &self.marks,
+                                        )?
+                                    };
+
+                                    if all_complete {
+                                        Some(EntryReview::AllReviewed)
+                                    } else {
+                                        Some(EntryReview::Combined(self.marks.combined_file_marks(group, &file.path)))
+                                    }
+                                }
+                                CombinedMarkKey::Direct { commit, path } => {
+                                    let change = &commits.get(first + commit)?.change;
+
+                                    Some(EntryReview::Direct(self.marks.of(change), path))
+                                }
+                            }
+                        })()
+                        .unwrap_or(EntryReview::Unknown);
+
+                        &cached_entry.insert((file_index, state)).1
+                    }
+                };
+
+                match review {
+                    EntryReview::AllReviewed => false,
+                    EntryReview::Combined(direct) => !direct.contains(*hunk),
+                    EntryReview::Direct(Some(reviewed), path) => !reviewed.is_hunk_reviewed(path, *hunk),
+                    EntryReview::Direct(None, _) | EntryReview::Unknown => true,
+                }
+            }
+            Level::Line | Level::Token => unreachable!("search_level is at most Level::Hunk"),
+        };
+
+        let next = match (&within, search_level) {
+            (Within::Entries { tree, entries }, Level::Hunk) => {
+                let end_entry = end.ancestor(Level::Entry);
+                let start_entry = start.ancestor(Level::Entry);
+
+                // Remaining hunks in `end`'s entry, then later unreviewed entries in `within`, then earlier unreviewed
+                // entries in `within`, then earlier hunks in `start`'s entry — skipping complete entries in O(1).
+                let after_in_end = end_entry
+                    .into_iter()
+                    .filter(is_entry_unreviewed)
+                    .flat_map(|entry| entry.descendants(Level::Hunk))
+                    .skip_while(|node| node.cmp_in_document(end).is_le());
+                let after_entries = entries
+                    .at(tree, Level::Entry)
+                    .filter(|entry| end_entry.is_none_or(|e| entry.cmp_in_document(e).is_gt()))
+                    .filter(is_entry_unreviewed)
+                    .flat_map(|entry| entry.descendants(Level::Hunk));
+                let before_entries = entries
+                    .at(tree, Level::Entry)
+                    .take_while(|entry| start_entry.is_none_or(|s| entry.cmp_in_document(s).is_lt()))
+                    .filter(is_entry_unreviewed)
+                    .flat_map(|entry| entry.descendants(Level::Hunk));
+                let before_in_start = start_entry
+                    .into_iter()
+                    .filter(is_entry_unreviewed)
+                    .flat_map(|entry| entry.descendants(Level::Hunk))
+                    .take_while(|node| node.cmp_in_document(start).is_lt());
+
+                after_in_end
+                    .chain(after_entries)
+                    .chain(before_entries)
+                    .chain(before_in_start)
+                    .find(&mut is_unreviewed)
+            }
+            _ => within
+                .nodes_after(end, search_level)
+                .chain(within.nodes_before(start, search_level))
+                .find(&mut is_unreviewed),
+        }
+        .or_else(|| {
+            let Within::Entries { tree, entries } = within else {
+                return None;
+            };
+            let [_, last] = entries.runs_at(tree, Level::Entry).last()?;
+            let commit = last.ancestor(Level::Commit)?;
+
+            if !is_unreviewed(&commit) {
+                return None;
+            }
+
+            let index = last.index_in_parent();
+
+            commit
+                .children()
+                .skip(index + 1)
+                .chain(commit.children().take(index))
+                .filter(is_entry_unreviewed)
+                .flat_map(|entry| entry.descendants(search_level))
+                .find(&mut is_unreviewed)
+        });
+
+        match next {
+            Some(node) => {
+                let target = match selection_level {
+                    Level::Line => node.children().next().unwrap_or(node),
+                    Level::Token => node
+                        .children()
+                        .next()
+                        .and_then(|line| line.children().next().or(Some(line)))
+                        .unwrap_or(node),
+                    _ => node,
+                };
+
+                CombinedNextNode::Found(target)
+            }
+            None => {
+                let any_pending = model.files().iter().any(|file| matches!(file.diff, DiffState::Pending));
+                if any_pending {
+                    CombinedNextNode::Pending
+                } else {
+                    CombinedNextNode::Complete
+                }
+            }
+        }
+    }
+
     /// Whether the part of the selection that the keys move is inside an empty description.
     fn selects_empty_description(&self) -> bool {
         let tree = &self.stack_document.tree;
@@ -638,10 +1092,10 @@ pub(crate) enum MarkScope {
     /// Everything under the selected items of the open list.
     ListItems,
 
-    /// The selected entries of a range of several commits, in each commit that has them.
-    EntriesInCommits,
+    /// The selected entries or hunks of a combined document of several commits.
+    CombinedSelection,
 
-    /// Everything under the part of the selection that the keys move.
+    /// Everything under the part of the selection that the keys move in the stack's document.
     Selection,
 }
 
@@ -693,8 +1147,9 @@ pub(super) fn unreviewed_in_commit<'t>(
 /// The marks that `r` sets or removes, with the reviewed versions that they record.
 struct ToMark {
     marks: Vec<ChangeMarks>,
+    combined: Vec<CombinedFileSelection>,
 
-    /// The versions of the changes of `marks` that the marks review.
+    /// The versions of the changes of `marks` and `combined` that the marks review.
     versions: Vec<(ChangeId, ReviewedVersion)>,
 }
 
@@ -755,14 +1210,7 @@ fn group_marks<'t>(
                 description_hash: None,
                 files: Vec::new(),
             });
-            let shows_outdated = commit
-                .files()
-                .iter()
-                .any(|file| matches!(file.diff, DiffState::Outdated { .. }));
-
-            if let Some(version) = &commit.details.version
-                && !shows_outdated
-            {
+            if let Some(version) = commit.current_version() {
                 versions.push((change.clone(), version.clone()));
             }
 
@@ -807,6 +1255,20 @@ fn group_marks<'t>(
     }
 
     (changes, versions)
+}
+
+/// Outcome of advancing to the next unreviewed node in a combined document.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CombinedNext {
+    Moved,
+    Pending,
+    Complete,
+}
+
+enum CombinedNextNode<'a> {
+    Found(Node<'a, HunkId>),
+    Pending,
+    Complete,
 }
 
 /// The commit and the entry of `hunk`, a hunk of the tree of `commits`, with the hunk's ID.

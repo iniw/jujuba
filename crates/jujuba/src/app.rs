@@ -23,8 +23,9 @@
 //! ```
 //!
 //! The repository is read-only (see [`repo`]). Review data (marks, reviewed versions and comments) belongs to
-//! individual commits, keyed by change ID. It is modified only by explicit user actions through [`undo::Review`], and
-//! it is never pruned when commits leave the stack or are abandoned (see [`store`]).
+//! individual commits or groups of changes (`ChangeGroup` for combined hunk marks, `ChangeRange` for comments). It is
+//! modified only by explicit user actions through [`undo::Review`], and it is never pruned when commits leave the stack
+//! or are abandoned (see [`store`]).
 //!
 //! Everything else tied to the repository is derived from jj's current state together with that stored review data,
 //! never from past snapshots or prior selection:
@@ -98,9 +99,11 @@ pub use self::{
 pub(crate) use self::{
     comment_head::{HeadCheck, HeadTarget},
     comments::{CommentedRow, Comments, MAX_INLINE_LINES},
+    coverage::{CoverageItem, CoverageRequest, FoundCoverage},
     document::{Document, Window},
     documents::{
-        DocumentKey, FilesRequest, FilesSource, ListedCombined, ListedFiles, ListedInterdiff, Loading, TraceRequest,
+        CombinedEntryKind, DocumentKey, FilesRequest, FilesSource, ListedCombined, ListedFiles, ListedInterdiff,
+        Loading, TraceRequest, trace_combined_files,
     },
     editor::CommentEditor,
     evolution::{EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
@@ -137,6 +140,7 @@ mod comment_head;
 mod comment_levels;
 mod comments;
 mod complete;
+mod coverage;
 mod document;
 mod documents;
 mod editor;
@@ -264,6 +268,18 @@ pub struct App {
     /// The carried files of the commits of the stack that `rewritten` names, which the app found or looks for, by
     /// change.
     folds: HashMap<ChangeId, folds::Fold>,
+
+    /// Active and pending coverage entries for stored combined marks in the current stack.
+    coverage: coverage::Coverage,
+
+    /// Bumps whenever combined hunk marks change, so combined document progress refreshes even before stack progress
+    /// changes.
+    combined_marks_revision: Revision,
+
+    /// Bumps only when the set of `(ChangeGroup, RepoPath)` keys with combined marks changes (a key is newly created,
+    /// emptied, or loaded from the store), so `App::update_coverage` stays O(1) while marking additional hunks of an
+    /// already-active file.
+    combined_keys_revision: Revision,
 
     /// The review actions that `u` undoes, the last one last.
     undo: undo::UndoStack,
@@ -393,6 +409,9 @@ impl App {
             rewritten: HashMap::new(),
             awaits_rewrites: false,
             folds: HashMap::new(),
+            coverage: coverage::Coverage::default(),
+            combined_marks_revision: Revision::default(),
+            combined_keys_revision: Revision::default(),
             undo: undo::UndoStack::default(),
             yanks: comments::Yanks::default(),
             progress: ReviewProgress::default(),
@@ -600,6 +619,11 @@ impl App {
             }
             Event::FoldsFound(found) => {
                 self.folds_found(found);
+
+                true
+            }
+            Event::CoverageFound(found) => {
+                self.coverage_found(found);
 
                 true
             }
@@ -935,7 +959,8 @@ impl App {
     /// document, because the key may move through those files. `esc` and the keys that quit act at once and drop the
     /// held keys, so that the user can always leave a listing that takes long.
     fn key(&mut self, key: KeyEvent) {
-        let is_waiting = !self.held_keys.is_empty() || self.is_listing_selection();
+        let is_waiting =
+            !self.held_keys.is_empty() || self.is_listing_selection() || self.held_key_waits_for_diffs(key);
         let leaves = key.kind != KeyEventKind::Release
             && (key.code == KeyCode::Esc
                 || self
@@ -968,13 +993,144 @@ impl App {
         // The tree takes the files that the worker listed.
         self.refresh();
 
+        let mut pressed = false;
         while !self.is_listing_selection()
-            && let Some(key) = self.held_keys.pop_front()
+            && let Some(&key) = self.held_keys.front()
         {
+            if self.held_key_waits_for_diffs(key) {
+                break;
+            }
+            self.held_keys.pop_front();
             self.press(key);
+            self.refresh();
+            pressed = true;
         }
 
-        true
+        pressed
+    }
+
+    /// Whether a held type-ahead key (`r`) should wait for a combined search or a combined document's selected diffs
+    /// (and their constituent commit diffs) to finish arriving before running, so bursts like `%l%r`, `%l%lrrrr`, or
+    /// `s/r` don't race against `DiffState::Pending` or stale search sources.
+    fn held_key_waits_for_diffs(&self, key: KeyEvent) -> bool {
+        if key.kind == KeyEventKind::Release {
+            return false;
+        }
+
+        let action = self
+            .modes
+            .action(keymap::Key::from(key), self.is_extending(), |action| {
+                self.applies(action)
+            });
+
+        if action != Some(Action::ToggleReviewed) {
+            return false;
+        }
+
+        if self.selection.is_awaiting() {
+            return true;
+        }
+
+        if let Some(list) = self.list() {
+            if list.kind() == ListKind::Search && self.searches_combined() {
+                if self.is_combined_search_loading() {
+                    return true;
+                }
+
+                if let Some((first, doc)) = self.search_combined_document()
+                    && let Some(model) = doc.commits.first()
+                {
+                    let len = model.changes().len();
+                    let range_commits = self.commits().get(first..first + len);
+
+                    if !model.has_pending_diffs()
+                        && range_commits.is_none_or(|slice| !slice.iter().any(CommitModel::has_pending_diffs))
+                    {
+                        return false;
+                    }
+
+                    return self.combined_nodes_have_pending(model, first, self.combined_search_selected_nodes());
+                }
+            }
+
+            return false;
+        }
+
+        let Some(scope) = self.scope(&self.selection) else {
+            return false;
+        };
+        let Some(listed) = scope.listed else {
+            return false;
+        };
+        let DocumentKey::Combined(range) = listed.key else {
+            return false;
+        };
+        let Some(model) = scope.document.commits.first() else {
+            return false;
+        };
+
+        let range_commits = self.commits().get(range.first..=range.last);
+
+        if !model.has_pending_diffs()
+            && range_commits.is_none_or(|slice| !slice.iter().any(CommitModel::has_pending_diffs))
+        {
+            return false;
+        }
+
+        let tree = &scope.document.tree;
+
+        // Check every entry in the selected entries (which already covers `nodes` in both Files and Diff panes), so
+        // bursts like `%l%lrrrrrr` wait for all multi-commit files in the selection to finish diffing before advancing.
+        if let Some(entries) = self.selection.entries().filter(|entries| entries.is_in(tree)) {
+            return self.combined_nodes_have_pending(model, range.first, entries.nodes(tree));
+        }
+
+        self.selection
+            .nodes()
+            .filter(|nodes| nodes.is_in(tree))
+            .is_some_and(|nodes| self.combined_nodes_have_pending(model, range.first, nodes.nodes(tree)))
+    }
+
+    fn combined_nodes_have_pending<'t>(
+        &self,
+        model: &CommitModel,
+        first: usize,
+        nodes: impl IntoIterator<Item = Node<'t, model::HunkId>>,
+    ) -> bool {
+        let mut seen_entries = HashSet::new();
+
+        nodes.into_iter().any(|node| {
+            node.descendants(Level::Entry)
+                .chain(node.ancestor(Level::Entry).filter(|_| node.level() > Level::Entry))
+                .filter(|entry| seen_entries.insert(entry.id()))
+                .any(|entry| self.combined_entry_is_pending(model, first, entry.index_in_parent()))
+        })
+    }
+
+    pub(super) fn combined_entry_is_pending(&self, model: &CommitModel, first: usize, entry_index: usize) -> bool {
+        let combined_pending = model
+            .files()
+            .get(entry_index)
+            .is_some_and(|file| matches!(file.diff, crate::commits::DiffState::Pending));
+
+        if combined_pending {
+            return true;
+        }
+
+        let commits = self.commits();
+
+        model
+            .combined_files()
+            .and_then(|files| files.get(entry_index))
+            .is_some_and(|combined_file| {
+                combined_file.commit_files.iter().any(|source| {
+                    commits
+                        .get(first + source.commit)
+                        .filter(|commit| commit.has_pending_diffs())
+                        .and_then(|commit| commit.file(&source.path))
+                        .is_some_and(|(_, file)| matches!(file.diff, crate::commits::DiffState::Pending))
+                })
+            })
     }
 
     fn press(&mut self, key: KeyEvent) {
@@ -1270,6 +1426,7 @@ impl App {
         let placements_changed = self.stack_document.update_placements(Some(&self.comments));
         let split = self.diff_layout_mode();
         self.stack_document.update_layout(Some(&self.comments), split);
+        self.update_coverage();
         let commits = &self.stack_document.commits;
 
         if placements_changed || self.comments.order_is_stale() {
@@ -1406,6 +1563,9 @@ pub(crate) enum Effect {
 
     /// Find the carried files of commits of a stack that jj folded other changes into.
     FindFolds(Box<FoldsRequest>),
+
+    /// Resolve active combined-mark coverage in a stack.
+    FindCoverage(Box<CoverageRequest>),
 
     Parse(Box<ParseRequest>),
     SemanticDiff(Box<SemanticRequest>),
@@ -1654,6 +1814,9 @@ pub enum Event {
     /// A worker found the carried files of commits of the stack that jj folded other changes into, or failed to.
     FoldsFound(Vec<FoundFold>),
 
+    /// A worker resolved active combined-mark coverage in the stack.
+    CoverageFound(Vec<FoundCoverage>),
+
     /// The external editor closed, with the new text of the input.
     TextEdited {
         id: u64,
@@ -1699,6 +1862,9 @@ pub struct StoredReview {
 
     /// The changes that have marks.
     pub marked: Vec<ChangeId>,
+
+    /// The combined hunk marks of groups of one or more changes.
+    pub combined_marks: Vec<review::CombinedMarks>,
 }
 
 /// The review that the store holds for some changes.

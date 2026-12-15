@@ -154,10 +154,16 @@ impl Shown {
 #[test]
 fn undoing_a_mark_clears_only_the_marks_that_it_set_and_puts_the_version_back() {
     let mut state = State::with_comments([]);
-    state.review().toggle(vec![hunks(&[1])], version("1111")).unwrap();
+    state
+        .review()
+        .toggle(vec![hunks(&[1])], Vec::new(), version("1111"))
+        .unwrap();
     let before = state.shown();
 
-    let toggled = state.review().toggle(vec![hunks(&[1, 2])], version("2222")).unwrap();
+    let toggled = state
+        .review()
+        .toggle(vec![hunks(&[1, 2])], Vec::new(), version("2222"))
+        .unwrap();
     let writes = state.undo_after(&mut UndoStack::default(), toggled.edits);
 
     assert!(toggled.marked);
@@ -179,11 +185,17 @@ fn undoing_a_first_mark_forgets_the_version_and_undoing_an_unmark_keeps_it() {
     let mut undo = UndoStack::default();
     let empty = state.shown();
 
-    let toggled = state.review().toggle(vec![hunks(&[1, 2])], version("1111")).unwrap();
+    let toggled = state
+        .review()
+        .toggle(vec![hunks(&[1, 2])], Vec::new(), version("1111"))
+        .unwrap();
     undo.record("marking".to_owned(), toggled.edits, place());
     undo.finish(place());
     let marked = state.shown();
-    let toggled = state.review().toggle(vec![hunks(&[1, 2])], version("2222")).unwrap();
+    let toggled = state
+        .review()
+        .toggle(vec![hunks(&[1, 2])], Vec::new(), version("2222"))
+        .unwrap();
     state.undo_after(&mut undo, toggled.edits);
 
     assert!(!toggled.marked);
@@ -204,7 +216,7 @@ fn a_toggle_of_marks_that_arent_loaded_changes_nothing() {
     };
 
     let mut review = state.review();
-    let toggled = review.toggle(vec![hunks(&[1]), unloaded], version("1111"));
+    let toggled = review.toggle(vec![hunks(&[1]), unloaded], Vec::new(), version("1111"));
 
     assert_matches!(toggled, Err(_));
     assert!(review.into_writes().is_empty());
@@ -215,7 +227,10 @@ fn the_stack_keeps_only_the_last_actions() {
     let mut state = State::with_comments([]);
     let mut undo = UndoStack::default();
     for hunk in 0..=super::MAX_ACTIONS {
-        let toggled = state.review().toggle(vec![hunks(&[hunk as u128])], Vec::new()).unwrap();
+        let toggled = state
+            .review()
+            .toggle(vec![hunks(&[hunk as u128])], Vec::new(), Vec::new())
+            .unwrap();
         undo.record("marking".to_owned(), toggled.edits, place());
         undo.finish(place());
     }
@@ -371,7 +386,9 @@ proptest! {
                         .into_iter()
                         .collect();
                     let mut review = state.review();
-                    let Toggled { edits, .. } = review.toggle(vec![marks], versions).expect("the marks are loaded");
+                    let Toggled { edits, .. } = review
+                        .toggle(vec![marks], Vec::new(), versions)
+                        .expect("the marks are loaded");
                     (edits, review.into_writes())
                 }
                 Step::Delete(indices) => {

@@ -2,7 +2,6 @@ use std::assert_matches;
 
 use keymap::{Key, ListKind};
 use model::RepoPath;
-use review::Progress;
 
 use super::{TestApp, support::*};
 use crate::{Focused, Info, Notice, OpenInEditorError, Pane, Unavailability, Warning, models::PathStep};
@@ -37,16 +36,7 @@ async fn a_key_that_doesnt_apply_says_why() {
         ]
     );
 
-    // `r` in a multi-commit diff pane explains the constraint, and `[` explains versions need one commit.
-    app.keys(["r"]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            Unavailability::MarkMultipleCommitsInDiff
-        )))
-    );
-    assert_eq!(app.review_progress(), Progress::known(0, 5));
-
+    // `[` in a multi-commit range explains that versions need one commit.
     app.keys(["["]).await;
     assert_matches!(
         app.notice(),

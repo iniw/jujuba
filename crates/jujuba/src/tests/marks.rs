@@ -404,8 +404,8 @@ async fn r_in_the_comments_list_marks_the_commented_target() {
 }
 
 /// `r` on a multi-commit text comment in the comments list (or a search over it) is blocked with a list-appropriate
-/// warning (not suggesting `h`, which is blocked in lists), and `r` in a search over multi-commit files marks the
-/// matched file across every commit in the range while a search over a multi-commit diff is blocked.
+/// warning (not suggesting `h`, which is blocked in lists), while `r` in a search over multi-commit files or a
+/// multi-commit diff marks the matched combined file or hunk.
 #[tokio::test(flavor = "multi_thread")]
 async fn r_in_comments_and_search_lists_handles_multi_commit_targets() {
     let repo = stack();
@@ -430,22 +430,17 @@ async fn r_in_comments_and_search_lists_handles_multi_commit_targets() {
         )))
     );
 
-    // A search over multi-commit files marks the matched file in its commits, while a search over multi-commit diff
-    // blocks `r` with `MarkMultipleCommitsInList`.
+    // A search over multi-commit files marks the matched file in its commits, and a search over a multi-commit diff
+    // marks the matched combined hunk.
     app.keys(["<enter>", "H", "%", "l", "/b.rs<enter>", "r"]).await;
     assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(1, 2)));
 
     app.keys(["<enter>", "l", "/fn<enter>", "r"]).await;
-    assert_matches!(
-        app.notice(),
-        Some(Notice::Warning(Warning::Unavailable(
-            Unavailability::MarkMultipleCommitsInList
-        )))
-    );
+    assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(0, 2)));
 }
 
 /// `r` in the comments list on a multi-commit file comment follows renames so older commits' earlier paths are marked
-/// too, matching `r` in the combined files pane.
+/// too.
 #[tokio::test(flavor = "multi_thread")]
 async fn r_in_the_comments_list_follows_renames_on_multi_commit_file_comments() {
     let mut repo = TestRepo::init();

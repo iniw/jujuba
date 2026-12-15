@@ -99,12 +99,8 @@ pub enum Unavailability {
     #[display("Can't comment on a historical version · press `}}` for the full commit")]
     CommentOnVersion,
 
-    /// Hunks of a combined diff across several commits belong to no single commit.
-    #[display("Select one commit to mark hunks, or press `h` to mark files")]
-    MarkMultipleCommitsInDiff,
-
-    /// Combined diff hunks or comments on them selected from a list (where `h` is unavailable).
-    #[display("Select one commit to mark hunks")]
+    /// Multi-commit text comments selected from a list (whose combined document may not be loaded).
+    #[display("Can't mark combined diff hunks from a list · press `enter` to open in diff")]
     MarkMultipleCommitsInList,
 
     /// Versions belong to a single commit rather than a multi-commit range.

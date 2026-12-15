@@ -10,9 +10,9 @@ use std::{
 
 use itertools::Itertools as _;
 use model::ChangeId;
-use review::{Marks, Progress};
+use review::{ChangeGroup, Marks, Progress};
 
-use crate::commits::{CommitModel, Revision};
+use crate::commits::{CombinedMarkKey, CommitFile, CommitModel, Revision};
 
 /// The progress of every commit of the stack and of its files.
 #[derive(Default)]
@@ -88,6 +88,38 @@ impl ReviewProgress {
     pub(crate) fn max_commit_total(&self) -> usize {
         self.max_commit_total
     }
+
+    /// Whether every constituent commit file in `commit_files` is complete in `self`, or `None` while the marks of any
+    /// change in `group` or `commit_files` aren't loaded yet.
+    pub(crate) fn are_commit_files_complete(
+        &self,
+        first: usize,
+        group: &ChangeGroup,
+        commit_files: &[CommitFile],
+        commits: &[CommitModel],
+        marks: &Marks,
+    ) -> Option<bool> {
+        for change in group.changes() {
+            marks.of(change)?;
+        }
+
+        let mut all_complete = !commit_files.is_empty();
+
+        for source in commit_files {
+            let index = first + source.commit;
+            let commit = commits.get(index)?;
+            marks.of(&commit.change)?;
+
+            if all_complete {
+                all_complete = commit
+                    .file(&source.path)
+                    .and_then(|(file_index, _)| self.commit(index)?.files.get(file_index).copied())
+                    .is_some_and(Progress::is_complete);
+            }
+        }
+
+        Some(all_complete)
+    }
 }
 
 /// The progress of a commit and of its parts.
@@ -111,28 +143,50 @@ pub(crate) struct CommitProgress {
 }
 
 impl CommitProgress {
-    /// The progress of each combined file, summed over the individual files it stands for. `first` is the index
-    /// in `commits` and `stack` of the newest commit of the range.
-    pub(crate) fn combined(model: &CommitModel, stack: &ReviewProgress, first: usize, commits: &[CommitModel]) -> Self {
+    /// The progress of each combined file, counting the hunks of the combined diff itself. A combined hunk of a
+    /// multi-commit file counts as reviewed if it is marked in the group's combined marks or if every constituent
+    /// commit file is already complete in `stack`. `first` is the index in `commits` and `stack` of the newest commit
+    /// of the range.
+    pub(crate) fn combined(
+        model: &CommitModel,
+        stack: &ReviewProgress,
+        marks: &Marks,
+        first: usize,
+        commits: &[CommitModel],
+    ) -> Self {
         let files = model
-            .combined_files()
-            .unwrap_or_default()
+            .files()
             .iter()
-            .map(|combined_file| {
-                combined_file
-                    .commit_files
-                    .iter()
-                    .map(|source| {
-                        let index = first + source.commit;
-                        let file = commits[index]
-                            .files()
-                            .binary_search_by(|file| file.path.cmp(&source.path));
+            .zip(model.combined_files().unwrap_or_default())
+            .map(|(file, combined_file)| {
+                let Some(hunks) = file.hunk_ids() else {
+                    return Progress::unknown();
+                };
 
-                        file.ok()
-                            .and_then(|file| stack.commit(index)?.files.get(file).copied())
-                            .unwrap_or_else(Progress::unknown)
-                    })
-                    .sum()
+                match &combined_file.mark_key {
+                    Some(CombinedMarkKey::Group(group)) => {
+                        let Some(all_commits_complete) =
+                            stack.are_commit_files_complete(first, group, &combined_file.commit_files, commits, marks)
+                        else {
+                            return Progress::unknown();
+                        };
+
+                        if all_commits_complete {
+                            let total = hunks.count();
+
+                            Progress::known(total, total)
+                        } else {
+                            let direct = marks.combined_file_marks(group, &file.path);
+
+                            hunks.map(|hunk| Progress::of_hunk(direct.contains(hunk))).sum()
+                        }
+                    }
+                    Some(CombinedMarkKey::Direct { commit, path }) => match marks.of(&commits[first + commit].change) {
+                        Some(reviewed) => reviewed.file_progress(path, Some(hunks)),
+                        None => Progress::unknown(),
+                    },
+                    None => Progress::unknown(),
+                }
             })
             .collect_vec();
 

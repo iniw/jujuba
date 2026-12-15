@@ -27,7 +27,8 @@
 //!
 //! First, jj is the source of truth; jujuba only reads it (see [`repo`]). Review data (marks, reviewed versions and
 //! comments) lives in memory in [`review`] and on disk in [`store`]. It belongs to individual commits by their change
-//! ID, is modified only by user actions, and is never pruned, because jj operations can restore abandoned commits.
+//! ID or to groups of changes (`ChangeGroup` for combined hunk marks, `ChangeRange` for comments), is modified only by
+//! user actions, and is never pruned, because jj operations can restore abandoned commits.
 //! Everything else tied to the repository (diffs, review progress, comment placement, outdated status) is derived
 //! fresh from jj's current state together with that stored review data, never carried forward from past snapshots or
 //! prior selection. App state such as [`app::Selection`] and [`app::Scrolls`] is a best-effort cursor over that

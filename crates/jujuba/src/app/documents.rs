@@ -3,12 +3,13 @@
 //! [`DocumentKey`] that a selection names, so a selection only names its document by key, and finds the document here.
 //!
 //! The combined document of several commits has one commit that stands for them, with the files that the commits change
-//! together, from the merge of their parents outside the range to the merge of their heads. It has no descriptions,
-//! since each description belongs to its own commit, whose document shows it. Marks belong to one commit each, and the
-//! hunks and lines of a file's combined diff belong to no one commit. So `r` marks what the files pane selects, a file
-//! in every commit that changes it, and not the diff pane's hunks and lines, where it doesn't apply. `cc` writes a
-//! comment on the range: on a file as a whole, or on text of the versions that the combined diff shows. A file shows
-//! the progress of its hunks in the commits that change it.
+//! together, from the merge of their parents outside the range to the merge of their heads, plus any files whose
+//! changes cancel out across the range. It has no descriptions, since each description belongs to its own commit, whose
+//! document shows it. In both the files and diff panes, `r` marks hunks and files directly on the single commit when
+//! only one commit matches the combined diff, or in combined hunk marks keyed by the file's [`review::ChangeGroup`]
+//! (covering the constituent commits once every combined hunk is reviewed). `cc` writes a comment on the range: on a
+//! file as a whole, or on text of the versions that the combined diff shows. A file shows the progress of its combined
+//! hunks.
 //!
 //! The document of an entry of a commit's [evolution](super::evolution) is the interdiff of the entry, its change
 //! against the entry before it, as one commit that stands for the entry's files. Marks and comments belong to the full
@@ -27,20 +28,19 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use model::{ChangeId, HunkId, RepoPath};
-use outline::{Level, Node};
+use model::{ChangeId, RepoPath};
 use repo::{BackendError, ChangedFile, CopyKind, EntryId, EvolutionEntry, FileChange, Parent, Stack};
 
 use crate::{
     app::{
-        App, CommitRange, Depth, Effect, Inside, Nodes, Selection, Taken,
+        App, CommitRange, Effect, Selection, Taken,
         document::Document,
         progress::CommitProgress,
         stack::{DiffRequests, file_models, file_models_with_cache},
     },
     commits::{
-        CombinedFile, CommitDetails, CommitFile, CommitModel, DescriptionLines, DescriptionModel, DiffError, DiffKey,
-        DiffState, FileModel, FileStatus, HunkCommits, Revision,
+        CombinedFile, CombinedMarkKey, CommitDetails, CommitFile, CommitModel, DescriptionLines, DescriptionModel,
+        DiffError, DiffKey, DiffState, FileModel, FileStatus, HunkCommits, Revision,
     },
     content::{DiffShape, PreparedDiff, ShapeBody, SizeLimits, WholeReason},
 };
@@ -49,12 +49,32 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct Documents {
     listed: Vec<ListedDocument>,
+    revision: Revision,
 }
 
 impl Documents {
     /// The documents, with what the worker listed of them.
     pub(super) fn listed(&self) -> &[ListedDocument] {
         &self.listed
+    }
+
+    /// Bumps whenever a combined document finishes listing or receives a diff.
+    pub(super) fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    /// The cached progress of a listed combined document whose model, stack progress, and combined marks revisions
+    /// match `(model_revision, stack_progress, combined_marks)`.
+    pub(super) fn combined_progress(
+        &self,
+        model_revision: Revision,
+        stack_progress: Revision,
+        combined_marks: Revision,
+    ) -> Option<&CommitProgress> {
+        self.listed.iter().find_map(|listed| {
+            let (rev, counted, marks_rev, progress) = listed.progress.as_ref()?;
+            (*rev == model_revision && *counted == stack_progress && *marks_rev == combined_marks).then_some(progress)
+        })
     }
 
     /// The document of `key`, if the app holds it.
@@ -77,15 +97,15 @@ pub(crate) struct ListedDocument {
     pub(crate) document: Document,
     pub(crate) loading: Loading,
 
-    /// The progress of a range of several commits, with the revisions of the model and of the stack's progress that it
-    /// counts.
-    progress: Option<(Revision, Revision, CommitProgress)>,
+    /// The progress of a range of several commits, with the revisions of the model, the stack's progress, and the
+    /// combined marks that it counts.
+    progress: Option<(Revision, Revision, Revision, CommitProgress)>,
 }
 
 impl ListedDocument {
     /// The progress of the range of several commits that the document shows.
     pub(crate) fn progress(&self) -> Option<&CommitProgress> {
-        self.progress.as_ref().map(|(_, _, progress)| progress)
+        self.progress.as_ref().map(|(_, _, _, progress)| progress)
     }
 }
 
@@ -109,7 +129,7 @@ pub(crate) enum DocumentKey {
 pub(crate) struct CombinedRange {
     generation: u64,
     pub(super) first: usize,
-    last: usize,
+    pub(super) last: usize,
 }
 
 /// Whether a worker listed the files of a document.
@@ -454,6 +474,7 @@ impl App {
                             file_model,
                             CombinedFile {
                                 commit_files: entry.commit_files,
+                                mark_key: entry.mark_key,
                                 hunk_commits: HunkCommits::Unknown,
                             },
                         )
@@ -464,6 +485,7 @@ impl App {
                 listed.document.set_commits(vec![model]);
                 // A stack reload in the same batch can carry these files before the next refresh counts them.
                 listed.progress = None;
+                self.documents.revision = Revision::next();
             }
             _ => return Taken::Dropped,
         }
@@ -479,17 +501,29 @@ impl App {
 
     /// Gives the files of the documents with the versions `key` their diff.
     pub(super) fn documents_diffed(&mut self, key: &DiffKey, result: &Result<Arc<PreparedDiff>, Arc<DiffError>>) {
+        let mut combined_changed = false;
         for listed in &mut self.documents.listed {
+            let before = listed.document.commits.first().map(CommitModel::revision);
             listed.document.set_diff(key, result);
+            if matches!(listed.key, DocumentKey::Combined(_))
+                && listed.document.commits.first().map(CommitModel::revision) != before
+            {
+                combined_changed = true;
+            }
+        }
+        if combined_changed {
+            self.documents.revision = Revision::next();
         }
     }
 
     /// Builds the trees and the layouts of the documents, and counts the progress of a range of several commits again
-    /// when it or the progress of the stack changed, and returns whether it rebuilt a tree. Only the documents of
-    /// ranges show comments and progress, because the files of an interdiff belong to no commit of the stack.
+    /// when it, the stack's progress, or combined marks changed, and returns whether it rebuilt a tree. Only the
+    /// documents of ranges show comments and progress, because the files of an interdiff belong to no commit of the
+    /// stack.
     pub(super) fn refresh_documents(&mut self) -> bool {
         let split = self.diff_layout_mode();
         let stack_progress = self.progress.revision();
+        let combined_marks = self.combined_marks_revision;
         let commits = &self.stack_document.commits;
         let mut rebuilt = false;
         for listed in &mut self.documents.listed {
@@ -512,11 +546,13 @@ impl App {
             let is_current = listed
                 .progress
                 .as_ref()
-                .is_some_and(|(revision, counted, _)| *revision == model.revision() && *counted == stack_progress);
+                .is_some_and(|(revision, counted, marks_rev, _)| {
+                    *revision == model.revision() && *counted == stack_progress && *marks_rev == combined_marks
+                });
 
             if !is_current {
-                let progress = CommitProgress::combined(model, &self.progress, range.first, commits);
-                listed.progress = Some((model.revision(), stack_progress, progress));
+                let progress = CommitProgress::combined(model, &self.progress, &self.marks, range.first, commits);
+                listed.progress = Some((model.revision(), stack_progress, combined_marks, progress));
             }
         }
 
@@ -628,90 +664,6 @@ impl App {
         Some(&self.scope(&self.selection)?.listed?.loading)
     }
 
-    /// The entries of the stack's document that the files selected inside a range of several commits stand for, which
-    /// `r` marks: a file in every selected commit that changes it, also under an earlier name. `None` while the
-    /// selected entries aren't found.
-    pub(super) fn entries_in_commits(&self) -> Option<impl Iterator<Item = Node<'_, HunkId>>> {
-        let scope = self.scope(&self.selection)?;
-        let tree = &scope.document.tree;
-        let nodes = self.selection.nodes().filter(|nodes| nodes.is_in(tree))?;
-        let listed = scope.listed?;
-        let (DocumentKey::Combined(range), Loading::Listed) = (&listed.key, &listed.loading) else {
-            return None;
-        };
-        let first = range.first;
-
-        Some(
-            nodes
-                .nodes(tree)
-                .flat_map(move |entry| self.combined_entry_nodes(scope.document, first, entry)),
-        )
-    }
-
-    /// The stack entry nodes that `entry` (an entry of the combined document `document`, starting at stack commit
-    /// `first`) stands for: the file in every commit of the range that changes it, also under an earlier name.
-    pub(super) fn combined_entry_nodes<'a>(
-        &'a self,
-        document: &'a Document,
-        first: usize,
-        entry: Node<'_, HunkId>,
-    ) -> impl Iterator<Item = Node<'a, HunkId>> {
-        let commit_files = document
-            .commits
-            .first()
-            .and_then(CommitModel::combined_files)
-            .and_then(|files| files.get(entry.index_in_parent()))
-            .map_or(&[][..], |file| &file.commit_files);
-
-        commit_files.iter().filter_map(move |commit_file| {
-            let index = first + commit_file.commit;
-            let commit = self.commits().get(index)?;
-            let file = commit
-                .files()
-                .binary_search_by(|file| file.path.cmp(&commit_file.path))
-                .ok()?;
-
-            self.stack_document
-                .tree
-                .root()
-                .child(index)?
-                .child(commit.file_entry(file))
-        })
-    }
-
-    /// Moves the selection inside a range of several commits to the first entry after the selection that isn't
-    /// reviewed, and returns whether there is one.
-    pub(super) fn go_to_next_unreviewed_in_combined(&mut self) -> bool {
-        let Some(scope) = self.scope(&self.selection) else {
-            return false;
-        };
-        let tree = &scope.document.tree;
-        let (Some(listed), Some(nodes)) = (scope.listed, self.selection.nodes().filter(|nodes| nodes.is_in(tree)))
-        else {
-            return false;
-        };
-        let Some(last) = nodes.nodes(tree).last() else {
-            return false;
-        };
-
-        let progress = listed.progress();
-        let is_left = |entry: &Node<'_, HunkId>| {
-            progress
-                .and_then(|progress| progress.entry(entry.index_in_parent()))
-                .is_none_or(|progress| !progress.is_complete())
-        };
-        let Some(next) = last.following(Level::Entry).find(is_left) else {
-            return false;
-        };
-        let inside = Inside {
-            files: Nodes::Found(outline::Selection::node(next)),
-            diff: None,
-        };
-        self.selection = self.selection.with_inside(Some(inside), Depth::Files);
-
-        true
-    }
-
     /// The documents of the evolution entries that a key may show next: the entries before and after the one that the
     /// selection names, around the ends, and the newest entry of the commit that the selection rests on outside lists,
     /// once the app keeps its evolution.
@@ -812,17 +764,20 @@ impl App {
 
 /// One file in a combined diff over a stack range, in path order with unique paths.
 #[derive(Debug)]
-pub(super) struct CombinedEntry {
-    pub(super) path: RepoPath,
-    pub(super) kind: CombinedEntryKind,
+pub(crate) struct CombinedEntry {
+    pub(crate) path: RepoPath,
+    pub(crate) kind: CombinedEntryKind,
 
     /// Per-commit files covered by this combined entry, ordered by `(commit, path)`.
-    pub(super) commit_files: Vec<CommitFile>,
+    pub(crate) commit_files: Vec<CommitFile>,
+
+    /// How review marks for this combined entry are read and written.
+    pub(crate) mark_key: Option<CombinedMarkKey>,
 }
 
 /// Whether a [`CombinedEntry`] appears in `Stack::diff` or had its changes cancel out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CombinedEntryKind {
+pub(crate) enum CombinedEntryKind {
     /// File present in `net_files` at this index.
     Net(usize),
 
@@ -835,7 +790,7 @@ pub(super) enum CombinedEntryKind {
 ///
 /// Walks the commit parent DAG from `stack_commits` rather than a linear index cutoff so diamond merges, renames
 /// followed by deletion, rename-away + recreate, cross-commit copies, and overwritten paths are all traced accurately.
-pub(super) fn trace_combined_files(
+pub(crate) fn trace_combined_files(
     stack_commits: &[Arc<repo::Commit>],
     range: RangeInclusive<usize>,
     net_files: &[ChangedFile],
@@ -1043,6 +998,7 @@ impl<'a> CombinedTracer<'a> {
                         path: net_file.path.clone(),
                         kind: CombinedEntryKind::Net(index),
                         commit_files,
+                        mark_key: None,
                     },
                 )
             })
@@ -1084,6 +1040,7 @@ impl<'a> CombinedTracer<'a> {
                                 path: target_path.clone(),
                                 kind: CombinedEntryKind::NoNetChange,
                                 commit_files,
+                                mark_key: None,
                             },
                         );
                     }
@@ -1091,7 +1048,98 @@ impl<'a> CombinedTracer<'a> {
             }
         }
 
-        entries.into_values().collect()
+        let mut entries: Vec<CombinedEntry> = entries.into_values().collect();
+
+        for entry in &mut entries {
+            entry.mark_key = self.compute_mark_key(entry);
+        }
+
+        entries
+    }
+
+    /// Computes how review marks for `entry` are keyed: [`CombinedMarkKey::Direct`] only when the combined diff is
+    /// guaranteed to match one commit's file identically, and [`CombinedMarkKey::Group`] otherwise.
+    fn compute_mark_key(&self, entry: &CombinedEntry) -> Option<CombinedMarkKey> {
+        let net_file = match entry.kind {
+            CombinedEntryKind::Net(index) => Some(&self.net_files[index]),
+            CombinedEntryKind::NoNetChange => None,
+        };
+
+        if entry.commit_files.len() == 1
+            && let Some(net) = net_file
+            && net.path == entry.commit_files[0].path
+            && DiffKey::of(&net.change) == entry.commit_files[0].key
+        {
+            return Some(CombinedMarkKey::Direct {
+                commit: entry.commit_files[0].commit,
+                path: entry.commit_files[0].path.clone(),
+            });
+        }
+
+        let mut changes = entry
+            .commit_files
+            .iter()
+            .map(|cf| self.commits[cf.commit].metadata.change_id.clone())
+            .collect_vec();
+
+        // When a file has no net change, has no traced commit files (e.g. a deleted path whose sole in-range history
+        // was renamed away onto another path), had `entry.path` renamed away in the range (e.g. rename-away + recreate
+        // + edit), or is a single-commit file whose combined diff key differs from that commit's diff, include every
+        // commit touching or renaming away `entry.path` in the group key so coverage recomputes the same range on
+        // restart without marking those commits as covered targets.
+        let key_changed = net_file.is_none()
+            || entry.commit_files.is_empty()
+            || !self.renamed_away_for_path(&entry.path).is_empty()
+            || (entry.commit_files.len() == 1
+                && net_file.is_some_and(|net| DiffKey::of(&net.change) != entry.commit_files[0].key));
+
+        if key_changed {
+            for &(_, c) in self.commits_for_path(&entry.path) {
+                changes.push(self.commits[c].metadata.change_id.clone());
+            }
+
+            for &(_, c) in self.renamed_away_for_path(&entry.path) {
+                changes.push(self.commits[c].metadata.change_id.clone());
+            }
+        }
+
+        // When the net file carries a cross-commit copy or rename from `source.path`, commits touching or renaming away
+        // `source.path` (such as an older delete/rename before a recreate) affect `Stack::diff`'s match and diff key,
+        // so include them in the group key.
+        let net_source = net_file
+            .and_then(|net| net.source.as_ref())
+            .filter(|source| source.path != entry.path)
+            .map(|source| &source.path);
+
+        if let Some(source_path) = net_source {
+            for &(_, c) in self.commits_for_path(source_path) {
+                changes.push(self.commits[c].metadata.change_id.clone());
+            }
+
+            for &(_, c) in self.renamed_away_for_path(source_path) {
+                changes.push(self.commits[c].metadata.change_id.clone());
+            }
+        }
+
+        // Symmetrically, when a constituent commit copied or renamed `src -> path` but the combined diff no longer
+        // carries `src` as its source (e.g. a later commit recreated `src`), include commits touching or renaming away
+        // `src` in the group key.
+        for cf in &entry.commit_files {
+            if let Some(file) = self.file_at(cf.commit, &cf.path)
+                && let Some(source) = file.source.as_ref().filter(|source| source.path != cf.path)
+                && net_source != Some(&source.path)
+            {
+                for &(_, c) in self.commits_for_path(&source.path) {
+                    changes.push(self.commits[c].metadata.change_id.clone());
+                }
+
+                for &(_, c) in self.renamed_away_for_path(&source.path) {
+                    changes.push(self.commits[c].metadata.change_id.clone());
+                }
+            }
+        }
+
+        review::ChangeGroup::new(changes).map(CombinedMarkKey::Group)
     }
 
     fn trace_net_file(&mut self, net_file: &'a ChangedFile) -> Vec<CommitFile> {

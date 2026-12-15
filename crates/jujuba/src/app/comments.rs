@@ -196,8 +196,8 @@ impl Comments {
         &self.order
     }
 
-    /// Whether `comment` has at least one target that `r` can mark (anything other than a text comment spanning
-    /// multiple commits, whose hunks belong to no single commit).
+    /// Whether `comment` has at least one target that `r` can mark from the comments list (anything other than a
+    /// multi-commit text comment, whose combined diff may not be loaded).
     pub(crate) fn is_markable(comment: &Comment) -> bool {
         comment.commits.is_one()
             || comment
