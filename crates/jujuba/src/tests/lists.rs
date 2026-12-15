@@ -39,7 +39,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
         ]
     );
     assert!(app.diff_shows_file("src/c00.rs"));
-    assert!(app.diff_texts().iter().any(|line| line.text == "fn c00_0() {}"));
+    assert!(app.diff_rows().iter().any(|line| line.text == "fn c00_0() {}"));
     assert_eq!(app.selection().head.commit(), Some(&commit_00));
 
     // `r` marks the item and shows the next one in its place: the description and then the hunk of the next newer

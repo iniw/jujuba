@@ -43,7 +43,7 @@ use std::{
 };
 
 #[cfg(test)]
-use crate::view::panes::{DiffItem, DiffPane, DiffSide, DiffText, FilesPane, PaneModel, RowSides, SideLine, StackPane};
+use crate::view::panes::{DiffPane, FilesPane, StackPane};
 use crate::{
     App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
     YankError,
@@ -408,7 +408,7 @@ impl TestApp {
     /// changed.
     ///
     /// Behaviour tests assert on this state directly or through the domain accessors below (see the [module docs](self))
-    /// rather than on rendered [`Screen`] text or pane `.lines()`.
+    /// rather than on rendered [`Screen`] text or pane projections.
     pub fn state(&self) -> &App {
         self.session.app()
     }
@@ -744,30 +744,51 @@ impl TestApp {
         )
     }
 
-    /// All diff text lines that the diff pane shows, from both inline and split rows.
+    /// All loaded diff rows of the entries currently shown by the diff pane (both file diffs and description
+    /// interdiffs), in document order.
     #[cfg(test)]
-    pub(crate) fn diff_texts(&self) -> Vec<DiffText<'_>> {
-        fn side_text(side: DiffSide<'_>) -> Option<DiffText<'_>> {
-            match side.line {
-                SideLine::Text(text) => Some(text),
-                SideLine::Empty | SideLine::Loading => None,
+    pub(crate) fn diff_rows(&self) -> Vec<diff::Row<'_>> {
+        let state = self.state();
+        let document = state.document();
+        match state.document_loading() {
+            Some(crate::app::Loading::Failed(_)) => return Vec::new(),
+            Some(crate::app::Loading::Listing { .. }) if !document.has_entries() => return Vec::new(),
+            _ => {}
+        }
+
+        let selected = state.selected_entries();
+        let mut rows = Vec::new();
+        let commits = match state.head_node().ancestor(outline::Level::Commit) {
+            Some(commit) => itertools::Either::Left(std::iter::once(commit)),
+            None => itertools::Either::Right(document.tree.root().children()),
+        };
+        for commit in commits {
+            let Some(model) = document.commits.get(commit.index_in_parent()) else {
+                continue;
+            };
+            for entry in commit.children() {
+                if selected.is_some_and(|entries| !entries.covers(entry)) {
+                    continue;
+                }
+                match model.entry(entry.index_in_parent()) {
+                    Some(crate::commits::Entry::Description(description)) => {
+                        if let crate::commits::DescriptionLines::Diff(diff) = &description.lines {
+                            rows.extend(diff.hunk().rows());
+                        }
+                    }
+                    Some(crate::commits::Entry::File(file)) => {
+                        if let Some(text) = file.full.as_ref().and_then(|full| full.text.as_ref()) {
+                            for hunk in text.diff.hunks() {
+                                rows.extend(hunk.rows());
+                            }
+                        }
+                    }
+                    None => {}
+                }
             }
         }
 
-        self.diff_pane()
-            .lines()
-            .flat_map(|line| match line.item {
-                DiffItem::Rows {
-                    sides: RowSides::Inline(side),
-                    ..
-                } => side_text(side).into_iter().collect_vec(),
-                DiffItem::Rows {
-                    sides: RowSides::Split { old, new },
-                    ..
-                } => [side_text(old), side_text(new)].into_iter().flatten().collect_vec(),
-                _ => Vec::new(),
-            })
-            .collect()
+        rows
     }
 
     /// Closes this session and starts a new one in the workspace at `root`, with the state directory `state_dir` where

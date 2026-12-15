@@ -64,7 +64,7 @@ async fn a_large_file_that_the_agent_rewrites_keeps_drawing() {
     );
     repo.edit(&commit);
     let mut app = TestApp::launch(repo.root()).await;
-    assert!(app.diff_texts().iter().any(|line| line.text.contains("let y = 3;")));
+    assert!(app.diff_rows().iter().any(|line| line.text.contains("let y = 3;")));
 
     // The agent adds thirty lines at the top, so the new diff has more rows than the one that shows.
     let added: String = (0..30).map(|number| format!("fn added_{number}() {{}}\n")).collect();
@@ -72,11 +72,11 @@ async fn a_large_file_that_the_agent_rewrites_keeps_drawing() {
         "big.rs",
         &format!("{added}{}", base.replace("let x = 3;", "let y = 3;")),
     );
-    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text.contains("fn added_0")))
+    app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text.contains("fn added_0")))
         .await;
     app.settle().await;
 
-    assert!(app.diff_texts().iter().any(|line| line.text.contains("fn added_0")));
+    assert!(app.diff_rows().iter().any(|line| line.text.contains("fn added_0")));
     assert!(!matches!(app.notice(), Some(Notice::Error(_))));
 }
 
@@ -103,7 +103,7 @@ async fn the_rows_have_the_syntax_colours_of_their_text_after_the_agent_rewrites
 
     for (marker, content) in &rewrites {
         repo.write("src/lib.rs", content);
-        app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text.contains(marker)))
+        app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text.contains(marker)))
             .await;
         app.settle().await;
         let misdrawn = misdrawn_rows(&mut app, Some(&trunk_text), content);

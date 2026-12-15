@@ -14,7 +14,7 @@ use crate::{
     commits::CommitModel,
     content::{ShapeBody, WholeReason},
     models::PathStep,
-    view::panes::{PaneModel, Shown},
+    view::panes::{DiffItem, PaneModel, RowSides, Shown, SideLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -99,7 +99,7 @@ async fn a_file_above_the_diff_limit_shows_only_its_size() {
             ..
         }
     );
-    assert!(app.diff_texts().is_empty());
+    assert!(app.diff_rows().is_empty());
 }
 
 /// A file above the word diff's limit shows whole lines, so its header names the line mode and no other, even for a
@@ -168,9 +168,25 @@ async fn the_semantic_mode_highlights_only_the_tokens_that_a_reformat_changed() 
 
     let is_highlighted = |app: &TestApp, snippet: &str| {
         let line = app
-            .diff_texts()
-            .into_iter()
-            .find(|line| line.text.contains(snippet))
+            .diff_pane()
+            .visible()
+            .find_map(|(_, line)| match line.item {
+                DiffItem::Rows {
+                    sides: RowSides::Inline(side),
+                    ..
+                } => match side.line {
+                    SideLine::Text(text) if text.text.contains(snippet) => Some(text),
+                    _ => None,
+                },
+                DiffItem::Rows {
+                    sides: RowSides::Split { old, new },
+                    ..
+                } => [old, new].into_iter().find_map(|side| match side.line {
+                    SideLine::Text(text) if text.text.contains(snippet) => Some(text),
+                    _ => None,
+                }),
+                _ => None,
+            })
             .expect("the diff shows the line");
         let start = line.text.find(snippet).expect("the line has the snippet");
         let range = start..start + snippet.len();
@@ -205,7 +221,7 @@ async fn a_renamed_file_shows_both_paths_and_the_diff_between_its_versions() {
         Shown::File(file) if file.path.as_ref() == "new" && file.copied_from.map(AsRef::as_ref) == Some("old")
     );
     assert!(header.notes.iter().any(|note| note == "renamed"), "{header:?}");
-    let texts = app.diff_texts();
+    let texts = app.diff_rows();
     assert!(
         texts
             .iter()
@@ -238,7 +254,7 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
         [PathStep::Folder(RepoPath::new("src/a"))]
     );
     let added = app
-        .diff_texts()
+        .diff_rows()
         .into_iter()
         .filter(|line| matches!(line.kind, RowKind::Added { .. }))
         .map(|line| line.text)

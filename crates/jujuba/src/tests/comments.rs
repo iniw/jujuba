@@ -119,7 +119,7 @@ async fn a_comment_on_a_token_shows_under_its_line_and_marks_the_token() {
     app.keys(["ljllljj", "cc", "Name it after what it does.", "<enter>"])
         .await;
 
-    let lines = app.diff_pane().lines().collect_vec();
+    let lines = app.diff_pane().visible().map(|(_, line)| line).collect_vec();
     let row = lines
         .iter()
         .position(|line| {
@@ -136,11 +136,16 @@ async fn a_comment_on_a_token_shows_under_its_line_and_marks_the_token() {
         &lines[row + 1].item,
         DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Name it after what it does."
     );
-    let text = app
-        .diff_texts()
-        .into_iter()
-        .find(|line| line.text == "fn a() {}")
-        .expect("the diff shows `fn a() {}`");
+    let DiffItem::Rows {
+        sides: RowSides::Inline(side),
+        ..
+    } = &lines[row].item
+    else {
+        panic!("expected inline row");
+    };
+    let SideLine::Text(text) = &side.line else {
+        panic!("expected text line");
+    };
     assert_eq!(text.commented, std::slice::from_ref(&(3..4)));
 }
 
@@ -153,7 +158,7 @@ async fn a_comment_on_tokens_of_two_lines_shows_under_the_second_and_marks_the_t
     // `y`.
     app.keys(["ljllljjvhjljj", "cc", "Swap these.", "<enter>"]).await;
 
-    let lines = app.diff_pane().lines().collect_vec();
+    let lines = app.diff_pane().visible().map(|(_, line)| line).collect_vec();
     let second = lines
         .iter()
         .position(|line| {
@@ -170,11 +175,23 @@ async fn a_comment_on_tokens_of_two_lines_shows_under_the_second_and_marks_the_t
         &lines[second + 1].item,
         DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Swap these."
     );
-    let texts = app.diff_texts();
-    let first_text = texts.iter().find(|line| line.text == "let x = 1;").unwrap();
-    let second_text = texts.iter().find(|line| line.text == "let y = 2;").unwrap();
-    assert_eq!(first_text.commented, std::slice::from_ref(&(4..10)));
-    assert_eq!(second_text.commented, std::slice::from_ref(&(0..5)));
+    let text_of = |wanted: &str| {
+        lines
+            .iter()
+            .find_map(|line| match &line.item {
+                DiffItem::Rows {
+                    sides: RowSides::Inline(side),
+                    ..
+                } => match &side.line {
+                    SideLine::Text(text) if text.text == wanted => Some(text),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("line is visible")
+    };
+    assert_eq!(text_of("let x = 1;").commented, std::slice::from_ref(&(4..10)));
+    assert_eq!(text_of("let y = 2;").commented, std::slice::from_ref(&(0..5)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -583,13 +600,13 @@ async fn a_comment_on_a_commit_or_a_file_shows_under_its_row() {
     ])
     .await;
 
-    let stack_lines = app.stack_pane().lines().collect_vec();
+    let stack_lines = app.stack_pane().visible().map(|(_, line)| line).collect_vec();
     assert_matches!(&stack_lines[0], StackLine::Commit { title: "two files", .. });
     assert_matches!(
         &stack_lines[1],
         StackLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Split this commit."
     );
-    let files_lines = app.files_pane().lines().collect_vec();
+    let files_lines = app.files_pane().visible().map(|(_, line)| line).collect_vec();
     let file_row = files_lines
         .iter()
         .position(|line| matches!(line, FilesLine::File { path, .. } if path.as_ref() == "a.rs"))
@@ -600,8 +617,8 @@ async fn a_comment_on_a_commit_or_a_file_shows_under_its_row() {
     );
     assert!(
         app.diff_pane()
-            .lines()
-            .all(|line| !matches!(line.item, DiffItem::Comment { .. }))
+            .visible()
+            .all(|(_, line)| !matches!(line.item, DiffItem::Comment { .. }))
     );
 }
 
@@ -614,7 +631,7 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
     let mut app = app.restart(repo.root(), state_dir.path()).await;
 
     // The comment shows under the folder's row, and the comments list selects the folder.
-    let files_lines = app.files_pane().lines().collect_vec();
+    let files_lines = app.files_pane().visible().map(|(_, line)| line).collect_vec();
     let folder_row = files_lines
         .iter()
         .position(|line| matches!(line, FilesLine::Folder { path, .. } if path.as_ref() == "src/a"))
@@ -764,8 +781,8 @@ async fn cc_adds_multiple_comments_per_item_and_ce_edits_them_one_by_one() {
     // Both comments appear one after the other under the line in the diff pane.
     let diff_comments = app
         .diff_pane()
-        .lines()
-        .filter_map(|line| match line.item {
+        .visible()
+        .filter_map(|(_, line)| match line.item {
             DiffItem::Comment { comment, .. } => Some(comment.comment.body.as_ref().to_owned()),
             _ => None,
         })

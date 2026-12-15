@@ -24,7 +24,7 @@ async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
     assert_eq!(app.review_progress(), Progress::known(1, 3));
 
     repo.write("f", &lines(&[(2, "two"), (18, "EIGHTEEN")]));
-    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "EIGHTEEN"))
+    app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text == "EIGHTEEN"))
         .await;
 
     let commit = app.shown_commit().expect("a commit is shown");

@@ -110,7 +110,7 @@ async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description
             reviewed: false,
         })
     );
-    let texts = app.diff_texts();
+    let texts = app.diff_rows();
     assert!(
         texts
             .iter()
@@ -185,7 +185,7 @@ async fn a_version_shows_the_diff_of_each_file_that_changes_the_same_way() {
         })
     );
     let added = app
-        .diff_texts()
+        .diff_rows()
         .into_iter()
         .filter(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "same")
         .count();
@@ -347,7 +347,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
     app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
     let added = app
-        .diff_texts()
+        .diff_rows()
         .into_iter()
         .filter(|line| matches!(line.kind, RowKind::Added { .. }))
         .map(|line| line.text)
@@ -408,7 +408,7 @@ async fn since_your_review_shows_a_new_description() {
 
     app.keys(["["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    let texts = app.diff_texts();
+    let texts = app.diff_rows();
     assert!(
         texts
             .iter()
@@ -464,7 +464,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     // The unreviewed hunk's commit shows what changed since the review.
     app.keys(["sr", "<enter>", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    let texts = app.diff_texts();
+    let texts = app.diff_rows();
     assert!(
         texts
             .iter()
@@ -498,7 +498,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     app.settle().await;
     app.keys(["sr", "<enter>", "["]).await;
     assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    let texts = app.diff_texts();
+    let texts = app.diff_rows();
     assert!(
         texts
             .iter()

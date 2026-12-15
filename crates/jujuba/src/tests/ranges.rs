@@ -31,7 +31,7 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
     assert_eq!(app.file_progress("src/lib.rs"), Some(Progress::known(0, 1)));
     // The files of the selection are those that the commits change together, from the trunk to the newest commit.
     let added = app
-        .diff_texts()
+        .diff_rows()
         .into_iter()
         .filter(|line| matches!(line.kind, RowKind::Added { .. }))
         .map(|line| line.text)

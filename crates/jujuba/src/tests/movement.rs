@@ -52,7 +52,7 @@ async fn opening_a_repository_shows_its_stack() {
                     }
                 )
     );
-    assert!(app.diff_texts().iter().any(|line| {
+    assert!(app.diff_rows().iter().any(|line| {
         matches!(line.kind, RowKind::Added { new } if new == LineNumber::new(2)) && line.text == "fn b() {}"
     }));
 }
@@ -563,8 +563,8 @@ async fn l_goes_from_a_description_to_its_hunk_and_then_to_its_lines() {
     let mut app = TestApp::launch(repo.root()).await;
     fn selected_desc_lines(app: &TestApp) -> Vec<(&str, bool)> {
         app.diff_pane()
-            .lines()
-            .filter_map(|line| match line.item {
+            .visible()
+            .filter_map(|(_, line)| match line.item {
                 DiffItem::DescriptionLine { text, is_selected, .. } if ["title", "body"].contains(&text) => {
                     Some((text, is_selected))
                 }
@@ -601,21 +601,42 @@ async fn l_goes_from_a_description_to_its_hunk_and_then_to_its_lines() {
 async fn the_diff_pane_shows_the_entries_that_the_files_pane_selects() {
     let repo = changed_lines();
     let mut app = TestApp::launch(repo.root()).await;
-    let shows_line_5 = |app: &TestApp| {
-        app.diff_texts()
-            .iter()
-            .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5 changed")
+    let visible_has_line_5 = |app: &TestApp| {
+        app.diff_pane().visible().any(|(_, line)| match line.item {
+            DiffItem::Rows {
+                sides: RowSides::Inline(side),
+                ..
+            } => matches!(
+                side.line,
+                SideLine::Text(ref text) if matches!(text.kind, RowKind::Added { .. }) && text.text == "line 5 changed"
+            ),
+            DiffItem::Rows {
+                sides: RowSides::Split { new, .. },
+                ..
+            } => matches!(
+                new.line,
+                SideLine::Text(ref text) if matches!(text.kind, RowKind::Added { .. }) && text.text == "line 5 changed"
+            ),
+            _ => false,
+        })
     };
     // The file `a` alone.
     app.keys(["lj"]).await;
-    assert!(shows_line_5(&app) && !app.diff_shows_file("f"));
+    assert!(visible_has_line_5(&app) && !app.diff_shows_file("f"));
 
     // The description and `a`, then every entry.
     app.keys(["vk"]).await;
-    assert!(app.diff_shows_description() && shows_line_5(&app));
+    let two_entries_len = app.diff_pane().len();
+    assert!(app.diff_shows_description() && visible_has_line_5(&app));
     assert!(!app.diff_shows_file("f"));
     app.keys(["<esc>%"]).await;
-    assert!(shows_line_5(&app) && app.diff_shows_file("f"));
+    assert!(app.diff_pane().len() > two_entries_len);
+    assert!(
+        app.diff_rows()
+            .iter()
+            .any(|line| matches!(line.kind, RowKind::Added { .. }) && line.text == "line 5 changed")
+            && app.diff_shows_file("f")
+    );
 }
 
 /// Every pane keeps the position in view, the head of the selection's deepest part, whichever pane has the focus, so
@@ -921,8 +942,8 @@ async fn j_steps_over_a_closed_folder() {
     );
     let rows = app
         .files_pane()
-        .lines()
-        .filter_map(|line| match line {
+        .visible()
+        .filter_map(|(_, line)| match line {
             FilesLine::Description { row } => Some(("description", false, row.progress)),
             FilesLine::File { path, row, .. } => Some((path.as_ref(), false, row.progress)),
             FilesLine::Folder {

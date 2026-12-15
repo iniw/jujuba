@@ -254,7 +254,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     // The agent adds a line above the line of the comment, which changes the hunk.
     let rewritten = repo.rewrite(&commit, &[("a.rs", Some("// The a.\nfn a() {}\n"))]);
     repo.edit(&rewritten);
-    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "// The a."))
+    app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text == "// The a."))
         .await;
     app.settle().await;
     app.keys(["u"]).await;

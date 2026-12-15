@@ -425,7 +425,7 @@ async fn the_panes_keep_their_last_complete_frame_until_a_reload_draws_complete(
         }
     }
 
-    assert!(app.diff_texts().iter().any(|line| line.text.contains("fn new_file")));
+    assert!(app.diff_rows().iter().any(|line| line.text.contains("fn new_file")));
     assert_eq!(app.incompleteness(), None);
 }
 

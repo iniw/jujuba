@@ -138,7 +138,7 @@ async fn comments_show_where_their_text_is_now_and_the_store_keeps_them_as_writt
     // The agent adds two lines above both and changes the line of the second.
     let changed = ten_lines("f").replace("line 7 of f", "line 7, changed");
     repo.write("f", &format!("new\nlines\n{changed}"));
-    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "line 7, changed"))
+    app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text == "line 7, changed"))
         .await;
     let expected = [
         ("Moves down.".to_owned(), ("f".to_owned(), 5), false, false),
@@ -165,7 +165,7 @@ async fn a_comment_on_a_token_follows_it_when_the_agent_edits_its_line() {
         .await;
 
     repo.write("a.rs", "pub fn a(x: u8) {}\n");
-    app.wait_until_state(|app| app.diff_texts().iter().any(|line| line.text == "pub fn a(x: u8) {}"))
+    app.wait_until_state(|app| app.diff_rows().iter().any(|line| line.text == "pub fn a(x: u8) {}"))
         .await;
     app.settle().await;
     let check = |app: &TestApp| {
@@ -431,7 +431,7 @@ async fn a_working_copy_fix_makes_the_comment_on_an_older_commit_outdated() {
     repo.write("f", "replacement\n");
     let is_head_check = |event: &Event| matches!(event, Event::CommentHeadChecked { .. });
     let held = app.hold_events(is_head_check, is_head_check).await;
-    assert!(app.diff_texts().iter().any(|line| line.text == "original"));
+    assert!(app.diff_rows().iter().any(|line| line.text == "original"));
     app.keys_ahead("sccy");
     assert!(app.yanked().is_empty());
     for event in held {

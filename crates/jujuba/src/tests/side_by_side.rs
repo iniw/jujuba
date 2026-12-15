@@ -72,7 +72,7 @@ fn paired_lines() -> TestRepo {
 /// Whether the diff pane renders the line containing `text` side by side (`Some(true)`), inline (`Some(false)`), or
 /// not at all (`None`).
 fn line_is_split(app: &TestApp, text: &str) -> Option<bool> {
-    app.diff_pane().lines().find_map(|line| match line.item {
+    app.diff_pane().visible().find_map(|(_, line)| match line.item {
         DiffItem::Rows {
             sides: RowSides::Split { old, new },
             ..
@@ -185,7 +185,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     // A wider screen shows the removed line next to the added line that replaced it, the context on both sides, and the
     // inserted line on the right alone.
     app.resize(200, 30);
-    assert!(app.diff_pane().lines().any(|line| matches!(
+    assert!(app.diff_pane().visible().any(|(_, line)| matches!(
         line.item,
         DiffItem::Rows {
             sides: RowSides::Split { ref old, ref new },
@@ -193,7 +193,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
         } if matches!(old.line, SideLine::Text(ref row) if row.text == "fn a() -> u32 { 1 }")
             && matches!(new.line, SideLine::Text(ref row) if row.text == "fn a() -> u32 { 2 }")
     )));
-    assert!(app.diff_pane().lines().any(|line| matches!(
+    assert!(app.diff_pane().visible().any(|(_, line)| matches!(
         line.item,
         DiffItem::Rows {
             sides: RowSides::Split { ref old, ref new },
@@ -201,7 +201,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
         } if matches!(old.line, SideLine::Text(ref row) if row.text == "fn b() {}")
             && matches!(new.line, SideLine::Text(ref row) if row.text == "fn b() {}")
     )));
-    assert!(app.diff_pane().lines().any(|line| matches!(
+    assert!(app.diff_pane().visible().any(|(_, line)| matches!(
         line.item,
         DiffItem::Rows {
             sides: RowSides::Split { ref old, ref new },
@@ -252,7 +252,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
 
     // A comment on the added line shows under its row.
     app.keys(["cc", "Why 2?", "<enter>"]).await;
-    let lines = app.diff_pane().lines().collect_vec();
+    let lines = app.diff_pane().visible().map(|(_, line)| line).collect_vec();
     let added_row = lines.iter().position(|line| {
         matches!(
             line.item,
