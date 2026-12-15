@@ -1261,6 +1261,10 @@ impl App {
         let anchor = self.anchor();
         let tree_rebuilt = self.stack_document.rebuild_tree();
 
+        // Comments must be placed for the current stack before placements, layouts, order and lists read their indices.
+        self.comment_head.reset_for(self.generation);
+        self.place_comments();
+
         let placements_changed = self.stack_document.update_placements(Some(&self.comments));
         let split = self.diff_layout_mode();
         self.stack_document.update_layout(Some(&self.comments), split);

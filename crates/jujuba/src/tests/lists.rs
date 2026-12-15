@@ -9,7 +9,9 @@ use review::{CommentTarget, Progress};
 use rstest::rstest;
 
 use super::{TestApp, support::*};
-use crate::{Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget, models::PathStep, view::panes::PaneModel};
+use crate::{
+    Emptied, Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget, models::PathStep, view::panes::PaneModel,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_through_it_in_review_order() {
@@ -490,4 +492,46 @@ async fn a_list_that_opened_without_items_selects_the_first_item_that_arrives() 
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
+}
+
+/// Reloading to a shorter stack while the comments list is open places comments for the new stack before carrying the
+/// list, whether the commented commit leaves the stack or shifts to a smaller index.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_comments_list_survives_the_stack_shrinking_past_a_commented_commit() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let first = repo.commit(&[&trunk], "first", &[("a.rs", Some("fn a() {}\n"))]);
+    let second = repo.commit(&[&first], "second", &[("b.rs", Some("fn b() {}\n"))]);
+    repo.edit(&second);
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // Comment on the file in `first` (stack index 1) and open the comments list on it.
+    app.keys(["ljl", "cc", "On a.", "<enter>", "sc"]).await;
+    assert_eq!(app.list().len(), 1);
+
+    // Move the working copy onto trunk, shrinking the stack from 2 commits to 1 (`jj new main`).
+    let on_trunk = repo.commit(&[&trunk], "fresh", &[]);
+    repo.edit(&on_trunk);
+    app.wait_until_state(|app| app.state().commits().len() == 1).await;
+    app.settle().await;
+
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Comments))));
+
+    // Return to the two-commit stack so the comment is back at index 1, then edit `first` and abandon `second` so
+    // `first` shifts to index 0 of a 1-commit stack while the comments list is still open.
+    repo.edit(&second);
+    app.wait_until_state(|app| app.list().len() == 1).await;
+    app.settle().await;
+
+    repo.edit(&first);
+    repo.abandon(&second);
+    app.wait_until_state(|app| app.state().commits().len() == 1).await;
+    app.settle().await;
+
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(0), 1));
+    assert_eq!(app.selection().head.commit(), Some(&first.change_id()));
 }
