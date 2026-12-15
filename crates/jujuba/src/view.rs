@@ -4,10 +4,10 @@
 //!
 //! # UI as data
 //!
-//! [`draw`] is a pure function of [`App`] through the [`models`](crate::app::models) it exposes. The view decides
-//! layout, glyphs, styles and labels. It derives nothing that actions or tests depend on. State that only affects
-//! rendering, such as [`Hold`] and [`SideScrolls`], lives in [`ViewState`]. Nothing in [`crate::app`] depends on this
-//! module; [`crate::Session`] mediates the handoff between them.
+//! [`draw`] projects [`App`] through its domain [`models`](crate::app::models) and lazy viewport [`panes`]. The view
+//! decides layout, glyphs, styles, labels and column widths. It derives nothing that actions depend on. State that only
+//! affects rendering, such as [`Hold`], [`SideScrolls`] and cached list column widths, lives in [`ViewState`]. Nothing
+//! in [`crate::app`] depends on this module; [`crate::Session`] mediates the handoff between them.
 //!
 //! # Stable layout
 //!
@@ -21,7 +21,7 @@
 //! diff, [`App::keep_anchor`](crate::app::App::keep_anchor) pins the shown rows in place.
 //!
 //! Drawing also obeys the constant-time per-frame budget of [`crate::app`]: each pane reads only the visible lines
-//! from its lazy [`PaneModel`](crate::app::models::PaneModel), while [`text::Viewport`] writes cells only for visible
+//! from its lazy [`PaneModel`](panes::PaneModel), while [`text::Viewport`] writes cells only for visible
 //! columns rather than scanning whole lines.
 
 use itertools::Itertools as _;
@@ -43,9 +43,9 @@ use self::{
 };
 pub(crate) use self::{hold::Hold, side_scroll::SideScrolls};
 use crate::app::{
-    App, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, SearchKind, SearchPrompt, TypedRevset,
+    App, CHANGE_ID_LEN, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, SearchKind, SearchPrompt,
+    TypedRevset, text::plural,
 };
-use crate::app::{models::CHANGE_ID_LEN, text::plural};
 
 mod comments;
 mod diff;
@@ -54,6 +54,7 @@ mod hold;
 mod line_panes;
 mod lists;
 mod panel;
+pub(crate) mod panes;
 mod pulse;
 mod side_scroll;
 mod statusline;
@@ -76,8 +77,8 @@ pub(crate) struct ViewState {
 /// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while the [`Hold`] of `state`
 /// keeps them, each pane scrolled sideways as [`SideScrolls`] says, and records how far each drawn pane can scroll.
 ///
-/// Called by [`crate::Session::draw`] after [`App::prepare_frame`]. Reads [`App`] strictly through its
-/// [`models`](crate::app::models) and accessors, and never mutates application state.
+/// Called by [`crate::Session::draw`] after [`App::prepare_frame`]. Reads [`App`] strictly through its domain
+/// [`models`](crate::app::models), lazy [`panes`] and accessors, and never mutates application state.
 pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
     let panes = app.panes();
 

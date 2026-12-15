@@ -6,13 +6,12 @@
 //! [`crate::app`] from [`crate::view`].
 //!
 //! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on domain data first
-//! through [`TestApp::selection`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::notice`],
+//! through [`TestApp::selection`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::list`], [`TestApp::notice`],
 //! [`TestApp::review_progress`], [`TestApp::commit_progress`], [`TestApp::file_progress`],
-//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`], [`TestApp::list`] and
-//! [`TestApp::state`]. Pane projection models ([`TestApp::stack_pane`], [`TestApp::files_pane`] and
-//! [`TestApp::diff_pane`]) are reserved for pane headers, viewport scrolling and tests that specifically
-//! check how rows, comments or split diffs project into a pane. Because neither layer carries glyphs or styling, visual
-//! changes do not break behaviour tests.
+//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`] and [`TestApp::state`]. Crate-private view pane
+//! projections (`TestApp::stack_pane`, `TestApp::files_pane` and `TestApp::diff_pane`) are reserved for pane headers,
+//! viewport scrolling and tests that specifically check how rows, comments or split diffs project into the visible
+//! viewport. Because neither layer carries glyphs or styling, visual changes do not break behaviour tests.
 //!
 //! Appearance tests sit on the other side of the boundary. Representative layouts live as `insta` snapshots of
 //! [`TestApp::screen`] in the `snapshots` submodule. When colour itself is the behaviour (such as syntax highlights,
@@ -43,13 +42,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+use crate::view::panes::{DiffItem, DiffPane, DiffSide, DiffText, FilesPane, PaneModel, RowSides, SideLine, StackPane};
 use crate::{
     App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
     YankError,
-    models::{
-        CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesPane, ListModel, PaneModel, RowSides, SearchModel,
-        SelectionModel, SideLine, StackPane,
-    },
+    models::{CommentModel, ListModel, SearchModel, SelectionModel},
     view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
 };
 use crossterm::event::{
@@ -430,21 +428,21 @@ impl TestApp {
         self.state().review_progress()
     }
 
-    /// The pane projection model of the stack pane, for header, scroll and row-placement checks (see the
-    /// [module docs](self)).
-    pub fn stack_pane(&self) -> StackPane<'_> {
+    /// The pane projection of the stack pane, for header and visible-viewport checks (see the [module docs](self)).
+    #[cfg(test)]
+    pub(crate) fn stack_pane(&self) -> StackPane<'_> {
         StackPane::new(self.state())
     }
 
-    /// The pane projection model of the files pane, for header, scroll and row-placement checks (see the
-    /// [module docs](self)).
-    pub fn files_pane(&self) -> FilesPane<'_> {
+    /// The pane projection of the files pane, for header and visible-viewport checks (see the [module docs](self)).
+    #[cfg(test)]
+    pub(crate) fn files_pane(&self) -> FilesPane<'_> {
         FilesPane::new(self.state())
     }
 
-    /// The pane projection model of the diff pane, for header, scroll and row-placement checks (see the
-    /// [module docs](self)).
-    pub fn diff_pane(&self) -> DiffPane<'_> {
+    /// The pane projection of the diff pane, for header and visible-viewport checks (see the [module docs](self)).
+    #[cfg(test)]
+    pub(crate) fn diff_pane(&self) -> DiffPane<'_> {
         DiffPane::new(self.state())
     }
 
@@ -747,7 +745,8 @@ impl TestApp {
     }
 
     /// All diff text lines that the diff pane shows, from both inline and split rows.
-    pub fn diff_texts(&self) -> Vec<DiffText<'_>> {
+    #[cfg(test)]
+    pub(crate) fn diff_texts(&self) -> Vec<DiffText<'_>> {
         fn side_text(side: DiffSide<'_>) -> Option<DiffText<'_>> {
             match side.line {
                 SideLine::Text(text) => Some(text),

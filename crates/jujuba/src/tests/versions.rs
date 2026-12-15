@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, ReviewRange, Unavailability, Warning,
-    models::{PaneModel, PathStep},
+    models::PathStep, view::panes::PaneModel,
 };
 
 /// `[` shows the versions of a commit, newest first, numbered from the oldest, each with the files that it changed.

@@ -6,7 +6,10 @@ use repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TestApp, support::*};
-use crate::models::{DiffItem, DiffSide, PaneModel, PathStep, RowSides, SideLine};
+use crate::{
+    models::PathStep,
+    view::panes::{DiffItem, DiffSide, PaneModel, RowSides, SideLine},
+};
 
 /// Side by side, an added line shows in the row of the removed line that it pairs with, so it comes before the removed
 /// lines below that one, although the document has it after them. The search list and the ends of a selection follow

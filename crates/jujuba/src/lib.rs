@@ -19,10 +19,10 @@
 //!                               │   ▲                                    │
 //!                               │   └────────────── Event ───────────────┘
 //!                               ▼                                        │
-//!                      app::models (lazy)                                ▼
+//!                      app::models (domain)                              ▼
 //!                               │                                 SQLite store
 //!                               ▼                           (user review data only)
-//!                     view::draw + ViewState
+//!                 view::panes + view::draw + ViewState
 //! ```
 //!
 //! First, jj is the source of truth; jujuba only reads it (see [`repo`]). Review data (marks, reviewed versions and
@@ -48,14 +48,15 @@
 //! [`App::update`] transitions state and returns [`Effect`]s that [`runtime::Runtime`] runs on async tasks or worker
 //! threads, sending results back as [`Event`]s. On the UI thread, per-frame and per-event work stays constant
 //! regardless of commit, file, stack or comment count. Derived structures are cached by their inputs
-//! ([`app::ReviewProgress`], [`app::Layout`], [`content::DiffShape`]), while [`models`] builds pane rows lazily for
-//! only the lines in view. The release benchmarks in `crates/jujuba/benches/` guard those bounds.
+//! ([`app::ReviewProgress`], [`app::CommentPlacements`], [`app::Layout`], [`content::DiffShape`]), while
+//! [`view::panes`] builds pane rows lazily for only the lines in view. The release benchmarks in
+//! `crates/jujuba/benches/` guard those bounds.
 //!
-//! Fourth, the UI is treated strictly as data. [`App`] owns all state and derived data; every action operates on that
-//! data rather than on widgets. [`view::draw`] is a pure function of [`App`] through its [`models`]. The view owns
-//! layout, glyphs, styles and labels, keeping elements from jumping as the user moves around (see [`view`]). State
-//! that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in [`view::ViewState`].
-//! Nothing in [`app`] depends on [`view`].
+//! Fourth, the UI is treated strictly as data. [`App`] owns all state and derived domain data; every action operates on
+//! that data rather than on widgets. [`view::draw`] projects [`App`] through [`models`] and [`view::panes`]. The view
+//! owns layout, glyphs, styles, column caches and labels, keeping elements from jumping as the user moves around (see
+//! [`view`]). State that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in
+//! [`view::ViewState`]. Nothing in [`app`] depends on [`view`].
 //!
 //! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and
 //! [`tests::TestApp`] drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test

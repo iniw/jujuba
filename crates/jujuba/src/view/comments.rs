@@ -3,10 +3,11 @@
 use ratatui::{Frame, buffer::Buffer};
 
 use crate::{
-    app::{App, CommentEditor, MAX_INLINE_LINES, Panes, models::PaneComment},
+    app::{App, CommentEditor, MAX_INLINE_LINES, Panes},
     view::{
         fields::{Field, Kind},
         panel::{Body, Panel, Placement},
+        panes::PaneComment,
         text, theme,
     },
 };

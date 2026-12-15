@@ -14,7 +14,8 @@ use crate::{
     Focused, Info, Notice, Pane,
     commits::CommitModel,
     content::{HunkLineCounts, ShapeBody},
-    models::{DiffItem, FilesLine, PaneModel, PathStep, SelectionModel},
+    models::{PathStep, SelectionModel},
+    view::panes::{DiffItem, FilesLine, PaneModel, RowSides, Shown, SideLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -471,12 +472,12 @@ async fn j_to_a_hunk_near_the_bottom_shows_it_whole_with_a_margin() {
             .visible()
             .filter_map(|(_, line)| match line.item {
                 DiffItem::Rows { sides, .. } => match sides {
-                    crate::models::RowSides::Inline(side) => match side.line {
-                        crate::models::SideLine::Text(text) => Some(text.text),
+                    RowSides::Inline(side) => match side.line {
+                        SideLine::Text(text) => Some(text.text),
                         _ => None,
                     },
-                    crate::models::RowSides::Split { new, .. } => match new.line {
-                        crate::models::SideLine::Text(text) => Some(text.text),
+                    RowSides::Split { new, .. } => match new.line {
+                        SideLine::Text(text) => Some(text.text),
                         _ => None,
                     },
                 },
@@ -810,7 +811,7 @@ async fn stack_and_files_progress_gutters_keep_five_columns_up_to_two_digit_comm
 
     assert_eq!(app.stack_pane().frame().gutter_width, 5);
     assert_eq!(app.files_pane().frame().gutter_width, 5);
-    assert_ne!(app.diff_pane().header().shown, crate::models::Shown::Description);
+    assert_ne!(app.diff_pane().header().shown, Shown::Description);
     let small_desc = app.position_of("small").expect("small description shows");
 
     // Moving from the 1-digit commit to a 2-digit commit keeps the Files pane's separator and the description header's

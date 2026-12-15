@@ -4,10 +4,11 @@ use std::{
     borrow::Cow,
     iter,
     ops::{Range, RangeInclusive},
+    sync::LazyLock,
 };
 
 use diff::{LineEnding, RowHighlight, RowKind};
-use humansize::format_size;
+use humansize::{BINARY, FormatSizeOptions, format_size};
 use itertools::Itertools as _;
 use model::{DiffMode, HunkId, LineNumber, RepoPath, Side};
 use outline::{Level, Node, Part};
@@ -18,14 +19,15 @@ use syntax::Span;
 use crate::{
     app::{
         App, CHUNK_ROWS, ChunkRef, Document, ErrorChain, EvolutionPlace, Item, Loading, MatchText, NoSemantic, NodeRef,
-        Pane, PlainReason, Pulse, Row, SemanticStatus, SplitMode, Under, Window,
-        models::{ChangeLabel, PaneComment, PaneFrame, PaneModel},
-        origin_label,
-        text::plural,
+        Pane, PlainReason, Pulse, Row, SemanticStatus, SplitMode, Under, Window, origin_label, text::plural,
     },
     commits::{CommitModel, DescriptionLines, DiffKey, DiffState, FileModel, FileStatus},
-    content::{DiffShape, SIZE_FORMAT, ShapeBody, TextDiff},
+    content::{DiffShape, FileModeChange, HunkLineCounts, HunkShape, ShapeBody, TextDiff, WholeReason},
+    view::panes::{ChangeLabel, PaneComment, PaneFrame, PaneModel},
 };
+
+/// How file sizes are formatted in notes, such as `1.5 MiB`.
+static SIZE_FORMAT: LazyLock<FormatSizeOptions> = LazyLock::new(|| BINARY.decimal_places(1));
 
 /// What the diff pane shows.
 pub struct DiffPane<'a> {
@@ -391,7 +393,7 @@ impl<'a> DiffPane<'a> {
                 let hunk_shape = &shape.hunks[hunk];
 
                 DiffItem::HunkHeader {
-                    header: hunk_shape.header(),
+                    header: hunk_header(hunk_shape),
                     // A hunk of the combined diff of several commits belongs to no one commit, so it has no mark of
                     // its own.
                     is_reviewed: (!model.is_combined()).then(|| {
@@ -447,7 +449,7 @@ impl<'a> DiffPane<'a> {
                     note: file_model
                         .diff
                         .shape()
-                        .and_then(DiffShape::whole_note)
+                        .and_then(whole_note)
                         .filter(|_| !file_model.is_copy_without_changes()),
                     is_selected: is_selected(child(child(entry(file), 0), 0)),
                 }
@@ -458,7 +460,7 @@ impl<'a> DiffPane<'a> {
                 let (_, mode) = file_model.diff.shape()?.mode_hunk()?;
 
                 DiffItem::HunkHeader {
-                    header: mode.label().to_owned(),
+                    header: mode_change_label(mode).to_owned(),
                     is_reviewed: (!model.is_combined())
                         .then(|| self.app.is_hunk_reviewed(&model.change, &file_model.path, mode.id())),
                     fallback: None,
@@ -1019,5 +1021,71 @@ impl LinePlace {
             hunk: index(Level::Hunk),
             line: line.index_in_parent(),
         }
+    }
+}
+
+/// The hunk's header, as `git diff` writes it, where a side without lines starts at the line before.
+fn hunk_header(hunk: &HunkShape) -> String {
+    let side = |start: LineNumber, count: u32| {
+        let start = if count == 0 { start.get() - 1 } else { start.get() };
+
+        format!("{start},{count}")
+    };
+    let HunkLineCounts {
+        context,
+        removed,
+        added,
+    } = hunk.line_counts;
+
+    format!(
+        "@@ -{} +{} @@",
+        side(hunk.old_start, context + removed),
+        side(hunk.new_start, context + added)
+    )
+}
+
+/// What a file without hunks of text shows instead: why, and its sizes.
+fn whole_note(shape: &DiffShape) -> Option<String> {
+    let ShapeBody::Whole {
+        reason,
+        old_size,
+        new_size,
+        ..
+    } = &shape.body
+    else {
+        return None;
+    };
+
+    let sizes = match (old_size, new_size) {
+        (Some(old), Some(new)) => format!(
+            "{} → {}",
+            format_size(*old, *SIZE_FORMAT),
+            format_size(*new, *SIZE_FORMAT)
+        ),
+        (None, Some(size)) => format!("added, {}", format_size(*size, *SIZE_FORMAT)),
+        (Some(size), None) => format!("deleted, {}", format_size(*size, *SIZE_FORMAT)),
+        (None, None) => String::new(),
+    };
+
+    let note = match shape.mode_change() {
+        Some(mode) if *reason == WholeReason::NoTextChange => mode_change_label(mode),
+        _ => whole_reason_note(*reason),
+    };
+
+    Some(format!("{note} · {sizes}"))
+}
+
+fn mode_change_label(mode: FileModeChange) -> &'static str {
+    match mode.is_executable() {
+        true => "Executable bit set",
+        false => "Executable bit removed",
+    }
+}
+
+fn whole_reason_note(reason: WholeReason) -> &'static str {
+    match reason {
+        WholeReason::Binary => "Binary",
+        WholeReason::TooLarge => "Too large to diff",
+        WholeReason::NoTextChange => "No change to the text",
     }
 }

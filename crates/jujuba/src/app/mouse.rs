@@ -10,10 +10,7 @@ use keymap::Action;
 use outline::{Part, PartId};
 use ratatui::layout::Position;
 
-use crate::app::{
-    App, Depth, Item, OverlayState, Pane, Row,
-    models::{FilesPane, PaneModel as _, StackPane},
-};
+use crate::app::{App, Depth, FilesPaneLines, Item, OverlayState, Pane, Row};
 
 impl App {
     /// Handles `event`, and returns whether it changed anything, which a move or a button that the app doesn't use
@@ -132,13 +129,24 @@ impl App {
             }
             // A comment selects the row that it shows under.
             Pane::Files => {
-                let files = FilesPane::new(self);
+                let body = panes.body(pane);
+                if !body.contains(position) {
+                    return None;
+                }
 
-                files.part(files.line_at(position)?)
+                let index = self.scrolls.first(pane) as usize + usize::from(position.y - body.y);
+                let lines = FilesPaneLines::new(self)?;
+
+                (index < lines.count()).then(|| lines.row(index)).flatten()
             }
             Pane::Stack => {
-                let stack = StackPane::new(self);
-                let commit = stack.commit(stack.line_at(position)?)?;
+                let body = panes.body(pane);
+                if !body.contains(position) {
+                    return None;
+                }
+
+                let index = self.scrolls.first(pane) as usize + usize::from(position.y - body.y);
+                let commit = self.stack_pane_lines().commit(index)?;
 
                 self.stack_document.tree.root().child(commit).map(Part::Node)
             }

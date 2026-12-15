@@ -11,7 +11,7 @@ use crate::{
     Focused, Options, Pane, ReviewRange,
     app::{PickerRow, PickerState},
     commits::CommitModel,
-    models::{PaneModel, RangeLabel},
+    view::panes::{PaneModel, RangeLabel},
 };
 
 /// The range label of the stack pane header as a plain string.

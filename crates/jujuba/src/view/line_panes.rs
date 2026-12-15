@@ -8,17 +8,15 @@ use ratatui::{Frame, layout::Rect, style::Style};
 use review::Progress;
 
 use crate::{
-    app::{
-        App, GRAPH_COMMIT, GRAPH_ELIDED, HighlightedRevset, Pulse,
-        models::{
-            ChangeLabel, FilesHeader, FilesLine, FilesPane, PaneComment, PaneModel, RangeLabel, RowState, StackLine,
-            StackPane,
-        },
-    },
+    app::{App, GRAPH_COMMIT, GRAPH_ELIDED, HighlightedRevset, Pulse},
     commits::FileStatus,
     view::{
         Scrollbar, comments, display_title, draw_pane_border,
         fields::{self, Field, Kind},
+        panes::{
+            ChangeLabel, FilesHeader, FilesLine, FilesPane, PaneComment, PaneModel, RangeLabel, RowState, StackLine,
+            StackPane,
+        },
         pulse, text, theme,
     },
 };

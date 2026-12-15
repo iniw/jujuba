@@ -13,10 +13,7 @@ use review::Progress;
 use rstest::rstest;
 
 use super::{TestApp, support::*};
-use crate::{
-    Event, Info, Notice,
-    models::{PaneModel, PathStep},
-};
+use crate::{Event, Info, Notice, models::PathStep, view::panes::PaneModel};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {

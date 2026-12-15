@@ -8,10 +8,7 @@ use model::{ChangeId, RepoPath, Side};
 use review::{Comment, CommentTarget};
 
 use crate::{
-    app::{
-        App, ListItem, ReviewTarget, SearchMatch,
-        models::{CHANGE_ID_LEN, SearchTarget},
-    },
+    app::{App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchMatch, models::SearchTarget},
     commits::CommitModel,
 };
 

@@ -11,17 +11,16 @@ use model::{LineNumber, Side};
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Style};
 
 use crate::{
-    app::{
-        App, EvolutionPlace,
-        models::{
-            DiffBody, DiffHeader, DiffItem, DiffPane, DiffSide, DiffText, EndingNote, FileLabel, PaneModel as _,
-            RowSides, SelectedTokens, Shown, SideLine,
-        },
-    },
+    app::{App, EvolutionPlace},
     view::{
         Scrollbar, comments, display_title, draw_pane_border,
         fields::{self, Field, Kind},
-        folder_name, pulse, text, theme,
+        folder_name,
+        panes::{
+            DiffBody, DiffHeader, DiffItem, DiffPane, DiffSide, DiffText, EndingNote, FileLabel, PaneModel as _,
+            RowSides, SelectedTokens, Shown, SideLine,
+        },
+        pulse, text, theme,
     },
 };
 

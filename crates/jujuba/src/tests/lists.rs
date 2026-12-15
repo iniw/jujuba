@@ -9,10 +9,7 @@ use review::{CommentTarget, Progress};
 use rstest::rstest;
 
 use super::{TestApp, support::*};
-use crate::{
-    Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget,
-    models::{PaneModel, PathStep},
-};
+use crate::{Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget, models::PathStep, view::panes::PaneModel};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_through_it_in_review_order() {

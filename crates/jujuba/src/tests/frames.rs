@@ -8,10 +8,7 @@ use repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TIMEOUT, TestApp, split_keys, support::*};
-use crate::{
-    Event,
-    models::{DiffBody, PathStep},
-};
+use crate::{Event, models::PathStep, view::panes::DiffBody};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn startup_selects_the_first_unreviewed_description_before_its_files_are_diffed() {

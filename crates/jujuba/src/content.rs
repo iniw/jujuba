@@ -6,14 +6,9 @@
 //! while [`PreparedDiff`] adds the full texts and highlights, which only drawing and writing comments need, so the app
 //! keeps full diffs only for the commits around the selection.
 
-use std::{
-    collections::HashMap,
-    ops::Range,
-    sync::{Arc, LazyLock},
-};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use diff::{FileDiff, Highlights, LineEnding, RowKind};
-use humansize::{BINARY, FormatSizeOptions, format_size};
 use itertools::Itertools as _;
 use model::{HunkId, LineNumber};
 pub(crate) use repo::ContentId;
@@ -319,9 +314,6 @@ impl TextDiff {
     }
 }
 
-/// How the app writes the size of a file or of a limit, such as `9.8 KiB` or `16 MiB`.
-pub(crate) static SIZE_FORMAT: LazyLock<FormatSizeOptions> = LazyLock::new(|| BINARY.decimal_places(1));
-
 /// The diff of a commit's description against an earlier description, which an interdiff shows: one hunk with every
 /// line of both, since a description reads best whole, and the changed words.
 #[derive(Debug)]
@@ -381,6 +373,11 @@ pub(crate) struct DiffShape {
 }
 
 impl DiffShape {
+    /// The executable bit change, if the file's mode changed.
+    pub(crate) fn mode_change(&self) -> Option<FileModeChange> {
+        self.mode_change
+    }
+
     /// The mode change of a file that also has text hunks, with its index after them. Whole-file hunks already
     /// include the mode in their IDs.
     pub(crate) fn mode_hunk(&self) -> Option<(usize, FileModeChange)> {
@@ -388,37 +385,6 @@ impl DiffShape {
             return None;
         };
         Some((text.hunks.len(), self.mode_change?))
-    }
-
-    /// What a file without hunks of text shows instead: why, and its sizes.
-    pub(crate) fn whole_note(&self) -> Option<String> {
-        let ShapeBody::Whole {
-            reason,
-            old_size,
-            new_size,
-            ..
-        } = &self.body
-        else {
-            return None;
-        };
-
-        let sizes = match (old_size, new_size) {
-            (Some(old), Some(new)) => format!(
-                "{} → {}",
-                format_size(*old, *SIZE_FORMAT),
-                format_size(*new, *SIZE_FORMAT)
-            ),
-            (None, Some(size)) => format!("added, {}", format_size(*size, *SIZE_FORMAT)),
-            (Some(size), None) => format!("deleted, {}", format_size(*size, *SIZE_FORMAT)),
-            (None, None) => String::new(),
-        };
-
-        let note = match self.mode_change {
-            Some(mode) if *reason == WholeReason::NoTextChange => mode.label(),
-            _ => reason.note(),
-        };
-
-        Some(format!("{note} · {sizes}"))
     }
 
     /// The IDs of the hunks.
@@ -542,20 +508,12 @@ pub(crate) struct FileModeChange {
 }
 
 impl FileModeChange {
-    #[cfg(test)]
     pub(crate) fn is_executable(self) -> bool {
         self.executable
     }
 
     pub(crate) fn id(self) -> HunkId {
         review::file_mode_hunk(self.executable)
-    }
-
-    pub(crate) fn label(self) -> &'static str {
-        match self.executable {
-            true => "Executable bit set",
-            false => "Executable bit removed",
-        }
     }
 }
 
@@ -799,28 +757,6 @@ pub(crate) struct HunkShape {
     pub(crate) line_counts: HunkLineCounts,
 }
 
-impl HunkShape {
-    /// The hunk's header, as `git diff` writes it, where a side without lines starts at the line before.
-    pub(crate) fn header(&self) -> String {
-        let side = |start: LineNumber, count: u32| {
-            let start = if count == 0 { start.get() - 1 } else { start.get() };
-
-            format!("{start},{count}")
-        };
-        let HunkLineCounts {
-            context,
-            removed,
-            added,
-        } = self.line_counts;
-
-        format!(
-            "@@ -{} +{} @@",
-            side(self.old_start, context + removed),
-            side(self.new_start, context + added)
-        )
-    }
-}
-
 /// The numbers of the context, removed and added rows of a hunk.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct HunkLineCounts {
@@ -829,30 +765,16 @@ pub(crate) struct HunkLineCounts {
     pub(crate) added: u32,
 }
 
-/// Why a file has no hunks of text, such as `binary`, as the file's row in the unreviewed list says it after the path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+/// Why a file has no hunks of text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WholeReason {
-    #[strum(to_string = "binary")]
     Binary,
 
     /// A version is larger than [`SizeLimits::diff`], or too large for the line diff.
-    #[strum(to_string = "too large to diff")]
     TooLarge,
 
     /// The texts are the same, as when only the executable bit changed, or a file was added or deleted empty.
-    #[strum(to_string = "no change to the text")]
     NoTextChange,
-}
-
-impl WholeReason {
-    /// The reason as it starts the note that the diff pane shows in place of the file's hunks, such as `Binary`.
-    pub(crate) fn note(self) -> &'static str {
-        match self {
-            Self::Binary => "Binary",
-            Self::TooLarge => "Too large to diff",
-            Self::NoTextChange => "No change to the text",
-        }
-    }
 }
 
 /// The changes of a line diff, in order, which tell where a line of one text is in the other.

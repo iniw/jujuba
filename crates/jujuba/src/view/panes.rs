@@ -1,17 +1,27 @@
-//! What the panes show, as plain data that the view draws and the tests check.
+//! Lazy viewport projections of the stack, files and diff panes, built from [`App`] strictly for the rows in view.
 //!
-//! The app owns what a pane shows and where, which is the identity, the text, the counts and the state of each line,
-//! and the view owns only how it looks. So every pane is a [`PaneModel`], whose lines carry what they are and how the
-//! selection holds them. A line is built only when it is asked for, so a frame costs time in proportion to the lines
-//! in view.
+//! Each pane implements [`PaneModel`], whose [`visible`](PaneModel::visible) iterator materializes only the lines
+//! currently on screen so drawing stays O(viewport height) regardless of stack, commit or diff size.
 
 use std::{borrow::Cow, fmt::Debug};
 
 use model::ChangeId;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use review::{Comment, CommentId};
 
-use crate::app::{App, Focused, Pane};
+pub use self::{
+    diff::{
+        DiffBody, DiffHeader, DiffItem, DiffPane, DiffSide, DiffText, EndingNote, FileLabel, RowSides, SelectedTokens,
+        Shown, SideLine,
+    },
+    files::{FilesHeader, FilesLine, FilesPane},
+    stack::{RangeLabel, StackLine, StackPane},
+};
+use crate::app::{App, CHANGE_ID_LEN, Focused, Pane};
+
+mod diff;
+mod files;
+mod stack;
 
 /// What a pane shows: a header, and lines that scroll under it.
 pub trait PaneModel {
@@ -34,6 +44,7 @@ pub trait PaneModel {
     fn frame(&self) -> PaneFrame;
 
     /// All lines of the pane, from its first line to its last.
+    #[cfg(test)]
     fn lines(&self) -> impl Iterator<Item = Self::Line> {
         (0..self.len()).filter_map(|index| self.line(index))
     }
@@ -45,18 +56,6 @@ pub trait PaneModel {
         (first as usize..self.len())
             .zip(body.top()..body.bottom())
             .filter_map(|(index, y)| Some((y, self.line(index)?)))
-    }
-
-    /// The index of the line that the screen shows at `position`.
-    fn line_at(&self, position: Position) -> Option<usize> {
-        let PaneFrame { body, first, .. } = self.frame();
-        if !body.contains(position) {
-            return None;
-        }
-
-        let index = first as usize + usize::from(position.y - body.y);
-
-        (index < self.len()).then_some(index)
     }
 }
 
@@ -190,6 +189,3 @@ impl<'a> PaneComment<'a> {
         })
     }
 }
-
-/// How many characters of a change ID the app shows, unless its shortest unique prefix is longer.
-pub(crate) const CHANGE_ID_LEN: usize = 4;

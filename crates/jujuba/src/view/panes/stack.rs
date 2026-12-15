@@ -4,10 +4,9 @@ use std::{borrow::Cow, ops::Range};
 
 use review::Progress;
 
-use crate::app::{
-    App, DocumentKey, HighlightedRevset, MatchText, NodeRef, Pane, Pulse,
-    models::{ChangeLabel, PaneComment, PaneFrame, PaneModel, RowState},
-    panes::{StackLineRef, StackPaneLines},
+use crate::{
+    app::{App, DocumentKey, HighlightedRevset, MatchText, NodeRef, Pane, Pulse, StackLineRef, StackPaneLines},
+    view::panes::{ChangeLabel, PaneComment, PaneFrame, PaneModel, RowState},
 };
 
 /// What the stack pane shows.
@@ -43,14 +42,6 @@ impl<'a> StackPane<'a> {
             position_commits,
             frame,
         }
-    }
-}
-
-impl StackPane<'_> {
-    /// The index in the stack of the commit of the row at `index`, or of the row that the comment there shows under.
-    /// The commits of the base follow those of the stack.
-    pub(crate) fn commit(&self, index: usize) -> Option<usize> {
-        self.lines.commit(index)
     }
 }
 

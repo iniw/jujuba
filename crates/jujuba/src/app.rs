@@ -2,11 +2,11 @@
 //!
 //! # UI as data
 //!
-//! [`App`] owns all application state and derived data. Every user action operates on that data rather than on widgets
-//! or rendered text. What the panes, lists and overlays show is exposed through [`models`], which [`crate::view::draw`]
-//! renders without deriving anything that actions or tests depend on. State that only affects rendering lives in
-//! [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`]; [`crate::Session`] is the only layer
-//! that connects the two.
+//! [`App`] owns all application state and derived domain data. Every user action operates on that data rather than on
+//! widgets or rendered text. Domain state is exposed through [`models`], which [`crate::view::draw`] renders alongside
+//! lazy viewport pane projections in [`crate::view::panes`] without deriving anything that actions depend on. State that
+//! only affects rendering lives in [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`];
+//! [`crate::Session`] is the only layer that connects the two.
 //!
 //! # Review model
 //!
@@ -53,8 +53,8 @@
 //!   retaining full [`PreparedDiff`]s only around the selection.
 //! - [`syntax`] parses syntax trees and highlights small row chunks around the viewport.
 //!
-//! When a frame is drawn, [`models`] builds pane rows lazily for only the lines visible on screen. The benchmarks in
-//! `crates/jujuba/benches/` measure these costs in release builds.
+//! When a frame is drawn, [`crate::view::panes`] builds pane rows lazily for only the lines visible on screen. The
+//! benchmarks in `crates/jujuba/benches/` measure these costs in release builds.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -107,10 +107,13 @@ pub(crate) use self::{
     layout::{Item, Layout, Row},
     list_fields::{ListField, ListSearchFields, comment_place, diff_match_place_and_text},
     lists::{ListItems, PanelList},
-    panes::{FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache},
+    panes::{
+        FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache,
+        StackPaneLines,
+    },
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
     placement::{CommentPlacements, Under},
-    progress::ReviewProgress,
+    progress::{CommitProgress, ReviewProgress},
     reviewing::Reviewing,
     search::{
         MAX_MATCHES, MatchText, NodeRef, SearchHistory, SearchPattern, SearchPrompt, SearchRequest, SearchResults,
@@ -122,6 +125,9 @@ pub(crate) use self::{
         PlainReason, SemanticRequest, SemanticStatus,
     },
 };
+
+/// How many characters of a change ID the app shows, unless its shortest unique prefix is longer.
+pub(crate) const CHANGE_ID_LEN: usize = 4;
 
 mod anchor;
 mod availability;

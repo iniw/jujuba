@@ -7,7 +7,8 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Pane,
-    models::{PaneModel, PathStep, Shown},
+    models::PathStep,
+    view::panes::{PaneModel, Shown},
 };
 
 /// A selection of several commits shows as one revision. The files pane lists only the files that the commits change

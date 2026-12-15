@@ -13,7 +13,8 @@ use crate::{
     Options, SizeLimits,
     commits::CommitModel,
     content::{ShapeBody, WholeReason},
-    models::{PaneModel, PathStep, Shown},
+    models::PathStep,
+    view::panes::{PaneModel, Shown},
 };
 
 #[tokio::test(flavor = "multi_thread")]

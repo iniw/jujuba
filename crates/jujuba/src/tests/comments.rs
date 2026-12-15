@@ -11,7 +11,8 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Info, Notice, Pane, Warning, YankError,
-    models::{DiffItem, FilesLine, PaneModel, PathStep, RowSides, SideLine, StackLine},
+    models::PathStep,
+    view::panes::{DiffItem, FilesLine, PaneModel, RowSides, SideLine, StackLine},
 };
 
 #[tokio::test(flavor = "multi_thread")]

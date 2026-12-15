@@ -20,12 +20,13 @@ use crate::{
     app::{
         App, ListField, ListItem, ListItems, ListSearchFields, Pane, ReviewTarget, SearchMatch, comment_place,
         diff_match_place_and_text,
-        models::{ChangeLabel, ListModel, PaneFrame, Piece, SearchTarget},
+        models::{ListModel, SearchTarget},
     },
     commits::{CommitModel, DiffKey, Revision},
     view::{
         Scrollbar, draw_pane_border,
         fields::{self, Field, Kind},
+        panes::{ChangeLabel, PaneFrame, Piece},
         text, theme,
     },
 };

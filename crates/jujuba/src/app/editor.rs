@@ -12,7 +12,7 @@ use review::{
 };
 
 use crate::{
-    app::{App, Depth, Document, OverlayState, models::ChangeLabel, notice::Warning},
+    app::{App, CHANGE_ID_LEN, Depth, Document, OverlayState, notice::Warning},
     commits::{DescriptionModel, Entry, FileModel},
 };
 
@@ -570,12 +570,9 @@ fn line_number(index: usize) -> LineNumber {
 
 /// How the header of the comment editor names `change`: by the first characters of its change ID.
 fn change_label(change: &ChangeId) -> &str {
-    ChangeLabel {
-        id: change,
-        prefix_len: 0,
-    }
-    .shown()
-    .1
+    let id: &str = change.as_ref();
+
+    &id[..id.len().min(CHANGE_ID_LEN)]
 }
 
 /// A text area with `text`, and the cursor at its end.

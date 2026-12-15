@@ -8,13 +8,9 @@ use outline::{FileLayout, Folder, Node, Part};
 use review::Progress;
 
 use crate::{
-    app::{
-        App, MatchText, NodeRef, Pane, Pulse,
-        models::{ChangeLabel, PaneComment, PaneFrame, PaneModel, RowState, stack::progress_width},
-        panes::{FilesLineRef, FilesPaneLines},
-        progress::CommitProgress,
-    },
+    app::{App, CommitProgress, FilesLineRef, FilesPaneLines, MatchText, NodeRef, Pane, Pulse},
     commits::FileStatus,
+    view::panes::{ChangeLabel, PaneComment, PaneFrame, PaneModel, RowState, stack::progress_width},
 };
 
 /// What the files pane shows.
@@ -62,12 +58,6 @@ impl<'a> FilesPane<'a> {
 }
 
 impl<'a> FilesPane<'a> {
-    /// The row that the line at `index` shows, or that the comment there shows under: an entry or a folder of the
-    /// document that the panes show.
-    pub(crate) fn part(&self, index: usize) -> Option<Part<'a, HunkId>> {
-        self.lines.as_ref()?.row(index)
-    }
-
     fn row(&self, lines: &FilesPaneLines<'a>, row: Part<'a, HunkId>) -> FilesLine<'a> {
         let (commit, model) = (lines.commit, lines.model);
         let commit_index = commit.index_in_parent() as u32;
