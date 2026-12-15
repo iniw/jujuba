@@ -458,6 +458,86 @@ impl TestApp {
         CommentModel::all(self.state())
     }
 
+    /// Where the first inline comment with `body` attaches in the currently shown commit of the shown document, if
+    /// placed there.
+    #[cfg(test)]
+    pub(crate) fn shown_comment_under(&self, body: &str) -> Option<crate::app::Under> {
+        let state = self.state();
+        let (shown_commit, _) = state.shown_commit()?;
+        let shown_index = shown_commit.index_in_parent();
+        let placed = state.document().placements.commit(shown_index)?;
+
+        placed.comments().iter().find_map(|placed| {
+            let comment = state.comments().get(placed.id.comment)?;
+            (comment.body.as_ref() == body).then_some(placed.under)
+        })
+    }
+
+    /// The hunk index and line text under which the inline comment with `body` attaches in the currently shown commit.
+    #[cfg(test)]
+    pub(crate) fn shown_comment_line(&self, body: &str) -> Option<(usize, &str)> {
+        let crate::app::Under::Line { entry, hunk, line } = self.shown_comment_under(body)? else {
+            return None;
+        };
+        let model = self.shown_commit()?;
+        let text = match model.entry(entry)? {
+            crate::commits::Entry::Description(description) => match &description.lines {
+                crate::commits::DescriptionLines::Text { ranges, .. } => {
+                    let range = ranges.get(line as usize)?;
+                    &description.text[range.start as usize..range.end as usize]
+                }
+                crate::commits::DescriptionLines::Diff(diff) => diff.hunk().row(line as usize)?.text,
+                crate::commits::DescriptionLines::Unchanged => return None,
+            },
+            crate::commits::Entry::File(file) => {
+                file.full
+                    .as_ref()?
+                    .text
+                    .as_ref()?
+                    .diff
+                    .hunk(hunk)?
+                    .row(line as usize)?
+                    .text
+            }
+        };
+
+        Some((hunk, text))
+    }
+
+    /// Whether the files pane currently attaches a comment with `body` to any file or folder in the shown commit.
+    #[cfg(test)]
+    pub(crate) fn files_pane_has_comment(&self, body: &str) -> bool {
+        let state = self.state();
+        let Some(lines) = crate::app::FilesPaneLines::new(state) else {
+            return false;
+        };
+
+        (0..lines.count()).any(|index| match lines.line(index) {
+            crate::app::FilesLineRef::Comment { id, .. } => state
+                .comments()
+                .get(id.comment)
+                .is_some_and(|comment| comment.body.as_ref() == body),
+            _ => false,
+        })
+    }
+
+    /// The title of the stack commit under which the stack pane attaches a comment with `body`, if any.
+    #[cfg(test)]
+    pub(crate) fn stack_pane_comment_commit(&self, body: &str) -> Option<&str> {
+        let state = self.state();
+        let lines = state.stack_pane_lines();
+
+        lines.lines.iter().find_map(|line| match *line {
+            crate::app::StackLineRef::Comment { commit, id } => state
+                .comments()
+                .get(id)
+                .filter(|comment| comment.body.as_ref() == body)
+                .and_then(|_| state.commits().get(commit))
+                .map(|model| model.title()),
+            crate::app::StackLineRef::Commit(_) => None,
+        })
+    }
+
     /// The comment that the next `cd` deletes, if any.
     #[cfg(test)]
     pub(crate) fn next_deleted_comment(&self) -> Option<CommentModel<'_>> {

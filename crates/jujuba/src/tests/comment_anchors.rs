@@ -9,10 +9,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{
-    Event,
-    models::{DiffItem, FilesLine, PaneModel, PathStep},
-};
+use crate::{Event, models::PathStep};
 
 /// Whether the comments in view include an open, up-to-date text comment at `expected_path`:`expected_line`.
 fn comment_at(app: &TestApp, expected_path: &str, expected_line: u32) -> bool {
@@ -327,11 +324,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     ])
     .await;
     app.keys(["cc", "Why Y18?", "<enter>"]).await;
-    let shows_inline = |app: &TestApp| {
-        app.diff_pane().lines().any(|line| {
-            matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Why Y18?")
-        })
-    };
+    let shows_inline = |app: &TestApp| app.shown_comment_under("Why Y18?").is_some();
     assert!(shows_inline(&app));
 
     let mut app = app.restart(repo.root(), state_dir.path()).await;
@@ -339,7 +332,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     // The comments list selects the commented lines in the range again, from another commit.
     app.keys(["Hjsc"]).await;
     app.wait_until_state(shows_inline).await;
-    assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(2));
+    assert_eq!(app.shown_commit().map(|commit| commit.changes().len()), Some(2));
     assert_matches!(
         app.selection().head.after_commit(),
         [
@@ -367,11 +360,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     let (middle, newest) = (repo.find("middle").change_id(), repo.find("newest").change_id());
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
-    let shows_in_files = |app: &TestApp| {
-        app.files_pane()
-            .lines()
-            .any(|line| matches!(line, FilesLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Why m?"))
-    };
+    let shows_in_files = |app: &TestApp| app.files_pane_has_comment("Why m?");
 
     // The newest and the middle commit, then the file `m`.
     app.keys(["zg<esc>vj<esc>l", "cc", "Why m?", "<enter>"]).await;
@@ -379,7 +368,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
 
     // All three commits.
     app.keys(["h%"]).await;
-    assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(3));
+    assert_eq!(app.shown_commit().map(|commit| commit.changes().len()), Some(3));
     assert!(shows_in_files(&app));
 
     // The middle commit, which changes `m`, alone.
@@ -390,7 +379,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
     // The comments list selects the comment's range.
     let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.keys(["sc"]).await;
-    assert_eq!(app.files_pane().header().shown.map(|shown| shown.count), Some(2));
+    assert_eq!(app.shown_commit().map(|commit| commit.changes().len()), Some(2));
     assert!(shows_in_files(&app));
     let comment = app.comments().exactly_one().ok().expect("one comment").comment;
     assert_eq!(comment.body.as_ref(), "Why m?");

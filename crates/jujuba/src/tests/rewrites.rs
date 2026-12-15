@@ -9,11 +9,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{
-    Event, HunkRef, Info, ListItem, Notice, ReviewTarget,
-    content::ShapeBody,
-    models::{DiffItem, PaneModel, PathStep, StackLine},
-};
+use crate::{Event, HunkRef, Info, ListItem, Notice, ReviewTarget, content::ShapeBody, models::PathStep};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
@@ -198,22 +194,10 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
         "<enter>",
     ])
     .await;
-    assert!(app.diff_pane().lines().any(|line| {
-        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
-    }));
+    assert!(app.shown_comment_under("On the description.").is_some());
     app.keys(["hh"]).await;
 
-    let stack_lines = app.stack_pane().lines().collect_vec();
-    let newer_row = stack_lines
-        .iter()
-        .position(|line| matches!(line, StackLine::Commit { title, .. } if *title == "X: add w"));
-    assert!(
-        newer_row.is_some_and(|row| matches!(
-            &stack_lines[row + 1],
-            StackLine::Comment { comment, .. } if comment.comment.body.as_ref() == "On the commit."
-        )),
-        "{stack_lines:?}"
-    );
+    assert_eq!(app.stack_pane_comment_commit("On the commit."), Some("X: add w"));
 
     // A snapshot of the working copy keeps the newer copy selected.
     repo.write("z.txt", "z\n");
@@ -224,9 +208,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     // The older copy shows neither comment.
     app.keys(["j"]).await;
     assert!(app.shown_file("x.txt").is_some());
-    assert!(!app.diff_pane().lines().any(|line| {
-        matches!(line.item, DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "On the description.")
-    }));
+    assert!(app.shown_comment_under("On the description.").is_none());
 
     app.keys(["sr"]).await;
     let items = app.list().items().collect_vec();

@@ -9,11 +9,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{
-    Focused, Info, Notice, Pane, Warning,
-    content::ShapeBody,
-    models::{DiffItem, PaneModel, PathStep, RowSides, SideLine},
-};
+use crate::{Focused, Info, Notice, Pane, Warning, content::ShapeBody, models::PathStep};
 
 /// Marking and undoing a mark leave open and yanked comments in place.
 #[rstest]
@@ -230,23 +226,7 @@ async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     })
     .await;
     app.settle().await;
-    let diff_lines = app.diff_pane().lines().collect_vec();
-    let l16 = diff_lines
-        .iter()
-        .position(|line| {
-            matches!(
-                &line.item,
-                DiffItem::Rows {
-                    sides: RowSides::Inline(side),
-                    ..
-                } if matches!(&side.line, SideLine::Text(text) if text.text == "l16")
-            )
-        })
-        .expect("l16 is shown");
-    assert_matches!(
-        &diff_lines[l16 + 1].item,
-        DiffItem::Comment { comment, .. } if comment.comment.body.as_ref() == "Across."
-    );
+    assert_eq!(app.shown_comment_line("Across."), Some((1, "l16")));
 
     // The first hunk.
     app.keys(["Hlzg<esc>jl"]).await;

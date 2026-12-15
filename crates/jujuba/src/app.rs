@@ -16,7 +16,7 @@
 //!     jj repository (read-only, via `repo`)  +  user review data (`review` / `store`, never pruned)
 //!                                                   │
 //!                                                   ▼
-//!             derived state (diffs, `ReviewProgress`, `Layout`, `Comments` placement)
+//!             derived state (diffs, `ReviewProgress`, `CommentPlacements`, `Layout`)
 //!                                                   │
 //!                                                   ▼
 //!                    best-effort cursors (`Selection`, `Scrolls`, `PanelList`)
@@ -46,7 +46,8 @@
 //! Derived data is cached by its inputs so each reload rebuilds only what actually changed:
 //!
 //! - [`ReviewProgress`] caches review counts per commit [`Revision`].
-//! - [`Layout`] caches diff rows per commit.
+//! - [`CommentPlacements`] caches domain comment attachment per commit independently of split mode.
+//! - [`Layout`] caches visual diff rows per commit.
 //! - [`FilesPaneCache`] and [`StackPaneCache`] cache pane line indices.
 //! - [`content`](crate::content) keeps lightweight [`DiffShape`](crate::content::DiffShape)s for the whole stack while
 //!   retaining full [`PreparedDiff`]s only around the selection.
@@ -103,11 +104,12 @@ pub(crate) use self::{
     evolution::{EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
     folds::{FoldRequest, FoldsRequest, FoundFold},
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
-    layout::{Item, Layout, Row, Under},
+    layout::{Item, Layout, Row},
     list_fields::{ListField, ListSearchFields, comment_place, diff_match_place_and_text},
     lists::{ListItems, PanelList},
     panes::{FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache},
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
+    placement::{CommentPlacements, Under},
     progress::ReviewProgress,
     reviewing::Reviewing,
     search::{
@@ -144,6 +146,7 @@ mod notice;
 mod open;
 mod panes;
 mod pickers;
+mod placement;
 mod progress;
 mod pulse;
 mod reviewing;
@@ -688,8 +691,8 @@ impl App {
     /// needs, which [`take_effects`](Self::take_effects) returns.
     ///
     /// Called once per frame by [`crate::Session::draw`] before [`crate::view::draw`]. Each step here refreshes only
-    /// caches whose inputs changed (such as [`ReviewProgress`], [`Layout`] and [`syntax`]) so frame preparation stays
-    /// constant in the size of the stack and repository.
+    /// caches whose inputs changed (such as [`ReviewProgress`], [`CommentPlacements`], [`Layout`] and [`syntax`]) so
+    /// frame preparation stays constant in the size of the stack and repository.
     pub(crate) fn prepare_frame(&mut self, area: Rect, now: Now) {
         self.now = now;
         self.drawn_at = now.instant;
@@ -830,11 +833,6 @@ impl App {
     /// The diff mode that the user chose.
     pub(crate) fn diff_mode(&self) -> DiffMode {
         self.view_options.diff_mode
-    }
-
-    /// The layout of the document that the diff pane shows.
-    pub(crate) fn layout(&self) -> &Layout {
-        &self.document().layout
     }
 
     pub(crate) fn progress(&self) -> &ReviewProgress {
@@ -1257,12 +1255,13 @@ impl App {
         let anchor = self.anchor();
         let tree_rebuilt = self.stack_document.rebuild_tree();
 
+        let placements_changed = self.stack_document.update_placements(Some(&self.comments));
         let split = self.diff_layout_mode();
-        let layout_changed = self.stack_document.update_layout(Some(&self.comments), split);
+        self.stack_document.update_layout(Some(&self.comments), split);
         let commits = &self.stack_document.commits;
 
-        if layout_changed || self.comments.order_is_stale() {
-            self.comments.refresh_order(commits, &self.stack_document.layout);
+        if placements_changed || self.comments.order_is_stale() {
+            self.comments.refresh_order(commits, &self.stack_document.placements);
         }
 
         let revision = self.stack_document.revision();

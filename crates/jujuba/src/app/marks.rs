@@ -18,8 +18,8 @@ use crate::{
         App, ChangesReview, CommitRange, Depth, Effect, ListItem, ReviewProgress, RewritesRequest, StoreState,
         StoredReview, TargetId,
         availability::Unavailability,
-        layout::Under,
         notice::{Emptied, Info, Notice, Warning},
+        placement::Under,
         search::SearchScope,
         text::plural,
     },
@@ -565,7 +565,7 @@ impl App {
                         comment: id,
                         index: target_index,
                     };
-                    if let Some((commit_index, under)) = self.stack_document.layout.place_of(target_id)
+                    if let Some((commit_index, under)) = self.stack_document.placements.place_of(target_id)
                         && let Some(commit_node) = commit(commit_index)
                     {
                         let node = match under {

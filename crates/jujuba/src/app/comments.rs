@@ -38,8 +38,8 @@ use crate::{
     app::{
         App, CommitPair, CommitRange, Depth, Document, Effect, Inside, Keys, LocateRequest, MovedFilesRequest, Nodes,
         Selection, StoreState, TextKind, YankError,
-        layout::{Layout, Under},
         notice::{Info, Warning},
+        placement::{CommentPlacements, Under},
         stack::StackModel,
         text::plural,
     },
@@ -110,12 +110,19 @@ pub(crate) struct Comments {
     /// stack has several copies of a divergent change, they tell which copy a comment is on, which its changes don't.
     indices: HashMap<CommentId, RangeInclusive<usize>>,
 
-    /// A revision per change of the stack that comments show on, which changes when those comments change, so that a
-    /// commit's layout changes with the comments on the commit alone.
+    /// A revision per change of the stack that comments show on, which changes when any comment on the change
+    /// (including its body or yanked flag) changes, so that a commit's layout updates with its comments alone.
     revisions: HashMap<ChangeId, Revision>,
 
     /// The revision of the comments in view, which changes when any of them changes.
     revision: Revision,
+
+    /// A revision per change that bumps only when shown comment membership, targets, or anchor places change (not on
+    /// body edits or yanked toggles), so [`CommentPlacements`] skips recomputing unchanged placements.
+    placement_revisions: HashMap<ChangeId, Revision>,
+
+    /// The revision of shown comment placements across the stack.
+    placement_revision: Revision,
 
     /// The comments in view on each change, by whether they are on text, as their ranges show them, so that finding
     /// the comments of some commits doesn't look through the others.
@@ -221,6 +228,16 @@ impl Comments {
         self.revisions.get(change).copied()
     }
 
+    /// The revision of shown comment placements across the stack.
+    pub(crate) fn all_placement_revision(&self) -> Revision {
+        self.placement_revision
+    }
+
+    /// The placement revision of comments on `change`, if any ever showed there.
+    pub(crate) fn placement_revision(&self, change: &ChangeId) -> Option<Revision> {
+        self.placement_revisions.get(change).copied()
+    }
+
     /// The comments in view whose ranges are within `changes`, the commits of a commit model in the order of the
     /// stack, and that are on text if `on_text`, or else on commits, folders or whole files, each with its place and
     /// the indices in `changes` of its range's commits, in the order of their IDs. With `first`, the index in the
@@ -312,16 +329,16 @@ impl Comments {
         self.order_is_stale
     }
 
-    /// Sorts the comments in view in review order, by commit from oldest to newest, then as `layout` shows them, the open
-    /// ones before the yanked ones.
-    pub(crate) fn refresh_order(&mut self, commits: &[CommitModel], layout: &Layout) {
+    /// Sorts the comments in view in review order, by commit from oldest to newest, then in canonical document order
+    /// as `placements` places them, the open ones before the yanked ones.
+    pub(crate) fn refresh_order(&mut self, commits: &[CommitModel], placements: &CommentPlacements) {
         self.order = in_review_order(
             commits.iter().map(|commit| &commit.change),
             self.shown.values().map(|shown| &shown.comment),
             |comment| {
                 self.first_target(comment.id)
-                    .and_then(|id| layout.comment_rows(id))
-                    .map_or(u32::MAX, |rows| rows.start)
+                    .and_then(|id| placements.slot_of(id))
+                    .unwrap_or((usize::MAX, usize::MAX))
             },
         )
         // A stable sort keeps review order in each group.
@@ -381,18 +398,45 @@ impl Comments {
 
     /// Marks the comment `id` as yanked or open.
     pub(super) fn set_yanked(&mut self, id: CommentId, yanked: bool) {
-        self.update(id, |comment| comment.yanked = yanked);
+        self.update(id, true, |comment| comment.yanked = yanked);
     }
 
     pub(super) fn set_body(&mut self, id: CommentId, body: review::Body) {
-        self.update(id, |comment| comment.body.clone_from(&body));
+        self.update(id, false, |comment| comment.body.clone_from(&body));
+    }
+
+    /// Inserts an already-placed comment directly for unit tests of [`CommentPlacements`].
+    #[cfg(test)]
+    pub(crate) fn insert_placed_for_test(
+        &mut self,
+        commit_index: usize,
+        comment: Comment,
+        line: Option<LineNumber>,
+        outdated: bool,
+    ) {
+        let id = comment.id;
+        let place = CommentPlace { line, outdated };
+        let places = vec![Some(place); comment.targets.len()];
+        let outdated_count = if outdated { comment.targets.len() } else { 0 };
+        self.written.insert(id, comment.clone());
+        self.indices.insert(id, commit_index..=commit_index);
+        self.set_shown(
+            id,
+            Some(Shown {
+                comment,
+                places,
+                primary: 0,
+                outdated_count,
+                placing: false,
+            }),
+        );
     }
 
     /// Shows the comment `id` as `shown`, or takes it out of view.
     fn set_shown(&mut self, id: CommentId, shown: Option<Shown>) {
         let old = match shown {
             Some(shown) => {
-                self.touch(&shown.comment.commits);
+                self.touch_placements(&shown.comment.commits);
 
                 let mut kinds = [false; 2];
                 for target in shown.comment.targets.iter() {
@@ -412,7 +456,7 @@ impl Comments {
             None => self.shown.remove(&id),
         };
         if let Some(old) = old {
-            self.touch(&old.comment.commits);
+            self.touch_placements(&old.comment.commits);
 
             for change in old.comment.commits.changes() {
                 let Some(on_change) = self.on_changes.get_mut(change) else {
@@ -450,19 +494,30 @@ impl Comments {
         }
     }
 
-    /// Records that the comments on `commits` changed.
-    fn touch(&mut self, commits: &ChangeRange) {
+    /// Records that the comments on `commits` changed in ways that affect layout and optionally review order.
+    fn touch(&mut self, commits: &ChangeRange, affects_order: bool) {
         for change in commits.changes() {
             self.revisions.insert(change.clone(), Revision::next());
         }
 
         self.revision = Revision::next();
-        self.order_is_stale = true;
+        if affects_order {
+            self.order_is_stale = true;
+        }
+    }
+
+    /// Records that comment placement membership, targets, or anchor lines on `commits` changed.
+    fn touch_placements(&mut self, commits: &ChangeRange) {
+        for change in commits.changes() {
+            self.placement_revisions.insert(change.clone(), Revision::next());
+        }
+        self.placement_revision = Revision::next();
+        self.touch(commits, true);
     }
 
     /// Changes the comment `id` as written and as shown with `edit`, which changes neither where it is nor where it
     /// shows.
-    fn update(&mut self, id: CommentId, edit: impl Fn(&mut Comment)) {
+    fn update(&mut self, id: CommentId, affects_order: bool, edit: impl Fn(&mut Comment)) {
         if let Some(comment) = self.written.get_mut(&id) {
             edit(comment);
         }
@@ -470,7 +525,7 @@ impl Comments {
         if let Some(shown) = self.shown.get_mut(&id) {
             edit(&mut shown.comment);
             let commits = shown.comment.commits.clone();
-            self.touch(&commits);
+            self.touch(&commits, affects_order);
         }
     }
 }
@@ -747,9 +802,9 @@ impl App {
             comments.iter().map(Cow::as_ref),
             |comment| {
                 self.stack_document
-                    .layout
-                    .comment_rows(self.comments.first_target(comment.id).expect("the comment is in view"))
-                    .map_or(u32::MAX, |rows| rows.start)
+                    .placements
+                    .slot_of(self.comments.first_target(comment.id).expect("the comment is in view"))
+                    .unwrap_or((usize::MAX, usize::MAX))
             },
             |comment, index| {
                 let id = TargetId {
@@ -986,7 +1041,7 @@ impl App {
             CommentTarget::Description { .. } | CommentTarget::Text { .. } => {}
         }
 
-        let (commit, under) = document.layout.place_of(id)?;
+        let (commit, under) = document.placements.place_of(id)?;
         let commit = document.tree.root().child(commit)?;
         let (entry, hunk, line) = match under {
             Under::Entry(entry) => return commit.child(entry),
@@ -1004,19 +1059,6 @@ impl App {
             .and_then(last_token);
 
         Some(token.and_then(|token| line.child(token)).unwrap_or(line))
-    }
-
-    /// The bytes of the line `line` on `side` of the entry at `entry` of the commit at `commit` of the shown document,
-    /// whose text is `text`, that the comments shown there refer to, as [`Layout::commented_bytes`] finds them.
-    pub(crate) fn commented_bytes(
-        &self,
-        commit: usize,
-        entry: usize,
-        side: Side,
-        line: LineNumber,
-        text: &str,
-    ) -> impl Iterator<Item = Range<usize>> + '_ {
-        self.layout().commented_bytes(commit, entry, side, line, text.len())
     }
 
     /// The indices of the commit of `change` in `stack`, the copy whose ID is `written_on` where the stack has

@@ -35,7 +35,7 @@ use crate::{
     app::{
         App, Depth, Document, Selection, TargetId,
         comments::{CommentPlace, CommentedRow, last_token},
-        layout::Under,
+        placement::Under,
     },
     commits::{CommitModel, Revision},
 };
@@ -259,7 +259,7 @@ impl<'a> Here<'a> {
                 let end = last_hunk
                     .filter(|_| entry.id() == last_entry.id())
                     .map_or(usize::MAX, |hunk| hunk.index_in_parent());
-                let placed = document.layout.entry_comments(commit, entry.index_in_parent());
+                let placed = document.placements.entry_comments(commit, entry.index_in_parent());
                 ids.extend(placed.iter().filter_map(|placed| {
                     if let (Under::Line { hunk: first, .. }, Under::Line { hunk: last, .. }) =
                         (placed.first, placed.under)
@@ -367,7 +367,7 @@ impl<'a> Here<'a> {
                 return Some((level, Extent::Nodes(entry, entry)));
             }
             CommentTarget::Description { .. } | CommentTarget::Text { .. } => {
-                let (commit, placed) = document.layout.placed(id)?;
+                let (commit, placed) = document.placements.placed(id)?;
                 let commit = document.tree.root().child(commit)?;
                 let node_of = |under: Under| match under {
                     Under::Entry(entry) => commit.child(entry),
@@ -436,8 +436,9 @@ fn ends_at<'t>(
 }
 
 /// Where `comment`, a comment on text at `level`, one of the hunk, line and token levels, is in its document, whose
-/// text starts at the line or entry `first` and ends at `last`, as the layout places it: its hunks, its lines, or its
-/// tokens. A comment whose text the layout doesn't show shows at the start or the end of its entry, so it is at the
+/// text starts at the line or entry `first` and ends at `last`, as [`CommentPlacements`](super::CommentPlacements)
+/// places it: its hunks, its lines, or its tokens. A comment whose text is not shown in any hunk attaches at the start
+/// or the end of its entry, so it is at the
 /// first or the last node there. A comment on tokens of lines without tokens is on the lines.
 fn text_extent<'d>(
     target: &CommentTarget,

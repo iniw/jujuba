@@ -651,7 +651,7 @@ impl App {
         let comment = self
             .listed_comment()
             .and_then(|id| self.comments.first_target(id))
-            .and_then(|id| layout.comment_rows(id))
+            .and_then(|id| scope.document.comment_rows(id))
             .map(in_window);
 
         PaneSelection { count, selected, head }.with_comment(comment)

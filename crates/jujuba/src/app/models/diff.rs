@@ -340,8 +340,9 @@ impl<'a> DiffPane<'a> {
                         MatchText::Description(&description.text),
                     ),
                     commented: self
-                        .app
-                        .commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text)
+                        .document
+                        .placements
+                        .commented_bytes(commit, 0, Side::New, LineNumber::from_index(line), text.len())
                         .collect(),
                 }
             }
@@ -402,14 +403,14 @@ impl<'a> DiffPane<'a> {
                         .semantic_fallback(&file_model.path, file_model.shown_key(), hunk_shape.id)
                         .map(|reason| reason.to_string()),
                     is_selected: is_selected(child(entry(file), hunk)),
-                    is_split: self.app.layout().splits(file_model),
+                    is_split: self.document.layout.splits(file_model),
                 }
             }
 
             Item::Rows { file, hunk, start, .. } => {
                 let file_model = &model.files()[file];
                 let hunk_node = child(entry(file), hunk);
-                let [old, new] = self.app.layout().lines_of_row(commit, file, hunk, start + offset);
+                let [old, new] = self.document.layout.lines_of_row(commit, file, hunk, start + offset);
                 let node = |line: Option<u32>| line.and_then(|line| hunk_node?.child(line as usize));
                 let side = |line: Option<u32>, side: Option<Side>| DiffSide {
                     // Where one side has no line, that side shows the selection of the hunk.
@@ -422,7 +423,7 @@ impl<'a> DiffPane<'a> {
                 };
 
                 DiffItem::Rows {
-                    sides: match self.app.layout().splits(file_model) {
+                    sides: match self.document.layout.splits(file_model) {
                         true => RowSides::Split {
                             old: side(old, Some(Side::Old)),
                             new: side(new, Some(Side::New)),
@@ -467,13 +468,13 @@ impl<'a> DiffPane<'a> {
             }
 
             Item::Comment { slot, .. } => {
-                let placed = self.app.layout().comment(commit, slot);
+                let placed = self.document.placements.comment(commit, slot);
                 // Side by side, a comment on a line of a hunk shows on the half of its side.
                 let is_split = match placed.under {
                     // The entries of the files follow the description's.
                     Under::Line { entry, .. } => entry
                         .checked_sub(model.first_file_entry())
-                        .is_some_and(|file| self.app.layout().splits(&model.files()[file])),
+                        .is_some_and(|file| self.document.layout.splits(&model.files()[file])),
                     Under::Entry(_) => false,
                 };
 
@@ -542,13 +543,14 @@ impl<'a> DiffPane<'a> {
                 .app
                 .matches_on(self.app.document_key(), line, MatchText::File(file.shown_key())),
             commented: self
-                .app
+                .document
+                .placements
                 .commented_bytes(
                     line.commit as usize,
                     line.entry.unwrap_or_default() as usize,
                     commented_side,
                     number,
-                    row.text,
+                    row.text.len(),
                 )
                 .collect(),
             selected_tokens,

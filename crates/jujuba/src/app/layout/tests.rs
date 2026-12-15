@@ -9,6 +9,7 @@ use crate::{
     app::{
         Comments, SplitMode,
         layout::{Item, Layout, Row},
+        placement::CommentPlacements,
     },
     commits::{CommitDetails, CommitModel, tests::file},
     content::SizeLimits,
@@ -65,10 +66,14 @@ fn item(layout: &Layout, row: u32) -> (Item, u32) {
 fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
     let commits = commits();
     let tree = tree(&commits);
+    let mut placements = CommentPlacements::default();
+    let comments = Comments::default();
+    placements.update(&commits, Some(&comments));
     let mut layout = Layout::default();
     layout.update(
         &commits,
-        Some(&Comments::default()),
+        &placements,
+        Some(&comments),
         if split { SplitMode::Auto } else { SplitMode::Inline },
     );
 
@@ -111,8 +116,11 @@ fn each_line_shows_in_a_row_of_its_hunk(#[values(false, true)] split: bool) {
 fn nodes_take_the_rows_of_their_children() {
     let commits = commits();
     let tree = tree(&commits);
+    let mut placements = CommentPlacements::default();
+    let comments = Comments::default();
+    placements.update(&commits, Some(&comments));
     let mut layout = Layout::default();
-    layout.update(&commits, Some(&Comments::default()), SplitMode::Inline);
+    layout.update(&commits, &placements, Some(&comments), SplitMode::Inline);
 
     for level in [Level::Commit, Level::Entry, Level::Hunk] {
         for node in tree.nodes(level) {
@@ -152,11 +160,14 @@ fn nodes_take_the_rows_of_their_children() {
 #[test]
 fn a_commit_that_didn_t_change_keeps_its_layout() {
     let mut commits = commits();
+    let mut placements = CommentPlacements::default();
+    let comments = Comments::default();
+    placements.update(&commits, Some(&comments));
     let mut layout = Layout::default();
-    layout.update(&commits, Some(&Comments::default()), SplitMode::Inline);
+    layout.update(&commits, &placements, Some(&comments), SplitMode::Inline);
 
     assert!(
-        !layout.update(&commits, Some(&Comments::default()), SplitMode::Inline),
+        !layout.update(&commits, &placements, Some(&comments), SplitMode::Inline),
         "nothing changed"
     );
 
@@ -167,9 +178,39 @@ fn a_commit_that_didn_t_change_keeps_its_layout() {
         Vec::new(),
         SizeLimits::default(),
     );
-    assert!(layout.update(&commits, Some(&Comments::default()), SplitMode::Inline));
+    placements.update(&commits, Some(&comments));
+    assert!(layout.update(&commits, &placements, Some(&comments), SplitMode::Inline));
 
     let tree = tree(&commits);
     let second = tree.root().child(1).expect("the stack has two commits");
     assert_eq!(layout.rows_of(second).len(), 2, "the description's header and its line");
+}
+
+#[test]
+fn reordering_commits_with_same_keys_rebuilds_row_offsets() {
+    let mut commits = commits();
+    let comments = Comments::default();
+    let mut placements = CommentPlacements::default();
+    placements.update(&commits, Some(&comments));
+    let mut layout = Layout::default();
+    layout.update(&commits, &placements, Some(&comments), SplitMode::Inline);
+
+    let tree_before = tree(&commits);
+    let first_height = layout.rows_of(tree_before.root().child(0).unwrap()).len();
+    let second_height = layout.rows_of(tree_before.root().child(1).unwrap()).len();
+    assert_ne!(first_height, second_height);
+
+    // Swap commit order without modifying either commit model or comment revisions.
+    commits.swap(0, 1);
+    placements.update(&commits, Some(&comments));
+    assert!(layout.update(&commits, &placements, Some(&comments), SplitMode::Inline));
+
+    let tree_after = tree(&commits);
+    let new_first = layout.rows_of(tree_after.root().child(0).unwrap());
+    let new_second = layout.rows_of(tree_after.root().child(1).unwrap());
+    assert_eq!(new_first.start, 0);
+    assert_eq!(new_first.len(), second_height);
+    assert_eq!(new_second.start, new_first.end);
+    assert_eq!(new_second.len(), first_height);
+    assert_eq!(new_second.end, layout.height());
 }

@@ -1,7 +1,7 @@
 //! A document is what the files and diff panes show: the commits of the stack, the combined diff of several commits,
 //! or an interdiff, which shows the files that an evolution entry changed as one commit. Each document has its own
-//! review tree and its layout, so that the one selection, clicks, drawing and highlighting work the same in all of
-//! them.
+//! review tree, domain comment placements, and visual layout, so that the one selection, clicks, drawing and
+//! highlighting work the same in all of them.
 
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -11,15 +11,14 @@ use outline::{Level, Node, Tree};
 
 use crate::{
     app::{
-        SplitMode,
-        comments::Comments,
-        layout::{Item, Layout, Row},
+        CommentPlacements, Item, Layout, Row, SplitMode,
+        comments::{Comments, TargetId},
     },
     commits::{self, CommitModel, DiffError, DiffKey, DiffState, FileModel, Revision},
     content::PreparedDiff,
 };
 
-/// Commits as the diff pane shows them, with their review tree and their layout.
+/// Commits as the diff pane shows them, with their review tree, comment placements, and visual layout.
 ///
 /// The app builds the tree and the layout together from the commits when it refreshes, but a new stack replaces the
 /// commits before the refresh. So code that reads the tree and the layout together, such as the node of a row, must
@@ -30,10 +29,15 @@ pub(crate) struct Document {
 
     pub(crate) tree: Tree<HunkId>,
 
+    pub(crate) placements: CommentPlacements,
+
     pub(crate) layout: Layout,
 
     /// Changes when the commit models or the order of the commits changes.
     revision: Revision,
+
+    /// The document and comments revisions that the placements used last.
+    placement_inputs: Option<(Revision, Option<Revision>)>,
 
     /// The document, comments and split mode that the layout used last.
     layout_inputs: Option<(Revision, Option<Revision>, SplitMode)>,
@@ -96,7 +100,7 @@ impl Document {
         self.revision
     }
 
-    /// Marks the tree and layout stale after a commit's diff changed.
+    /// Marks the tree, placements, and layout stale after a commit's diff changed.
     pub(super) fn invalidate(&mut self) {
         self.revision = Revision::next();
         self.tree_is_stale = true;
@@ -150,9 +154,24 @@ impl Document {
         true
     }
 
+    /// Updates domain comment placements for commits whose model or comment placements changed.
+    /// Returns whether any commit's placements or order changed.
+    pub(super) fn update_placements(&mut self, comments: Option<&Comments>) -> bool {
+        let inputs = (self.revision, comments.map(Comments::all_placement_revision));
+        if self.placement_inputs == Some(inputs) {
+            return false;
+        }
+
+        self.placement_inputs = Some(inputs);
+
+        self.placements.update(&self.commits, comments)
+    }
+
     /// Lays out the changed commits with `comments` under their nodes and the hunks arranged according to `split`.
     /// Returns whether the layout changed.
     pub(super) fn update_layout(&mut self, comments: Option<&Comments>, split: SplitMode) -> bool {
+        self.update_placements(comments);
+
         let inputs = (self.revision, comments.map(Comments::all_revision), split);
         if self.layout_inputs == Some(inputs) {
             return false;
@@ -160,7 +179,14 @@ impl Document {
 
         self.layout_inputs = Some(inputs);
 
-        self.layout.update(&self.commits, comments, split)
+        self.layout.update(&self.commits, &self.placements, comments, split)
+    }
+
+    /// The visual diff-pane rows of the comment `id`, if placed and laid out in this document.
+    pub(crate) fn comment_rows(&self, id: TargetId) -> Option<Range<u32>> {
+        let (commit, slot) = self.placements.slot_of(id)?;
+
+        self.layout.comment_rows(commit, slot)
     }
 
     /// Gives the diff of the versions `key` to the files that wait for it.
@@ -296,8 +322,10 @@ impl Default for Document {
         Self {
             commits: Vec::new(),
             tree: Tree::builder().build(),
+            placements: CommentPlacements::default(),
             layout: Layout::default(),
             revision: Revision::default(),
+            placement_inputs: None,
             layout_inputs: None,
             tree_is_stale: false,
             tree_revisions: Vec::new(),
