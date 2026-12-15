@@ -47,13 +47,13 @@ async fn a_comment_on_text_of_a_range_is_listed_after_a_restart() {
         "sc",
     ])
     .await;
-    assert_eq!(app.list_panel().header().len, 2);
+    assert_eq!(app.list().len(), 2);
     app.keys(["<esc>"]).await;
     let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.keys(["sc"]).await;
     app.settle().await;
 
-    assert_eq!(app.list_panel().header().len, 2);
+    assert_eq!(app.list().len(), 2);
 }
 
 /// When a worker locates a comment in an older stack, and its answer arrives after the next stack, the app ignores the

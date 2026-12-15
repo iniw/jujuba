@@ -25,8 +25,8 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
         "/", "compute", "<enter>",
     ])
     .await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Search, Some(3), 6));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Search, Some(3), 6));
 
     app.keys([
         // Leave the search list, move to the removed `gamma` line, extend to the added `beta` line, and open in editor.

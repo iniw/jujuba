@@ -34,8 +34,8 @@ async fn s_c_percent_c_y_c_d_yanks_the_comments_as_markdown_and_clears_them() {
         "#, &id[..8]}]
     );
     assert_eq!(app.comments().count(), 0);
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -78,7 +78,7 @@ async fn ce_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first"]);
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+    assert_eq!(app.list().kind, ListKind::Comments);
 }
 
 /// `ce` in the comments list opens the comment editor on the selected comment, keeps the list open after saving,
@@ -101,7 +101,7 @@ async fn ce_in_the_comments_list_edits_the_selected_comment() {
         ["first edited"]
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+    assert_eq!(app.list().kind, ListKind::Comments);
 
     app.keys(["cyce", " again", "<enter>"]).await;
     let comment = app.comments().exactly_one().ok().expect("one comment");
@@ -488,9 +488,9 @@ async fn repeated_cy_changes_nothing_after_the_first() {
     .await;
     let first_selection = app.selection();
     let first_header = {
-        let header = app.list_panel().header();
+        let list = app.list();
 
-        (header.kind, header.head, header.len)
+        (list.kind, list.head, list.len())
     };
 
     app.keys(["cycycy"]).await;
@@ -505,8 +505,8 @@ async fn repeated_cy_changes_nothing_after_the_first() {
         app.yanked()
     );
     assert_eq!(app.selection(), first_selection);
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), first_header);
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), first_header);
     assert!(
         app.comments()
             .any(|model| model.comment.body.as_ref() == "On the file." && model.comment.yanked)
@@ -678,7 +678,7 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
     assert_eq!(yanked.matches("Use the same default in both places.").count(), 1);
 
     // The selection can reach the comment from either path but the list has one item.
-    assert_eq!(app.list_panel().header().len, 1);
+    assert_eq!(app.list().len(), 1);
     app.keys(["cd"]).await;
     assert_eq!(app.comments().count(), 0);
     app.keys(["u"]).await;
@@ -715,7 +715,7 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
     // In the unreviewed list, write, yank, and delete a comment on the selected hunk.
     app.keys(["sr", "j", "cc", "From unreviewed.", "<enter>"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
+    assert_eq!(app.list().kind, ListKind::Unreviewed);
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["From unreviewed."]
@@ -731,12 +731,12 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
     );
     app.keys(["cd"]).await;
     assert_eq!(app.comments().count(), 0);
-    assert_eq!(app.list_panel().header().kind, ListKind::Unreviewed);
+    assert_eq!(app.list().kind, ListKind::Unreviewed);
 
     // In the search list, write, yank, and delete a comment on the matched item.
     app.keys(["<esc>", "/", "a.rs", "<enter>", "cc", "From search.", "<enter>"])
         .await;
-    assert_eq!(app.list_panel().header().kind, ListKind::Search);
+    assert_eq!(app.list().kind, ListKind::Search);
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["From search."]
@@ -822,7 +822,7 @@ async fn comment_chords_in_search_of_comments_act_on_matched_comments() {
 
     // Search the comments list for the second comment alone.
     app.keys(["sc/Second<enter>"]).await;
-    assert_eq!(app.list_panel().header().len, 1);
+    assert_eq!(app.list().len(), 1);
 
     // `ce` opens only the matched comment (not a 1/2 batch with "First note.").
     app.keys(["ce"]).await;

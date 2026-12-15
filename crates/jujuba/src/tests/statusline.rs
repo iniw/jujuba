@@ -5,10 +5,7 @@ use model::RepoPath;
 use review::Progress;
 
 use super::{TestApp, support::*};
-use crate::{
-    Focused, Info, Notice, OpenInEditorError, Pane, Unavailability, Warning,
-    models::{PaneModel, PathStep},
-};
+use crate::{Focused, Info, Notice, OpenInEditorError, Pane, Unavailability, Warning, models::PathStep};
 
 /// The statusline says why a blocked key doesn't apply, silently ignores boundary no-ops, and tells the user when a key
 /// isn't mapped (with a pointer to `?` unless a panel already lists its keys).
@@ -80,13 +77,13 @@ async fn a_key_that_doesnt_apply_says_why() {
         Some(Notice::Warning(Warning::Unavailable(Unavailability::InList)))
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Search);
+    assert_eq!(app.list().kind, ListKind::Search);
 
     // `/` inside the search list opens a fresh search prompt in the same scope.
     app.keys(["/l2<enter>"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Search);
-    assert!(app.list_panel().len() > 0);
+    assert_eq!(app.list().kind, ListKind::Search);
+    assert!(!app.list().is_empty());
 }
 
 /// A notice shows until a notice of its level or a higher one replaces it: a warning replaces an info, and an info

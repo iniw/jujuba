@@ -878,15 +878,13 @@ impl App {
             .map_or(&[], |(_, _, bytes)| bytes)
     }
 
-    /// The bytes of the matches in the row of the item at `index` of the open list, whose text is `text`, while the
+    /// The searched text and byte ranges of the matches in the row of the item at `index` of the open list while the
     /// prompt searches the list.
-    pub(crate) fn row_matches(&self, index: usize, text: &str) -> &[Range<u32>] {
-        let Ok(index) = u32::try_from(index) else {
-            return &[];
-        };
+    pub(crate) fn row_matches(&self, index: usize) -> Option<(&str, &[Range<u32>])> {
+        let index = u32::try_from(index).ok()?;
         match self.highlights_of(None, &Highlighted::Item(index)) {
-            Some((_, Source::Item { text: source, .. }, bytes)) if **source == *text => bytes,
-            _ => &[],
+            Some((_, Source::Item { text, .. }, bytes)) if !bytes.is_empty() => Some((text, bytes)),
+            _ => None,
         }
     }
 

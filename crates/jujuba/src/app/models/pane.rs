@@ -88,7 +88,7 @@ pub struct PaneFrame {
 impl PaneFrame {
     /// The frame of `pane` in `app`, whose gutter is `gutter_width` columns wide where it fits, and whose scrollbar
     /// marks `position_line`.
-    pub(super) fn new(app: &App, pane: Pane, gutter_width: u16, position_line: Option<u32>) -> Self {
+    pub(crate) fn new(app: &App, pane: Pane, gutter_width: u16, position_line: Option<u32>) -> Self {
         let panes = app.panes();
         let body = panes.body(pane);
         let is_focused = app.focused() == Focused::Pane(pane);

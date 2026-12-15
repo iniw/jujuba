@@ -104,7 +104,7 @@ pub(crate) use self::{
     folds::{FoldRequest, FoldsRequest, FoundFold},
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
     layout::{Item, Layout, Row, Under},
-    list_fields::{ListField, ListSearchFields},
+    list_fields::{ListField, ListSearchFields, comment_place, diff_match_place_and_text},
     lists::{ListItems, PanelList},
     panes::{FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache},
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
@@ -294,8 +294,6 @@ pub struct App {
     /// The descriptions and hunks of the stack that aren't reviewed, in review order, which the unreviewed list shows.
     unreviewed: lists::Unreviewed,
 
-    list_panel_rows: lists::ListPanelRows,
-
     view_options: ViewOptions,
 
     /// The first line of each pane.
@@ -396,7 +394,6 @@ impl App {
             next_deleted: None,
             lists: lists::Lists::default(),
             unreviewed: lists::Unreviewed::default(),
-            list_panel_rows: lists::ListPanelRows::default(),
             view_options: ViewOptions {
                 split: SplitMode::Auto,
                 folds: outline::Folds::default(),
@@ -702,10 +699,6 @@ impl App {
         self.derive();
         self.place_panes();
         self.request_highlights();
-
-        if !self.panes().body(Pane::List).is_empty() {
-            self.measure_list_panel_columns();
-        }
     }
 
     /// The effects that preparing the frame asked for, such as the highlights of the rows that came into view.
@@ -780,6 +773,11 @@ impl App {
             SplitMode::Auto if self.panes().body(Pane::Diff).width < MIN_SPLIT_WIDTH => SplitMode::Inline,
             mode => mode,
         }
+    }
+
+    /// The revision of the stack's document, which changes whenever any commit or file diff in the stack changes.
+    pub(crate) fn stack_document_revision(&self) -> Revision {
+        self.stack_document.revision()
     }
 
     /// The commits of the stack under review, newest first.

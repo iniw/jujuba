@@ -423,7 +423,7 @@ async fn extending_highlights_the_focused_pane_border_and_statusline() {
 
     // Extending in a list colours the list panel's border and places `EXTEND` over the list badge.
     app.keys(["sr", "v"]).await;
-    let list_area = app.list_panel().frame().area;
+    let list_area = app.state().panes().area(Pane::List);
     assert_eq!(border_fg(&app, list_area), EXTEND_BORDER_COLOR);
     assert!(statusline(&mut app).ends_with(" EXTEND  ‹  UNREVIEWED  ‹  NORMAL"));
 }

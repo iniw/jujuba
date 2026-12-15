@@ -68,6 +68,9 @@ pub(crate) struct ViewState {
     pub(crate) hold: Hold,
 
     pub(crate) side_scrolls: SideScrolls,
+
+    /// Cached list panel column widths, measured incrementally per commit for the unreviewed list.
+    list_columns: lists::ListColumns,
 }
 
 /// Draws `app` on `frame`, with the stack, files and diff panes of an earlier frame while the [`Hold`] of `state`
@@ -110,6 +113,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
             frame,
             panes.area(Pane::List),
             state.side_scrolls.column(Pane::List),
+            &mut state.list_columns,
         );
         state.side_scrolls.set_limit(Pane::List, limit);
     }

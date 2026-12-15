@@ -31,11 +31,8 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
         app.selection().head.after_commit(),
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 24)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 24));
     app.press_checking_frames("r", &mut regressions).await;
     assert_eq!(
         app.selection().head.after_commit(),
@@ -146,10 +143,9 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) 
 
     app.keys([keys]).await;
 
-    let panel = app.list_panel();
-    let header = panel.header();
+    let list = app.list();
     assert_eq!(
-        (header.kind, header.head, panel.selected(), header.len, header.is_open),
+        (list.kind, list.head, list.selected(), list.len(), list.is_open),
         (kind, None, None, 0, true)
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
@@ -178,11 +174,8 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
 
     app.keys(["r"]).await;
 
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(1), 2)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(1), 2));
     assert_eq!(
         app.selection().head.after_commit(),
         [
@@ -205,8 +198,8 @@ async fn k_in_a_list_without_items_that_was_left_on_its_third_item_moves_nothing
     ])
     .await;
 
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, None, 0));
 }
 
 /// A list under another list reads the items as they are when `esc` goes back to it, so `r` in the search list over the
@@ -223,13 +216,10 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     ])
     .await;
 
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(1), 2)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(1), 2));
     assert_matches!(
-        app.list_panel().item(1),
+        app.list().item(1),
         Some(ListItem::Unreviewed {
             target: ReviewTarget::Hunk(HunkRef { path, .. }),
             ..
@@ -252,13 +242,13 @@ async fn cd_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose
     app.wait_until_state(|app| app.commit_progress("first: add b").is_none())
         .await;
     app.keys(["<esc>"]).await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, Some(0), 1));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(0), 1));
 
     app.keys(["cd"]).await;
 
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
 }
 
 /// The comments list counts the comments in view, which leave out a comment on a commit that left the stack, and `cd`
@@ -294,13 +284,12 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     app.keys(["sc"]).await;
 
     for count in [2, 1] {
-        let panel = app.list_panel();
-        assert_eq!((panel.header().len, panel.len()), (count, count));
+        assert_eq!(app.list().len(), count);
         app.keys(["cd"]).await;
     }
 
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
 }
 
 /// `u` in a list that opened over another list opens the list of the undone action alone, whose cursor then takes the
@@ -312,7 +301,7 @@ async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone
     app.keys(["ljll", "cc", "Keep me.", "<enter>", "srsccduj"]).await;
 
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+    assert_eq!(app.list().kind, ListKind::Comments);
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("list"))));
 }
 
@@ -324,11 +313,8 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
     // The commit's description and the hunk of `a.rs`.
     app.keys(["srvjrur"]).await;
 
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 1)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -339,7 +325,7 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     // Review order: the oldest commit's description and hunk, then the newer commit's.
     app.keys(["sr"]).await;
     let places = app
-        .list_panel()
+        .list()
         .items()
         .map(|item| match item {
             ListItem::Unreviewed {
@@ -376,11 +362,8 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 3)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 3));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -405,11 +388,8 @@ async fn a_rewritten_description_returns_to_the_unreviewed_list() {
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     assert_eq!(app.commit_progress("two files, described"), Some(Progress::known(2, 3)));
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 1)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 1));
 }
 
 /// The wheel does what `j` and `k` do, so with a list open it moves the list's cursor.
@@ -418,17 +398,17 @@ async fn the_wheel_moves_a_list_s_cursor() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["sr"]).await;
-    let first = app.list_panel().header().head;
+    let first = app.list().head;
     let body = app.diff_pane().frame().body;
     let pane = Position::new(body.x, body.y + 2);
 
     app.wheel(pane, true).await;
-    let second = app.list_panel().header().head;
+    let second = app.list().head;
     app.wheel(pane, false).await;
 
     assert_eq!(first, Some(0));
     assert_eq!(second, Some(1));
-    assert_eq!(app.list_panel().header().head, first);
+    assert_eq!(app.list().head, first);
 }
 
 /// `r` on items of a list in several commits marks each of them in its own commit, and nothing between them.
@@ -473,8 +453,8 @@ async fn esc_in_the_last_list_goes_to_the_item_s_pane_and_keeps_the_item_selecte
         (after.focused, &after.position),
         (Focused::Pane(Pane::Diff), &item.position)
     );
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.is_open), (ListKind::Unreviewed, false));
+    let list = app.list();
+    assert_eq!((list.kind, list.is_open), (ListKind::Unreviewed, false));
 
     app.keys(["sr"]).await;
     assert_eq!(app.selection(), item);
@@ -489,9 +469,9 @@ async fn esc_to_an_outer_list_of_the_same_kind_selects_only_the_item_at_its_plac
 
     app.keys(["sr", "sc", "sr", "jj", "<esc>", "<esc>"]).await;
 
-    assert_eq!(app.list_panel().selected(), Some(2..3));
+    assert_eq!(app.list().selected(), Some(2..3));
     app.keys(["r"]).await;
-    assert_eq!(app.list_panel().header().len, 3);
+    assert_eq!(app.list().len(), 3);
 }
 
 /// A list that opened without items selects its first item when the item arrives.
@@ -500,10 +480,10 @@ async fn a_list_that_opened_without_items_selects_the_first_item_that_arrives() 
     let repo = one_file("a.rs", "fn a() {}\n");
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["r", "sr"]).await;
-    assert_eq!(app.list_panel().header().len, 0);
+    assert_eq!(app.list().len(), 0);
 
     repo.write("b.rs", "fn b() {}\n");
-    app.wait_until_state(|app| app.list_panel().header().len > 0).await;
+    app.wait_until_state(|app| !app.list().is_empty()).await;
     app.settle().await;
 
     assert_eq!(

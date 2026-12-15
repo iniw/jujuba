@@ -18,7 +18,7 @@ pub use self::{
         SelectedTokens, Shown, SideLine,
     },
     files::{FilesHeader, FilesLine, FilesPane, FilesRow, ShownCommits},
-    list::{Columns, ListCell, ListHeader, ListLine, ListPanel, ListPart, ListRow, ListText},
+    list::ListModel,
     pane::{ChangeLabel, PaneComment, PaneFrame, PaneModel, Piece, RowState},
     search::SearchModel,
     selection::{Path, PathStep, SelectionModel},

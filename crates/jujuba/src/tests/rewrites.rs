@@ -229,7 +229,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     }));
 
     app.keys(["sr"]).await;
-    let items = app.list_panel().items().collect_vec();
+    let items = app.list().items().collect_vec();
     let descriptions = items
         .iter()
         .filter(|item| {
@@ -500,8 +500,8 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
         "sc", "jj",
     ])
     .await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, Some(2), 3));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(2), 3));
     app.keys(["<enter>"]).await;
     assert_eq!(app.selection().head.commit(), Some(&alpha));
 
@@ -518,9 +518,9 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
         app.settle().await;
         assert_eq!(app.selection().head.commit(), Some(&alpha));
         app.keys(["sc"]).await;
-        let header = app.list_panel().header();
+        let list = app.list();
         assert_eq!(
-            (header.kind, header.head, header.len),
+            (list.kind, list.head, list.len()),
             (ListKind::Comments, expected_head, expected_len)
         );
         app.keys(["<esc>"]).await;

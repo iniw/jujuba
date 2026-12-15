@@ -481,8 +481,8 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
         model.comment.body.as_ref() == "Spell out the number." && model.comment.yanked && model.is_outdated()
     }));
     app.keys(["cd", "<enter>"]).await;
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Comments, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
 
     // `r` on the list's last hunk leaves the list without items.
     app.keys(["sr", "r"]).await;

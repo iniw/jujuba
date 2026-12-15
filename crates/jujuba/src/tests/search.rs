@@ -11,7 +11,7 @@ use rstest::rstest;
 use super::{TestApp, support::*};
 use crate::{
     Focused, Info, Notice, Pane,
-    models::{PaneModel, PathStep, SearchTarget},
+    models::{PathStep, SearchTarget},
     view::MATCH_BACKGROUND,
 };
 
@@ -34,9 +34,9 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
         ]
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    let header = app.list_panel().header();
-    assert_eq!(header.kind, ListKind::Search);
-    assert_eq!(header.search_place.as_deref(), Some("2/2"));
+    let list = app.list();
+    assert_eq!(list.kind, ListKind::Search);
+    assert_eq!(list.search_place.as_deref(), Some("2/2"));
     assert_eq!(
         app.style_of("fn a").and_then(|style| style.bg),
         Some(MATCH_BACKGROUND),
@@ -57,7 +57,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
             },
         ]
     );
-    assert_eq!(app.list_panel().header().search_place.as_deref(), Some("1/2"));
+    assert_eq!(app.list().search_place.as_deref(), Some("1/2"));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped(_))));
 
     app.keys(["k"]).await;
@@ -72,7 +72,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
             },
         ]
     );
-    assert_eq!(app.list_panel().header().search_place.as_deref(), Some("2/2"));
+    assert_eq!(app.list().search_place.as_deref(), Some("2/2"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -160,7 +160,7 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     );
     app.keys(["<enter>"]).await;
 
-    assert_eq!(app.list_panel().header().search_place.as_deref(), Some("2/2"));
+    assert_eq!(app.list().search_place.as_deref(), Some("2/2"));
 
     if let Some(file) = expected_file {
         assert_eq!(
@@ -216,7 +216,7 @@ async fn the_search_looks_through_what_the_focused_pane_shows(
 
     app.keys([keys, "/", query, "<enter>"]).await;
 
-    assert_eq!(app.list_panel().header().search_place.as_deref(), Some(place));
+    assert_eq!(app.list().search_place.as_deref(), Some(place));
 }
 
 /// `s/` lists the matches of a search in a range of several commits again after the selection left the range, whose
@@ -227,7 +227,7 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
     let mut app = TestApp::launch(repo.root()).await;
     // The lines of every file of both commits, whose combined diff has `fn c`, `fn a` and `fn b`.
     app.keys(["%l%l/fn<enter>"]).await;
-    let listed = app.list_panel().header().search_place;
+    let listed = app.list().search_place;
     assert!(
         listed.as_deref().is_some_and(|place| place.ends_with("/3")),
         "{listed:?}"
@@ -248,7 +248,7 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
 
     app.keys(["s/"]).await;
 
-    assert_eq!(app.list_panel().header().search_place, listed);
+    assert_eq!(app.list().search_place, listed);
 }
 
 /// The search runs again when the agent changes a commit that it looks through: in the lines of the hunk of `src/c.rs`,
@@ -274,12 +274,11 @@ async fn the_search_runs_again_when_the_commits_that_it_looks_through_change(
     let mut repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([keys, "/", query, "<enter>"]).await;
-    assert_eq!(app.list_panel().len(), 1);
+    assert_eq!(app.list().len(), 1);
 
     change(&mut repo);
 
-    app.wait_until_state(|app| app.list_panel().header().len == matches)
-        .await;
+    app.wait_until_state(|app| app.list().len() == matches).await;
 }
 
 /// The search prompt looks through the range of commits that the panes showed when it opened, which a new stack
@@ -365,7 +364,7 @@ async fn right_takes_the_newest_query_that_starts_with_the_typed_text() {
     assert_eq!(app.state().search_completion(), Some("rst"));
     app.keys(["<right><enter>"]).await;
 
-    assert_eq!(app.list_panel().header().search_place.as_deref(), Some("1/1"));
+    assert_eq!(app.list().search_place.as_deref(), Some("1/1"));
 }
 
 /// The search list of a range drops the search's document while a list over it selects outside the range, and `esc`
@@ -376,10 +375,10 @@ async fn esc_back_to_the_search_list_of_a_range_selects_its_match_again() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["%l%l/fn<enter>", "j"]).await;
     let on_match = app.selection();
-    let place = app.list_panel().header().search_place;
+    let place = app.list().search_place;
 
     app.keys(["sr", "<esc>"]).await;
 
     assert_eq!(app.selection(), on_match);
-    assert_eq!(app.list_panel().header().search_place, place);
+    assert_eq!(app.list().search_place, place);
 }

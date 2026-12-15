@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Emptied, HunkRef, Info, ListItem, Notice, Options, ReviewRange, ReviewTarget, Unavailability, Warning,
-    models::{PaneModel, PathStep},
+    models::PathStep,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -145,7 +145,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
         ]
     );
     assert_eq!(app.review_progress(), Progress::known(0, 1));
-    let items = app.list_panel().items().collect_vec();
+    let items = app.list().items().collect_vec();
     assert_matches!(
         &items[..],
         [ListItem::Unreviewed {
@@ -201,7 +201,7 @@ async fn an_empty_working_copy_has_nothing_to_review() {
         state.progress().commit(index).map(|progress| progress.total),
         Some(Progress::known(0, 0))
     );
-    let unreviewed = app.list_panel();
+    let unreviewed = app.list();
     assert!(!unreviewed.is_empty());
     assert!(unreviewed.items().all(|item| {
         !matches!(

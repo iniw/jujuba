@@ -39,11 +39,10 @@ use crate::{
     app::{
         App, ReviewProgress, SearchMatch, Selection,
         marks::unreviewed_in_commit,
-        models::{Columns, ListRow},
         notice::{Emptied, Info},
         search::MatchPlace,
     },
-    commits::{CommitModel, DiffKey, Revision},
+    commits::{CommitModel, Revision},
 };
 
 /// The place of each kind of list, and what the list panel shows. The mode stack holds the open lists, each with its
@@ -175,25 +174,6 @@ impl Unreviewed {
                 Some(self.starts[order] + index)
             })
     }
-}
-
-/// The columns of the list panel, measured over all items of its list, so that they keep their widths while the list
-/// scrolls. The columns of the unreviewed list are measured for each commit and each file, and again only for what
-/// changed, so that a frame doesn't format every item of a list of thousands.
-#[derive(Default)]
-pub(crate) struct ListPanelRows {
-    /// The fingerprint of what the rows showed that the columns were measured for, as
-    /// [`rows_fingerprint`](App::rows_fingerprint) takes it.
-    content: Option<u64>,
-
-    /// For each commit of the stack, the columns of the rows of its description and its hunks in the unreviewed list.
-    /// Marks don't change them, and a reload measures them again only for the commits that changed.
-    commits: Vec<CommitRows>,
-
-    /// The widest unreviewed columns and the document revision that produced them.
-    unreviewed: Option<(Revision, Columns)>,
-
-    columns: Columns,
 }
 
 /// The items of the list of a kind, as the review has them now.
@@ -656,7 +636,7 @@ impl App {
 
     /// The fingerprint of what the rows of the list of `kind` show: the list's items and the revisions of everything
     /// that the rows show. The columns of the list panel and a search of the list are made again when it changes.
-    pub(super) fn rows_fingerprint(&self, kind: ListKind) -> u64 {
+    pub(crate) fn rows_fingerprint(&self, kind: ListKind) -> u64 {
         let mut hasher = DefaultHasher::new();
         kind.hash(&mut hasher);
         self.items_revision(kind).hash(&mut hasher);
@@ -664,98 +644,8 @@ impl App {
         self.stack_document.revision().hash(&mut hasher);
         // The comments and their places.
         self.comments.all_revision().hash(&mut hasher);
-        // The counts of the progress, which change with the marks.
-        self.progress.revision().hash(&mut hasher);
 
         hasher.finish()
-    }
-
-    /// Measures the columns of the list panel again if what its rows show changed.
-    pub(super) fn measure_list_panel_columns(&mut self) {
-        let kind = self.list_panel_kind();
-        let content = self.rows_fingerprint(kind);
-        if self.list_panel_rows.content == Some(content) {
-            return;
-        }
-
-        self.list_panel_rows.columns = if kind == ListKind::Unreviewed {
-            let revision = self.stack_document.revision();
-
-            if self
-                .list_panel_rows
-                .unreviewed
-                .as_ref()
-                .is_none_or(|(measured, _)| *measured != revision)
-            {
-                self.update_unreviewed_rows();
-                let columns = Columns::widest(self.list_panel_rows.commits.iter().map(|rows| &rows.columns));
-                self.list_panel_rows.unreviewed = Some((revision, columns));
-            }
-
-            self.list_panel_rows
-                .unreviewed
-                .as_ref()
-                .expect("the columns were measured")
-                .1
-                .clone()
-        } else {
-            let items = self.list_items(kind);
-
-            Columns::of((0..items.len()).filter_map(|index| ListRow::at(self, items, index).map(|(_, row)| row)))
-        };
-        self.list_panel_rows.content = Some(content);
-    }
-
-    /// Measures the columns of the rows of the unreviewed list again for the commits that changed since they were
-    /// measured, and in those, for the files whose diffs changed.
-    fn update_unreviewed_rows(&mut self) {
-        let commits = &self.stack_document.commits;
-        let made = &mut self.list_panel_rows.commits;
-        if made.len() == commits.len()
-            && iter::zip(&*made, commits).all(|(rows, model)| rows.revision == model.revision())
-        {
-            return;
-        }
-
-        // A commit that changed keeps the columns of the files whose diffs it shows as before.
-        let mut old: HashMap<ChangeId, CommitRows> = made.drain(..).map(|rows| (rows.change.clone(), rows)).collect();
-        made.extend(commits.iter().map(|model| {
-            let mut old_files = match old.remove(&model.change) {
-                Some(old) if old.revision == model.revision() => return old,
-                Some(old) => old.files,
-                None => HashMap::new(),
-            };
-
-            // A file whose diff isn't known yet has no rows.
-            let mut files = HashMap::with_capacity(model.files().len());
-            files.extend(
-                model
-                    .files()
-                    .iter()
-                    .filter(|file| file.diff.shape().is_some())
-                    .map(|file| {
-                        let key = (file.shown_key().clone(), model.details.change_id_prefix_len);
-                        let columns = old_files
-                            .remove(&key)
-                            .unwrap_or_else(|| Columns::of([ListRow::hunk(&model.change, Some(model), &file.path)]));
-
-                        (key, columns)
-                    }),
-            );
-            let description = Columns::of([ListRow::description(&model.change, Some(model))]);
-
-            CommitRows {
-                change: model.change.clone(),
-                revision: model.revision(),
-                columns: Columns::widest(iter::once(&description).chain(files.values())),
-                files,
-            }
-        }));
-    }
-
-    /// The columns of the list panel, measured over all items of its list.
-    pub(crate) fn list_panel_columns(&self) -> &Columns {
-        &self.list_panel_rows.columns
     }
 
     /// The kind of the list that the list panel shows: the open list's, or else the last list's that was open.
@@ -956,21 +846,6 @@ impl App {
 
         Some((file, index))
     }
-}
-
-/// The columns of the rows that the description and every hunk of a commit have in the unreviewed list, whether they
-/// are reviewed or not.
-struct CommitRows {
-    change: ChangeId,
-
-    /// The revision of the commit that the columns were measured for.
-    revision: Revision,
-
-    columns: Columns,
-
-    /// The columns of the rows of the hunks of each file whose diff is known, by the versions of the diff that the
-    /// file shows and the length of the prefix of the commit's change ID, which are what the rows show.
-    files: HashMap<(DiffKey, usize), Columns>,
 }
 
 /// Moves the head at `head` of a list of `len` items, with the anchor at `anchor`, and returns what the movement did,

@@ -8,10 +8,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{
-    Event, Focused, Notice, Options, Pane, ReviewRange,
-    models::{PaneModel, PathStep},
-};
+use crate::{Event, Focused, Notice, Options, Pane, ReviewRange, models::PathStep};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn marks_and_comments_survive_a_restart() {
@@ -90,8 +87,8 @@ async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bo
     .await;
 
     assert_eq!(app.review_progress(), Progress::known(2, 2));
-    let header = app.list_panel().header();
-    assert_eq!((header.kind, header.head, header.len), (ListKind::Unreviewed, None, 0));
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, None, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,11 +103,8 @@ async fn a_start_selects_the_commit_of_the_first_unreviewed_item() {
     // on the newest commit. The unreviewed list doesn't open, but its place is that description.
     assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
     assert_eq!(app.selection().head.commit(), Some(&oldest));
-    let header = app.list_panel().header();
-    assert_eq!(
-        (header.kind, header.head, header.len),
-        (ListKind::Unreviewed, Some(0), 4)
-    );
+    let list = app.list();
+    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 4));
 
     app.keys(["sr"]).await;
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));

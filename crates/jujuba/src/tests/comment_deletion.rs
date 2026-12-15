@@ -89,7 +89,7 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys(["ljll", "cc", "Keep me.", "<enter>", "sccycd"]).await;
-    assert_eq!(app.list_panel().header().len, 0);
+    assert_eq!(app.list().len(), 0);
 
     // From the tree, `u` goes back to the comments list, on the comment.
     app.keys(["<esc>u"]).await;
@@ -98,7 +98,7 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
             .any(|model| model.comment.body.as_ref() == "Keep me." && model.comment.yanked)
     );
     assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.list_panel().header().kind, ListKind::Comments);
+    assert_eq!(app.list().kind, ListKind::Comments);
     assert_matches!(
         app.notice(),
         Some(Notice::Info(Info::Undid(summary))) if summary == "deleting 1 comment"
@@ -269,7 +269,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     let commit = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll", "cc", "Name it better.", "<enter>", "sccycd"]).await;
-    assert_eq!(app.list_panel().header().len, 0);
+    assert_eq!(app.list().len(), 0);
 
     // The agent adds a line above the line of the comment, which changes the hunk.
     let rewritten = repo.rewrite(&commit, &[("a.rs", Some("// The a.\nfn a() {}\n"))]);

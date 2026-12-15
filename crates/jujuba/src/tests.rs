@@ -8,9 +8,9 @@
 //! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on domain data first
 //! through [`TestApp::selection`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::notice`],
 //! [`TestApp::review_progress`], [`TestApp::commit_progress`], [`TestApp::file_progress`],
-//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`], [`TestApp::list_panel`] items/header and
-//! [`TestApp::state`]. Pane projection models ([`TestApp::stack_pane`], [`TestApp::files_pane`], [`TestApp::diff_pane`]
-//! and [`TestApp::list_panel`] lines) are reserved for pane headers, viewport scrolling and tests that specifically
+//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`], [`TestApp::list`] and
+//! [`TestApp::state`]. Pane projection models ([`TestApp::stack_pane`], [`TestApp::files_pane`] and
+//! [`TestApp::diff_pane`]) are reserved for pane headers, viewport scrolling and tests that specifically
 //! check how rows, comments or split diffs project into a pane. Because neither layer carries glyphs or styling, visual
 //! changes do not break behaviour tests.
 //!
@@ -47,7 +47,7 @@ use crate::{
     App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
     YankError,
     models::{
-        CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesPane, ListPanel, PaneModel, RowSides, SearchModel,
+        CommentModel, DiffItem, DiffPane, DiffSide, DiffText, FilesPane, ListModel, PaneModel, RowSides, SearchModel,
         SelectionModel, SideLine, StackPane,
     },
     view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
@@ -448,9 +448,9 @@ impl TestApp {
         DiffPane::new(self.state())
     }
 
-    /// The list panel model, for list headers, items, selection and row-placement checks (see the [module docs](self)).
-    pub fn list_panel(&self) -> ListPanel<'_> {
-        ListPanel::new(self.state())
+    /// The list currently represented by the list panel, as plain domain data.
+    pub fn list(&self) -> ListModel<'_> {
+        ListModel::new(self.state())
     }
 
     /// Every comment currently placed in the review, as plain data.
