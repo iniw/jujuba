@@ -583,6 +583,9 @@ pub enum FileStatus {
     Added,
     Deleted,
     Modified,
+
+    /// In a combined diff, a file whose changes across the selected commits cancel out (`before == after`).
+    Unchanged,
 }
 
 /// The two versions of a file that a diff compares, which identify the diff: diffs of the same versions are the same.

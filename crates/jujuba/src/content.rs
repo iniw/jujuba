@@ -6,7 +6,11 @@
 //! while [`PreparedDiff`] adds the full texts and highlights, which only drawing and writing comments need, so the app
 //! keeps full diffs only for the commits around the selection.
 
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
 
 use diff::{FileDiff, Highlights, LineEnding, RowKind};
 use itertools::Itertools as _;
@@ -373,6 +377,27 @@ pub(crate) struct DiffShape {
 }
 
 impl DiffShape {
+    /// The shared shape of a file in a combined diff whose commits' changes cancel out (`before == after`).
+    pub(crate) fn no_net_change() -> Arc<Self> {
+        static SHAPE: OnceLock<Arc<DiffShape>> = OnceLock::new();
+
+        SHAPE
+            .get_or_init(|| {
+                Arc::new(Self {
+                    old_id: None,
+                    new_id: None,
+                    body: ShapeBody::Whole {
+                        reason: WholeReason::NoNetChange,
+                        old_size: None,
+                        new_size: None,
+                        hunk: review::no_net_change_hunk(),
+                    },
+                    mode_change: None,
+                })
+            })
+            .clone()
+    }
+
     /// The executable bit change, if the file's mode changed.
     pub(crate) fn mode_change(&self) -> Option<FileModeChange> {
         self.mode_change
@@ -775,6 +800,9 @@ pub(crate) enum WholeReason {
 
     /// The texts are the same, as when only the executable bit changed, or a file was added or deleted empty.
     NoTextChange,
+
+    /// In a combined diff, individual commits in the range touched the file but their changes cancel out.
+    NoNetChange,
 }
 
 /// The changes of a line diff, in order, which tell where a line of one text is in the other.

@@ -20,7 +20,7 @@
 //! selected range's document again, for the range in the new stack, keeping what it shows until the files arrive.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap, HashSet},
     iter,
     ops::RangeInclusive,
     sync::{Arc, Weak},
@@ -29,20 +29,20 @@ use std::{
 use itertools::{Either, Itertools as _};
 use model::{ChangeId, HunkId, RepoPath};
 use outline::{Level, Node};
-use repo::{BackendError, ChangedFile, EntryId, EvolutionEntry, Stack};
+use repo::{BackendError, ChangedFile, CopyKind, EntryId, EvolutionEntry, FileChange, Parent, Stack};
 
 use crate::{
     app::{
         App, CommitRange, Depth, Effect, Inside, Nodes, Selection, Taken,
         document::Document,
         progress::CommitProgress,
-        stack::{DiffRequests, file_models},
+        stack::{DiffRequests, file_models, file_models_with_cache},
     },
     commits::{
         CombinedFile, CommitDetails, CommitFile, CommitModel, DescriptionLines, DescriptionModel, DiffError, DiffKey,
-        DiffState, FileModel, HunkCommits, Revision,
+        DiffState, FileModel, FileStatus, HunkCommits, Revision,
     },
-    content::{DiffShape, PreparedDiff, SizeLimits},
+    content::{DiffShape, PreparedDiff, ShapeBody, SizeLimits, WholeReason},
 };
 
 /// The documents that a worker lists.
@@ -130,9 +130,24 @@ pub(crate) enum Loading {
 #[derive(Debug)]
 pub enum ListedFiles {
     /// The files that several commits change together.
-    Combined(Vec<ChangedFile>),
+    Combined(ListedCombined),
 
     Interdiff(ListedInterdiff),
+}
+
+/// What several commits changed together, as a worker prepared it for their combined diff.
+#[derive(Debug)]
+pub struct ListedCombined {
+    files: Vec<ChangedFile>,
+    entries: Vec<CombinedEntry>,
+}
+
+impl ListedCombined {
+    /// Traces the per-commit files of `range` in `stack` that compose `files`, including cancelled-out files.
+    pub(crate) fn new(stack: &Stack, range: RangeInclusive<usize>, files: Vec<ChangedFile>) -> Self {
+        let entries = trace_combined_files(stack.commits(), range, &files);
+        Self { files, entries }
+    }
 }
 
 /// What an evolution entry changed, as a worker prepared it for its interdiff.
@@ -389,30 +404,62 @@ impl App {
                     files,
                 )]);
             }
-            (DocumentKey::Combined(range), ListedFiles::Combined(files)) => {
+            (DocumentKey::Combined(range), ListedFiles::Combined(combined)) => {
                 let Some(mut model) = listed.document.commits.pop() else {
                     return Taken::Dropped;
                 };
 
+                let range_commits = &self.stack_document.commits[range.first..=range.last];
+                // Reuse ready diffs from the stack when the commit file already holds its full text diff or doesn't
+                // show text lines, avoiding redundant worker jobs and avoiding pending delays for unchanged/single-
+                // commit files.
+                let cached = range_commits.iter().flat_map(|commit| commit.files());
                 // The workers order diffs by their commit's distance from the focus, so the range's files count as its
                 // newest commit's.
-                let models = file_models(
+                let models = file_models_with_cache(
                     model.files(),
-                    &files,
+                    cached,
+                    &combined.files,
                     &mut DiffRequests {
                         commit: range.first,
                         requested: &mut stack.requested,
                         new: &mut requests,
                     },
                 );
-                let changed = ChangedPaths::new(&self.stack_document.commits[range.first..=range.last]);
-                let combined_files = files
-                    .iter()
-                    .map(|file| CombinedFile {
-                        commit_files: changed.commit_files(file),
-                        hunk_commits: HunkCommits::Unknown,
+                let mut net_models = models.into_iter();
+                let (models, combined_files) = combined
+                    .entries
+                    .into_iter()
+                    .map(|entry| {
+                        let file_model = match entry.kind {
+                            CombinedEntryKind::Net(_) => {
+                                let model = net_models.next().expect("each net entry matches one net file");
+                                debug_assert_eq!(model.path, entry.path);
+                                model
+                            }
+                            CombinedEntryKind::NoNetChange => FileModel {
+                                path: entry.path,
+                                status: FileStatus::Unchanged,
+                                key: DiffKey {
+                                    before: None,
+                                    after: None,
+                                },
+                                diff: DiffState::Ready(DiffShape::no_net_change()),
+                                full: None,
+                                copy_source: None,
+                            },
+                        };
+
+                        (
+                            file_model,
+                            CombinedFile {
+                                commit_files: entry.commit_files,
+                                hunk_commits: HunkCommits::Unknown,
+                            },
+                        )
                     })
-                    .collect();
+                    .unzip();
+
                 model.set_combined_files(models, combined_files);
                 listed.document.set_commits(vec![model]);
                 // A stack reload in the same batch can carry these files before the next refresh counts them.
@@ -476,9 +523,10 @@ impl App {
         rebuilt
     }
 
-    /// For each file of a combined document that more than one commit changes, asks a worker to trace the commits that
-    /// changed each of its hunks, once the file's diff and the diffs of its commit files are ready. A file that one
-    /// commit changes needs no tracing, because that commit changed all of its hunks.
+    /// For each file of a combined document that more than one commit changes (and isn't a [`WholeReason::NoNetChange`]
+    /// file), asks a worker to trace the commits that changed each of its hunks, once the file's diff and the diffs of
+    /// its commit files are ready. A file that one commit changes needs no tracing, because that commit changed all of
+    /// its hunks.
     pub(super) fn trace_hunks(&mut self) {
         let commits = &self.stack_document.commits;
         let commit_file_diff = |first: usize, commit_file: &CommitFile| {
@@ -506,8 +554,16 @@ impl App {
                 .iter()
                 .zip(model.combined_files().unwrap_or_default())
                 .enumerate()
-                .filter(|(_, (_, combined_file))| {
-                    combined_file.commit_files.len() > 1 && matches!(combined_file.hunk_commits, HunkCommits::Unknown)
+                .filter(|(_, (file, combined_file))| {
+                    combined_file.commit_files.len() > 1
+                        && matches!(combined_file.hunk_commits, HunkCommits::Unknown)
+                        && !matches!(
+                            file.diff.shape().map(|shape| &shape.body),
+                            Some(ShapeBody::Whole {
+                                reason: WholeReason::NoNetChange,
+                                ..
+                            })
+                        )
                 })
                 .filter_map(|(index, (file, combined_file))| {
                     let DiffState::Ready(diff) = &file.diff else {
@@ -754,54 +810,413 @@ impl App {
     }
 }
 
-/// The files that the commits of a selection change, by path, which find the files of the commits that a file of the
-/// selection stands for without searching every commit for every file.
-struct ChangedPaths<'a> {
-    /// The commits that change each path, by their index among the selected commits, newest first, with the file.
-    by_path: HashMap<&'a RepoPath, Vec<(usize, &'a FileModel)>>,
+/// One file in a combined diff over a stack range, in path order with unique paths.
+#[derive(Debug)]
+pub(super) struct CombinedEntry {
+    pub(super) path: RepoPath,
+    pub(super) kind: CombinedEntryKind,
+
+    /// Per-commit files covered by this combined entry, ordered by `(commit, path)`.
+    pub(super) commit_files: Vec<CommitFile>,
 }
 
-impl<'a> ChangedPaths<'a> {
-    /// The files of `commits`, newest first, by path and index within the range.
-    fn new(commits: &'a [CommitModel]) -> Self {
-        let mut by_path: HashMap<&RepoPath, Vec<_>> = HashMap::new();
-        for (index, commit) in commits.iter().enumerate() {
-            for file in commit.files() {
-                by_path.entry(&file.path).or_default().push((index, file));
+/// Whether a [`CombinedEntry`] appears in `Stack::diff` or had its changes cancel out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CombinedEntryKind {
+    /// File present in `net_files` at this index.
+    Net(usize),
+
+    /// File touched by commits in the range whose net change cancels out (`before == after`).
+    NoNetChange,
+}
+
+/// Traces which per-commit files in `stack_commits[range]` compose each net file in `net_files`, plus any files touched
+/// in the range whose net change cancels out, returning one sorted, path-unique list of [`CombinedEntry`]s.
+///
+/// Walks the commit parent DAG from `stack_commits` rather than a linear index cutoff so diamond merges, renames
+/// followed by deletion, rename-away + recreate, cross-commit copies, and overwritten paths are all traced accurately.
+pub(super) fn trace_combined_files(
+    stack_commits: &[Arc<repo::Commit>],
+    range: RangeInclusive<usize>,
+    net_files: &[ChangedFile],
+) -> Vec<CombinedEntry> {
+    CombinedTracer::new(stack_commits, range, net_files).trace()
+}
+
+struct CombinedTracer<'a> {
+    commits: &'a [Arc<repo::Commit>],
+    first: usize,
+    last: usize,
+    net_files: &'a [ChangedFile],
+
+    /// Commits in `0..len` that have no child inside `first..=last`.
+    heads: Vec<usize>,
+
+    /// Whether `commits` forms a single linear chain where each `c < len - 1` has `c + 1` as its only in-range parent.
+    is_linear: bool,
+
+    /// Whether every in-range parent edge `c -> p` satisfies `p > c`.
+    is_topo: bool,
+
+    /// Sorted `(path, commit)` index of every file touched by any commit in `0..len`.
+    path_commits: Vec<(&'a RepoPath, usize)>,
+
+    /// Sorted, deduplicated `(source_path, commit)` index where `commit` renamed `source_path` to another path.
+    renamed_away: Vec<(&'a RepoPath, usize)>,
+
+    /// Index of each path in `net_files`.
+    net_index: HashMap<&'a RepoPath, usize>,
+
+    /// `(commit, path)` pairs already claimed by a combined entry.
+    consumed: HashSet<(usize, &'a RepoPath)>,
+}
+
+impl<'a> CombinedTracer<'a> {
+    fn new(stack_commits: &'a [Arc<repo::Commit>], range: RangeInclusive<usize>, net_files: &'a [ChangedFile]) -> Self {
+        let (first, last) = (*range.start(), *range.end());
+        let commits = &stack_commits[first..=last];
+        let len = commits.len();
+
+        let mut is_parent = vec![false; len];
+        let mut is_linear = len > 0;
+        let mut is_topo = true;
+        let mut path_commits = Vec::new();
+        let mut renamed_away = Vec::new();
+
+        for (c, commit) in commits.iter().enumerate() {
+            let mut in_range_parents = 0usize;
+
+            for parent in &commit.parents {
+                if let Parent::Stack(p) = *parent
+                    && (first..=last).contains(&p)
+                {
+                    let rel = p - first;
+                    is_parent[rel] = true;
+                    in_range_parents += 1;
+
+                    if rel <= c {
+                        is_topo = false;
+                    }
+
+                    if c + 1 != rel {
+                        is_linear = false;
+                    }
+                }
+            }
+
+            if in_range_parents != usize::from(c + 1 < len) {
+                is_linear = false;
+            }
+
+            for file in commit.files.iter() {
+                path_commits.push((&file.path, c));
+
+                if let Some(source) = file
+                    .source
+                    .as_ref()
+                    .filter(|source| source.kind == CopyKind::Rename && source.path != file.path)
+                {
+                    renamed_away.push((&source.path, c));
+                }
             }
         }
 
-        Self { by_path }
+        path_commits.sort_unstable();
+        renamed_away.sort_unstable();
+        renamed_away.dedup();
+
+        let heads = (0..len).filter(|&c| !is_parent[c]).collect_vec();
+        let net_index = net_files
+            .iter()
+            .enumerate()
+            .map(|(index, file)| (&file.path, index))
+            .collect();
+
+        Self {
+            commits,
+            first,
+            last,
+            net_files,
+            heads,
+            is_linear,
+            is_topo,
+            path_commits,
+            renamed_away,
+            net_index,
+            consumed: HashSet::new(),
+        }
     }
 
-    /// The files of the selected commits that `file`, a file that they change together, stands for, newest first:
-    /// the file in each commit that changes it, under the path that it has in that commit, which a rename changes for
-    /// the commits before it.
-    fn commit_files(&self, file: &ChangedFile) -> Vec<CommitFile> {
-        let mut commit_files = Vec::new();
-        let (mut path, mut after) = (&file.path, 0);
+    fn slice_for_path<'b>(entries: &'b [(&'a RepoPath, usize)], path: &RepoPath) -> &'b [(&'a RepoPath, usize)] {
+        let start = entries.partition_point(|&(p, _)| p < path);
+        let tail = &entries[start..];
+        let len = tail.partition_point(|&(p, _)| p == path);
 
-        'paths: loop {
-            for &(commit, model) in self.by_path.get(path).map_or(&[][..], Vec::as_slice) {
-                if commit < after {
+        &tail[..len]
+    }
+
+    fn commits_for_path(&self, path: &RepoPath) -> &[(&'a RepoPath, usize)] {
+        Self::slice_for_path(&self.path_commits, path)
+    }
+
+    fn renamed_away_for_path(&self, path: &RepoPath) -> &[(&'a RepoPath, usize)] {
+        Self::slice_for_path(&self.renamed_away, path)
+    }
+
+    fn is_renamed_away(&self, c: usize, path: &RepoPath) -> bool {
+        self.renamed_away.binary_search(&(path, c)).is_ok()
+    }
+
+    fn has_commit_from(&self, path: &RepoPath, from: usize) -> bool {
+        self.commits_for_path(path).last().is_some_and(|&(_, c)| c >= from)
+    }
+
+    /// On a linear range, returns the earliest commit `>= from` touching `path`, or `None` if `path` is renamed away
+    /// before any such commit or never touched again.
+    fn next_linear_commit(&self, path: &RepoPath, from: usize) -> Option<usize> {
+        let commits = self.commits_for_path(path);
+        let idx = commits.partition_point(|&(_, c)| c < from);
+        let next_commit = commits.get(idx)?.1;
+
+        let renames = self.renamed_away_for_path(path);
+        let rename_idx = renames.partition_point(|&(_, c)| c < from);
+
+        if renames.get(rename_idx).is_some_and(|&(_, r)| r < next_commit) {
+            return None;
+        }
+
+        Some(next_commit)
+    }
+
+    fn push_from<T: Copy>(&self, work: &mut Vec<(usize, &'a RepoPath, T)>, from: usize, path: &'a RepoPath, extra: T) {
+        if self.is_linear {
+            if let Some(next) = self.next_linear_commit(path, from) {
+                work.push((next, path, extra));
+            }
+        } else if !self.is_topo || self.has_commit_from(path, from) {
+            work.push((from, path, extra));
+        }
+    }
+
+    fn push_parents<T: Copy>(&self, work: &mut Vec<(usize, &'a RepoPath, T)>, c: usize, path: &'a RepoPath, extra: T) {
+        if self.is_linear {
+            if c + 1 < self.commits.len()
+                && let Some(next) = self.next_linear_commit(path, c + 1)
+            {
+                work.push((next, path, extra));
+            }
+        } else {
+            for parent in self.parents_of(c) {
+                if !self.is_topo || self.has_commit_from(path, parent) {
+                    work.push((parent, path, extra));
+                }
+            }
+        }
+    }
+
+    fn parents_of(&self, c: usize) -> impl Iterator<Item = usize> + '_ {
+        let (first, last) = (self.first, self.last);
+        self.commits[c].parents.iter().filter_map(move |parent| match *parent {
+            Parent::Stack(p) if (first..=last).contains(&p) => Some(p - first),
+            _ => None,
+        })
+    }
+
+    fn file_at(&self, c: usize, path: &RepoPath) -> Option<&'a ChangedFile> {
+        let files = &self.commits[c].files;
+        files
+            .binary_search_by(|file| file.path.cmp(path))
+            .ok()
+            .map(|index| &files[index])
+    }
+
+    fn trace(mut self) -> Vec<CombinedEntry> {
+        let mut entries: BTreeMap<RepoPath, CombinedEntry> = self
+            .net_files
+            .iter()
+            .enumerate()
+            .map(|(index, net_file)| {
+                let commit_files = self.trace_net_file(net_file);
+                (
+                    net_file.path.clone(),
+                    CombinedEntry {
+                        path: net_file.path.clone(),
+                        kind: CombinedEntryKind::Net(index),
+                        commit_files,
+                    },
+                )
+            })
+            .collect();
+
+        // Walk remaining unconsumed commit files (cancelled-out, overwritten, or deleted-after-rename histories),
+        // newest commit first (`commit.files` is already sorted by path).
+        let commits = self.commits;
+
+        for (start_commit, commit) in commits.iter().enumerate() {
+            for file in commit.files.iter() {
+                let start_path = &file.path;
+
+                if self.consumed.contains(&(start_commit, start_path)) {
                     continue;
                 }
 
-                commit_files.push(CommitFile {
-                    commit,
-                    path: path.clone(),
-                    key: model.key.clone(),
-                });
-                after = commit + 1;
-                // The commits before a rename change the file under its earlier name.
-                if let Some(source) = model.copy_source.as_ref().filter(|source| source.path != *path) {
-                    path = &source.path;
-                    continue 'paths;
+                let (mut commit_files, deleted_net_target) = self.trace_unconsumed(start_commit, start_path);
+
+                if commit_files.is_empty() {
+                    continue;
+                }
+
+                // Route deleted-after-rename chains (`deleted_net_target`) onto their deleted net entry before falling
+                // back to `start_path` (which merges onto an overwritten net entry if one exists, or otherwise records
+                // a `NoNetChange` entry).
+                let target_path = deleted_net_target.map_or(start_path, |net_idx| &self.net_files[net_idx].path);
+
+                match entries.get_mut(target_path) {
+                    Some(existing) => {
+                        existing.commit_files.extend(commit_files);
+                        sort_dedup_commit_files(&mut existing.commit_files);
+                    }
+                    None => {
+                        sort_dedup_commit_files(&mut commit_files);
+                        entries.insert(
+                            target_path.clone(),
+                            CombinedEntry {
+                                path: target_path.clone(),
+                                kind: CombinedEntryKind::NoNetChange,
+                                commit_files,
+                            },
+                        );
+                    }
                 }
             }
-            break;
         }
+
+        entries.into_values().collect()
+    }
+
+    fn trace_net_file(&mut self, net_file: &'a ChangedFile) -> Vec<CommitFile> {
+        let mut commit_files = Vec::new();
+        // Maps `(commit, path)` to whether it was already explored with `consumes == true`.
+        let mut visited: HashMap<(usize, &'a RepoPath), bool> = HashMap::new();
+        let mut work = Vec::with_capacity(self.heads.len());
+
+        for &head in &self.heads {
+            self.push_from(&mut work, head, &net_file.path, true);
+        }
+
+        // In a non-linear merge where one branch renamed `a -> b`, another edited `a`, and the merge deleted `a`, `b`'s
+        // net file carries `Rename(a)`; starting from `a` at the heads picks up the merge's deletion and the sibling
+        // branch's edit. On a linear range, any commit touching `a` after a rename-away is an unrelated lifecycle.
+        if !self.is_linear
+            && let Some(source) = net_file
+                .source
+                .as_ref()
+                .filter(|source| source.kind == CopyKind::Rename && source.path != net_file.path)
+        {
+            for &head in &self.heads {
+                self.push_from(&mut work, head, &source.path, true);
+            }
+        }
+
+        while let Some((c, path, consumes)) = work.pop() {
+            if let Some(&prev_consumes) = visited.get(&(c, path))
+                && (prev_consumes || !consumes)
+            {
+                continue;
+            }
+
+            visited.insert((c, path), consumes);
+
+            if let Some(file) = self.file_at(c, path) {
+                if consumes {
+                    self.consumed.insert((c, &file.path));
+                }
+
+                commit_files.push(CommitFile {
+                    commit: c,
+                    path: file.path.clone(),
+                    key: DiffKey::of(&file.change),
+                });
+
+                if let Some(source) = file.source.as_ref().filter(|source| source.path != *path) {
+                    let next_consumes = consumes && source.kind == CopyKind::Rename;
+                    self.push_parents(&mut work, c, &source.path, next_consumes);
+                } else if matches!(file.change, FileChange::Added { .. }) {
+                    // A fresh `Added` stops the walk on `path` so a recreated file doesn't claim history from before a
+                    // rename-away; if the net diff itself detected a cross-commit copy/rename from another path (either
+                    // starting at `net_file.path` or continuing past a delete+recreate barrier on a `Rename` source
+                    // path), follow that source into the parents.
+                    if let Some(source) = net_file.source.as_ref().filter(|source| {
+                        (*path == net_file.path && source.path != *path)
+                            || (source.kind == CopyKind::Rename && *path == source.path)
+                    }) {
+                        let next_consumes = consumes && source.kind == CopyKind::Rename;
+                        self.push_parents(&mut work, c, &source.path, next_consumes);
+                    }
+                } else {
+                    self.push_parents(&mut work, c, path, consumes);
+                }
+            } else if !self.is_renamed_away(c, path) {
+                self.push_parents(&mut work, c, path, consumes);
+            }
+        }
+
+        sort_dedup_commit_files(&mut commit_files);
 
         commit_files
     }
+
+    /// Walks backward from an unconsumed `(start_commit, start_path)`. If a rename chain leads back to a path whose net
+    /// entry is `FileChange::Deleted` (e.g. edit -> rename -> delete), returns that net file's index so the chain
+    /// merges onto the deleted net file instead of spawning a separate `NoNetChange` entry.
+    fn trace_unconsumed(&mut self, start_commit: usize, start_path: &'a RepoPath) -> (Vec<CommitFile>, Option<usize>) {
+        let mut commit_files = Vec::new();
+        let mut deleted_net_target = None;
+        let mut visited: HashSet<(usize, &'a RepoPath)> = HashSet::new();
+        let mut work = vec![(start_commit, start_path, ())];
+
+        while let Some((c, path, ())) = work.pop() {
+            if !visited.insert((c, path)) {
+                continue;
+            }
+
+            if let Some(file) = self.file_at(c, path)
+                && !self.consumed.contains(&(c, &file.path))
+            {
+                self.consumed.insert((c, &file.path));
+                commit_files.push(CommitFile {
+                    commit: c,
+                    path: file.path.clone(),
+                    key: DiffKey::of(&file.change),
+                });
+
+                if let Some(source) = file
+                    .source
+                    .as_ref()
+                    .filter(|source| source.kind == CopyKind::Rename && source.path != *path)
+                {
+                    // Always update `deleted_net_target` as renames walk backward so multi-hop rename chains (`c -> b
+                    // -> a`) attach to the origin `Deleted(a)` net entry rather than an intermediate deleted path.
+                    if let Some(&net_idx) = self.net_index.get(&source.path)
+                        && matches!(self.net_files[net_idx].change, FileChange::Deleted { .. })
+                    {
+                        deleted_net_target = Some(net_idx);
+                    }
+
+                    self.push_parents(&mut work, c, &source.path, ());
+                } else if !matches!(file.change, FileChange::Added { .. }) {
+                    self.push_parents(&mut work, c, path, ());
+                }
+            } else if !self.is_renamed_away(c, path) {
+                self.push_parents(&mut work, c, path, ());
+            }
+        }
+
+        (commit_files, deleted_net_target)
+    }
+}
+
+fn sort_dedup_commit_files(commit_files: &mut Vec<CommitFile>) {
+    commit_files.sort_unstable_by(|a, b| a.commit.cmp(&b.commit).then(a.path.cmp(&b.path)));
+    commit_files.dedup_by(|a, b| a.commit == b.commit && a.path == b.path);
 }

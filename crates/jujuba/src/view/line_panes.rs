@@ -165,6 +165,7 @@ pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect, column: u16) 
                     FileStatus::Added => theme::ADDED,
                     FileStatus::Deleted => theme::REMOVED,
                     FileStatus::Modified => Style::new(),
+                    FileStatus::Unchanged => theme::DIM,
                 };
             }
             // A folder shows whether it is open and its name.

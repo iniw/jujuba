@@ -1072,7 +1072,11 @@ fn whole_note(shape: &DiffShape) -> Option<String> {
         _ => whole_reason_note(*reason),
     };
 
-    Some(format!("{note} · {sizes}"))
+    Some(if sizes.is_empty() {
+        note.to_owned()
+    } else {
+        format!("{note} · {sizes}")
+    })
 }
 
 fn mode_change_label(mode: FileModeChange) -> &'static str {
@@ -1087,5 +1091,6 @@ fn whole_reason_note(reason: WholeReason) -> &'static str {
         WholeReason::Binary => "Binary",
         WholeReason::TooLarge => "Too large to diff",
         WholeReason::NoTextChange => "No change to the text",
+        WholeReason::NoNetChange => "No net change in selected commits",
     }
 }

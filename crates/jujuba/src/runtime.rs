@@ -36,9 +36,9 @@ use tokio::{
 use crate::{
     HostRequest,
     app::{
-        Effect, Event, EvolutionRequest, FilesRequest, FilesSource, FoldRequest, FoldsRequest, FoundFold, ListedFiles,
-        ListedInterdiff, MAX_BRANCHES, MAX_EVOLUTION_ENTRIES, MAX_PICKER_COMMITS, MovedFilesRequest, Now,
-        ResolveRequest, RewritesRequest, TraceRequest,
+        Effect, Event, EvolutionRequest, FilesRequest, FilesSource, FoldRequest, FoldsRequest, FoundFold,
+        ListedCombined, ListedFiles, ListedInterdiff, MAX_BRANCHES, MAX_EVOLUTION_ENTRIES, MAX_PICKER_COMMITS,
+        MovedFilesRequest, Now, ResolveRequest, RewritesRequest, TraceRequest,
     },
     commits::DiffKey,
     content::SizeLimits,
@@ -452,7 +452,15 @@ struct Timer {
 async fn list_files(FilesRequest { id, stack, files, .. }: FilesRequest, limits: SizeLimits, job: Job) {
     let interdiff = match files {
         FilesSource::Combined(indices) => {
-            let result = stack.diff(indices).await.map(ListedFiles::Combined);
+            let result = match stack.diff(indices.clone()).await {
+                // Tracing the commit DAG and paths is CPU work, which must not block the async or UI threads.
+                Ok(files) => Ok(ListedFiles::Combined(
+                    tokio::task::spawn_blocking(move || ListedCombined::new(&stack, indices, files))
+                        .await
+                        .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic())),
+                )),
+                Err(error) => Err(error),
+            };
             return job.send(Event::FilesListed { id, result });
         }
         FilesSource::Entry(entry) => stack.interdiff(&entry).await,

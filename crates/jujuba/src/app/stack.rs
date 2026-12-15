@@ -3,7 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    mem,
+    iter, mem,
     sync::Arc,
 };
 
@@ -491,19 +491,38 @@ pub(super) fn file_models(
     files: &[repo::ChangedFile],
     requests: &mut DiffRequests<'_>,
 ) -> Vec<FileModel> {
-    let mut ready: HashMap<&DiffKey, Shown<'_>> = HashMap::new();
+    file_models_with_cache(old, iter::empty(), files, requests)
+}
+
+/// Like [`file_models`], also reusing ready diffs from `cached` (such as matching single-commit files in the stack
+/// document) when the cached entry already has its full text diff or doesn't show text lines. Checking `cached` before
+/// recording `requests` avoids queueing redundant diff jobs or leaking keys in `requests.requested`.
+pub(super) fn file_models_with_cache<'a>(
+    old: &[FileModel],
+    cached: impl IntoIterator<Item = &'a FileModel>,
+    files: &[repo::ChangedFile],
+    requests: &mut DiffRequests<'_>,
+) -> Vec<FileModel> {
+    let mut ready: HashMap<&DiffKey, (Arc<DiffShape>, Option<Arc<PreparedDiff>>)> = HashMap::new();
+    for file in cached {
+        if let DiffState::Ready(shape) = &file.diff
+            && (file.full.is_some() || !file.shows_text())
+        {
+            ready.insert(&file.key, (shape.clone(), file.full.clone()));
+        }
+    }
+
     let mut shown: HashMap<&RepoPath, Shown<'_>> = HashMap::new();
     for file in old {
         let (DiffState::Ready(shape) | DiffState::Outdated { shape, .. }) = &file.diff else {
             continue;
         };
-        let entry = (shape.clone(), file.full.clone(), file.shown_key());
 
         if matches!(file.diff, DiffState::Ready(_)) {
-            ready.insert(&file.key, entry.clone());
+            ready.insert(&file.key, (shape.clone(), file.full.clone()));
         }
 
-        shown.insert(&file.path, entry);
+        shown.insert(&file.path, (shape.clone(), file.full.clone(), file.shown_key()));
     }
 
     files
@@ -511,7 +530,7 @@ pub(super) fn file_models(
         .map(|file| {
             let key = DiffKey::of(&file.change);
             let (diff, full) = match ready.get(&key) {
-                Some((shape, full, _)) => (DiffState::Ready(shape.clone()), full.clone()),
+                Some((shape, full)) => (DiffState::Ready(shape.clone()), full.clone()),
                 None => {
                     if requests.requested.insert(key.clone()) {
                         requests.new.push(DiffRequest {

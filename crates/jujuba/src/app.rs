@@ -99,7 +99,9 @@ pub(crate) use self::{
     comment_head::{HeadCheck, HeadTarget},
     comments::{CommentedRow, Comments, MAX_INLINE_LINES},
     document::{Document, Window},
-    documents::{DocumentKey, FilesRequest, FilesSource, ListedFiles, ListedInterdiff, Loading, TraceRequest},
+    documents::{
+        DocumentKey, FilesRequest, FilesSource, ListedCombined, ListedFiles, ListedInterdiff, Loading, TraceRequest,
+    },
     editor::CommentEditor,
     evolution::{EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
     folds::{FoldRequest, FoldsRequest, FoundFold},
