@@ -104,6 +104,7 @@ pub(crate) use self::{
     folds::{FoldRequest, FoldsRequest, FoundFold},
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
     layout::{Item, Layout, Row, Under},
+    list_fields::{ListField, ListSearchFields},
     lists::{ListItems, PanelList},
     panes::{FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache},
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
@@ -134,6 +135,7 @@ mod folders;
 mod folds;
 mod graph;
 mod layout;
+mod list_fields;
 mod lists;
 mod marks;
 pub mod models;

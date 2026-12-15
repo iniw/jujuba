@@ -38,9 +38,9 @@ use repo::EntryId;
 
 use crate::{
     app::{
-        App, Comments, CommitRange, Depth, Document, DocumentKey, Effect, Inside, Keys, Nodes, OverlayState, Selection,
+        App, Comments, CommitRange, Depth, Document, DocumentKey, Effect, Inside, Keys, ListSearchFields, Nodes,
+        OverlayState, Selection,
         lists::{ItemKey, ListItem, ListItems, ListPlace},
-        models::ListRow,
         notice::Warning,
         stack::StackModel,
     },
@@ -1225,6 +1225,7 @@ impl App {
                     });
                 }
 
+                let mut buf = String::new();
                 let sources = match self.list_items(*kind) {
                     // The rows of the unreviewed list are made from the stack's tree, so the search waits until the
                     // tree has the commits.
@@ -1236,19 +1237,21 @@ impl App {
                                 commit,
                                 target: target.clone(),
                             };
+                            ListSearchFields::write_unreviewed_text(self, commit, target, &mut buf);
 
                             Source::Item {
-                                text: ListRow::unreviewed(self, commit, target).text().into(),
+                                text: buf.as_str().into(),
                                 item,
                             }
                         })
                         .collect(),
                     items => (0..items.len())
                         .filter_map(|index| {
-                            let (item, row) = ListRow::at(self, items, index)?;
+                            let item = items.get(index)?;
+                            ListSearchFields::write_item_text(self, &item, &mut buf);
 
                             Some(Source::Item {
-                                text: row.text().into(),
+                                text: buf.as_str().into(),
                                 item,
                             })
                         })

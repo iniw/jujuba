@@ -3,16 +3,16 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use diff::RowKind;
 use itertools::Itertools as _;
 use keymap::ListKind;
-use model::{ChangeId, RepoPath, Side};
+use model::{ChangeId, RepoPath};
 use review::{Comment, CommentTarget};
 use unicode_width::UnicodeWidthStr as _;
 
 use crate::{
     app::{
-        App, ListItem, ListItems, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery,
+        App, ListField, ListItem, ListItems, ListSearchFields, Pane, PanelList, ReviewTarget, SearchMatch, SearchQuery,
+        list_fields::{comment_place, diff_match_place_and_text},
         models::{ChangeLabel, PaneFrame, PaneModel, Piece, search::SearchTarget},
     },
     commits::CommitModel,
@@ -43,85 +43,86 @@ impl ListRow {
     /// The item at `index` and its row, with empty cells for an item that is gone.
     pub(crate) fn at(app: &App, items: ListItems<'_>, index: usize) -> Option<(ListItem, Self)> {
         let item = items.get(index)?;
-        let row = Self::of(app, &item);
+        let row = Self::of(app, &item, FieldMatches::NONE);
 
         Some((item, row))
     }
 
-    fn of(app: &App, item: &ListItem) -> Self {
+    fn of(app: &App, item: &ListItem, matches: FieldMatches<'_>) -> Self {
         let cells = match item {
             ListItem::Comment(id) => app
                 .comments()
                 .get(*id)
-                .map_or_else(Vec::new, |comment| Self::comment_cells(app, comment)),
-            ListItem::Unreviewed { commit, target } => Self::unreviewed(app, *commit, target).cells,
-            ListItem::Match(found) => Self::match_cells(app, found),
+                .map_or_else(Vec::new, |comment| Self::comment_cells(app, comment, matches)),
+            ListItem::Unreviewed { commit, target } => Self::unreviewed(app, *commit, target, matches).cells,
+            ListItem::Match(found) => Self::match_cells(app, found, matches),
         };
 
         Self { cells }
     }
 
-    pub(crate) fn unreviewed(app: &App, commit: usize, target: &ReviewTarget) -> Self {
+    fn of_with_item_matches(app: &App, item: &ListItem, ranges: &[Range<u32>]) -> Self {
+        if ranges.is_empty() {
+            return Self::of(app, item, FieldMatches::NONE);
+        }
+
+        let fields = ListSearchFields::of(app, item);
+        Self::of(app, item, FieldMatches::some(&fields, ranges))
+    }
+
+    fn unreviewed(app: &App, commit: usize, target: &ReviewTarget, matches: FieldMatches<'_>) -> Self {
         let model = app.commits().get(commit);
 
         match target {
-            ReviewTarget::Description(change) => Self::description(change, model),
-            ReviewTarget::Hunk(hunk) => Self::hunk(&hunk.change, model, &hunk.path),
+            ReviewTarget::Description(change) => Self::description_highlighted(change, model, matches),
+            ReviewTarget::Hunk(hunk) => Self::hunk_highlighted(&hunk.change, model, &hunk.path, matches),
         }
     }
 
     /// The cells of a comment: its commits, its status, its place, and its first line. A range of several commits
     /// shows as the change IDs of its ends, such as `lwrp..ypyp`.
-    fn comment_cells(app: &App, comment: &Comment) -> Vec<ListCell> {
+    fn comment_cells(app: &App, comment: &Comment, matches: FieldMatches<'_>) -> Vec<ListCell> {
         let commits = &comment.commits;
-        let place: Cow<'static, str> = if comment.targets.len() > 1 {
-            format!("{} locations", comment.targets.len()).into()
-        } else {
-            match comment.targets.first() {
-                CommentTarget::Commits if commits.is_one() => "commit".into(),
-                CommentTarget::Commits => "commits".into(),
-                CommentTarget::Description { .. } if commits.is_one() => "description".into(),
-                CommentTarget::Description { change, .. } => format!(
-                    "description of {}",
-                    ChangeLabel {
-                        id: change,
-                        prefix_len: 0
-                    }
-                    .shown()
-                    .1
-                )
-                .into(),
-                CommentTarget::Directory(key) => format!("{key}/").into(),
-                CommentTarget::File { path, .. } => path.file_name().to_owned().into(),
-                CommentTarget::Text { path, side, anchor, .. } => {
-                    let sign = if *side == Side::Old { "-" } else { "" };
-
-                    format!("{}:{sign}{}", path.file_name(), anchor.range().start.line).into()
-                }
-            }
-        };
+        let place = comment_place(comment);
         let state = if comment.yanked { "yanked" } else { "open" };
         let outdated = app.comment_outdated_count(comment.id);
-        let (state, state_part) = match (outdated, comment.targets.len()) {
-            (0, _) => (
-                Cow::Borrowed(state),
-                if comment.yanked {
-                    ListPart::Secondary
-                } else {
-                    ListPart::Open
-                },
-            ),
-            (_, 1) => (format!("{state} · outdated").into(), ListPart::Outdated),
-            (outdated, targets) => (
-                format!("{state} · {outdated} of {targets} outdated").into(),
-                ListPart::Outdated,
-            ),
+        let state_part = match (outdated, comment.yanked) {
+            (0, true) => ListPart::Secondary,
+            (0, false) => ListPart::Open,
+            (_, _) => ListPart::Outdated,
         };
+        let mut state_pieces = Vec::with_capacity(if outdated > 0 { 3 } else { 1 });
+        push_field_piece(
+            &mut state_pieces,
+            Cow::Borrowed(state),
+            state_part,
+            matches,
+            ListField::Status,
+        );
+        if outdated > 0 {
+            let prefix: Cow<'static, str> = match comment.targets.len() {
+                1 => " · ".into(),
+                targets => format!(" · {outdated} of {targets} ").into(),
+            };
+            state_pieces.push(list_piece(prefix, state_part));
+            push_field_piece(
+                &mut state_pieces,
+                Cow::Borrowed("outdated"),
+                state_part,
+                matches,
+                ListField::Outdated,
+            );
+        }
 
         let first_line = comment.body.as_ref().lines().next().unwrap_or_default();
         let commits = match commits.is_one() {
-            true => ListCell::commit(commits.newest(), app.commit_model(commits.newest())),
-            false => ListCell::range(app, commits.oldest(), commits.newest()),
+            true => ListCell::commit_highlighted(
+                commits.newest(),
+                app.commit_model(commits.newest()),
+                matches,
+                ListField::CommitOldest,
+            ),
+            false => ListCell::range_highlighted(app, commits.oldest(), commits.newest(), matches),
         };
 
         let place_part = match comment.targets.first() {
@@ -131,15 +132,22 @@ impl ListRow {
 
         vec![
             commits,
-            ListCell::new([(state, state_part)]),
-            ListCell::new([(place, place_part)]).cutting(),
-            ListCell::new([(first_line.to_owned().into(), ListPart::Text)]).cutting(),
+            ListCell {
+                text: state_pieces,
+                cuts: false,
+            },
+            ListCell::new([(place.into(), place_part)])
+                .cutting()
+                .highlighted_field(matches, ListField::Place),
+            ListCell::new([(first_line.to_owned().into(), ListPart::Text)])
+                .cutting()
+                .highlighted_field(matches, ListField::Text),
         ]
     }
 
     /// The cells of a match of the search: its commit, its place, and the text that it was found in with the matched
     /// characters highlighted, or the row of the list's item that it was found in.
-    fn match_cells(app: &App, found: &SearchMatch) -> Vec<ListCell> {
+    fn match_cells(app: &App, found: &SearchMatch, matches: FieldMatches<'_>) -> Vec<ListCell> {
         let Some(target) = SearchTarget::resolve(app, found) else {
             return Vec::new();
         };
@@ -151,13 +159,27 @@ impl ListRow {
             document.and_then(|document| document.commits.get(commit)).map_or_else(
                 || ListCell::new([]),
                 |model| match model.changes() {
-                    [newest, .., oldest] => ListCell::range(app, oldest, newest),
-                    _ => ListCell::commit(&model.change, app.commit_model(&model.change)),
+                    [newest, .., oldest] => ListCell::range_highlighted(app, oldest, newest, matches),
+                    _ => ListCell::commit_highlighted(
+                        &model.change,
+                        app.commit_model(&model.change),
+                        matches,
+                        ListField::CommitOldest,
+                    ),
                 },
             )
         };
         let (commit, place, text): (_, Cow<'static, str>, _) = match target {
-            SearchTarget::ListItem(item) => return Self::of(app, item).highlighted(&found.ranges).cells,
+            SearchTarget::ListItem(item) => {
+                if let Some((fields, prompt_ranges)) = matches.inner {
+                    let combined = Self::of_with_item_matches(app, item, &found.ranges);
+                    let prompt = Self::of(app, item, FieldMatches::some(fields, prompt_ranges));
+
+                    return merge_matched_cells(combined.cells, prompt.cells);
+                }
+
+                return Self::of_with_item_matches(app, item, &found.ranges).cells;
+            }
             SearchTarget::Description { commit: index, text } => (commit(index), "description".into(), text.to_owned()),
             SearchTarget::Path { commit: index, path } => (commit(index), "path".into(), path.to_string()),
             SearchTarget::Folder { commit: index, path } => (commit(index), "folder".into(), format!("{path}/")),
@@ -166,46 +188,46 @@ impl ListRow {
                 path,
                 row,
             } => {
-                let name = path.file_name();
-                let (place, text) = match row {
-                    Some((kind, text)) => {
-                        let line = match kind {
-                            RowKind::Context { new, .. } | RowKind::Added { new } => new.to_string(),
-                            RowKind::Removed { old } => format!("-{old}"),
-                        };
-
-                        (format!("{name}:{line}"), text.to_owned())
-                    }
-                    None => (name.to_owned(), String::new()),
-                };
-                (commit(index), place.into(), text)
+                let (place, text) = diff_match_place_and_text(path, row);
+                (commit(index), place.into(), text.to_owned())
             }
         };
 
         // The text shows without its leading whitespace.
         let indent = text.len() - text.trim_start().len();
         let shown = ListCell::new([(text[indent..].to_owned().into(), ListPart::Text)]).cutting();
-        let ranges = found
-            .ranges
-            .iter()
-            .map(|range| range.start.saturating_sub(indent as u32)..range.end.saturating_sub(indent as u32))
-            .collect_vec();
-        let shown = Self { cells: vec![shown] }
-            .highlighted(&ranges)
-            .cells
-            .pop()
-            .expect("a cell stays a cell");
+        let shown = if indent == 0 {
+            shown.highlighted(&found.ranges)
+        } else {
+            let ranges = found
+                .ranges
+                .iter()
+                .map(|range| range.start.saturating_sub(indent as u32)..range.end.saturating_sub(indent as u32))
+                .collect_vec();
+            shown.highlighted(&ranges)
+        }
+        .highlighted_field(matches, ListField::Text);
 
-        vec![commit, ListCell::new([(place, ListPart::Secondary)]), shown]
+        vec![
+            commit,
+            ListCell::new([(place, ListPart::Secondary)]).highlighted_field(matches, ListField::Place),
+            shown,
+        ]
     }
 
     /// The row that the unreviewed list has for the description of the commit of `change`, whose model is
     /// `model` while the stack has it.
     pub(crate) fn description(change: &ChangeId, model: Option<&CommitModel>) -> Self {
+        Self::description_highlighted(change, model, FieldMatches::NONE)
+    }
+
+    fn description_highlighted(change: &ChangeId, model: Option<&CommitModel>, matches: FieldMatches<'_>) -> Self {
         Self {
             cells: vec![
-                ListCell::commit(change, model),
-                ListCell::new([("description".into(), ListPart::Text)]).cutting(),
+                ListCell::commit_highlighted(change, model, matches, ListField::CommitOldest),
+                ListCell::new([("description".into(), ListPart::Text)])
+                    .cutting()
+                    .highlighted_field(matches, ListField::Text),
             ],
         }
     }
@@ -213,71 +235,164 @@ impl ListRow {
     /// The row that the unreviewed list has for a hunk of the file at `path` of the commit of `change`, whose
     /// model is `model` while the stack has it: its commit, and the file and its directory.
     pub(crate) fn hunk(change: &ChangeId, model: Option<&CommitModel>, path: &RepoPath) -> Self {
+        Self::hunk_highlighted(change, model, path, FieldMatches::NONE)
+    }
+
+    fn hunk_highlighted(
+        change: &ChangeId,
+        model: Option<&CommitModel>,
+        path: &RepoPath,
+        matches: FieldMatches<'_>,
+    ) -> Self {
         // The file's name comes first, so that a narrow panel cuts its directory rather than its name.
-        let directory = path.as_ref().rsplit_once('/').map_or("", |(directory, _)| directory);
-        let directory = (!directory.is_empty()).then(|| (format!("  {directory}").into(), ListPart::Secondary));
-        let name = (path.file_name().to_owned().into(), ListPart::Text);
+        let directory = path
+            .as_ref()
+            .rsplit_once('/')
+            .map(|(dir, _)| dir)
+            .filter(|dir| !dir.is_empty());
+        let mut pieces = Vec::with_capacity(if directory.is_some() { 3 } else { 1 });
+        push_field_piece(
+            &mut pieces,
+            path.file_name().to_owned().into(),
+            ListPart::Text,
+            matches,
+            ListField::Text,
+        );
+        if let Some(directory) = directory {
+            pieces.push(list_piece(Cow::Borrowed("  "), ListPart::Secondary));
+            push_field_piece(
+                &mut pieces,
+                directory.to_owned().into(),
+                ListPart::Secondary,
+                matches,
+                ListField::Directory,
+            );
+        }
 
         Self {
             cells: vec![
-                ListCell::commit(change, model),
-                ListCell::new([name].into_iter().chain(directory)).cutting(),
+                ListCell::commit_highlighted(change, model, matches, ListField::CommitOldest),
+                ListCell {
+                    text: pieces,
+                    cuts: true,
+                },
             ],
         }
     }
+}
 
-    /// The text of the row: that of its cells, two spaces apart, as the panel draws them where they fit. A search of the
-    /// list looks through it.
-    pub fn text(&self) -> String {
-        self.cells
+fn list_piece(text: Cow<'static, str>, part: ListPart) -> Piece<'static, ListText> {
+    Piece::new(
+        text,
+        ListText {
+            part,
+            is_matched: false,
+        },
+    )
+}
+
+fn push_field_piece(
+    out: &mut Vec<Piece<'static, ListText>>,
+    text: Cow<'static, str>,
+    part: ListPart,
+    matches: FieldMatches<'_>,
+    field: ListField,
+) {
+    let piece = list_piece(text, part);
+    let Some((fields, ranges)) = matches.inner else {
+        out.push(piece);
+        return;
+    };
+    let field_ranges = fields.field_ranges(ranges, field);
+    if field_ranges.is_empty() {
+        out.push(piece);
+    } else {
+        out.extend(highlight_pieces(vec![piece], &field_ranges));
+    }
+}
+
+/// Optional search-prompt match ranges over the semantic fields of a list item.
+#[derive(Clone, Copy)]
+struct FieldMatches<'a> {
+    inner: Option<(&'a ListSearchFields, &'a [Range<u32>])>,
+}
+
+impl<'a> FieldMatches<'a> {
+    const NONE: Self = Self { inner: None };
+
+    fn some(fields: &'a ListSearchFields, ranges: &'a [Range<u32>]) -> Self {
+        Self {
+            inner: (!ranges.is_empty()).then_some((fields, ranges)),
+        }
+    }
+}
+
+/// Marks the byte `matches` in `pieces` as matched without changing other pieces' existing match flags.
+fn highlight_pieces(pieces: Vec<Piece<'static, ListText>>, matches: &[Range<u32>]) -> Vec<Piece<'static, ListText>> {
+    if matches.is_empty() {
+        return pieces;
+    }
+
+    let mut offset = 0;
+    let mut out = Vec::with_capacity(pieces.len());
+    for Piece { text, kind } in pieces {
+        let end_offset = offset + text.len();
+        if !matches
             .iter()
-            .map(|cell| cell.text.iter().map(|piece| &piece.text).format(""))
-            .join("  ")
+            .any(|range| (range.start as usize) < end_offset && (range.end as usize) > offset)
+        {
+            out.push(Piece { text, kind });
+            offset = end_offset;
+            continue;
+        }
+
+        let matched = ListText {
+            is_matched: true,
+            ..kind
+        };
+        let mut start = 0;
+        for range in matches {
+            let (from, to) = (
+                (range.start as usize).saturating_sub(offset).clamp(start, text.len()),
+                (range.end as usize).saturating_sub(offset).clamp(start, text.len()),
+            );
+            if from >= to || !text.is_char_boundary(from) || !text.is_char_boundary(to) {
+                continue;
+            }
+
+            if from > start {
+                out.push(Piece::new(text[start..from].to_owned(), kind));
+            }
+            out.push(Piece::new(text[from..to].to_owned(), matched));
+            start = to;
+        }
+
+        if start < text.len() {
+            out.push(Piece::new(text[start..].to_owned(), kind));
+        }
+        offset = end_offset;
     }
 
-    /// The row, with the bytes of `matches` in its [`text`](Self::text) as matched.
-    fn highlighted(self, matches: &[Range<u32>]) -> Self {
-        let mut offset = 0;
-        let cells = self
-            .cells
-            .into_iter()
-            .map(|mut cell| {
-                let mut pieces = Vec::new();
-                for Piece { text, kind } in cell.text {
-                    let matched = ListText {
-                        is_matched: true,
-                        ..kind
-                    };
-                    let mut start = 0;
-                    for range in matches {
-                        let (from, to) = (
-                            (range.start as usize).saturating_sub(offset).clamp(start, text.len()),
-                            (range.end as usize).saturating_sub(offset).clamp(start, text.len()),
-                        );
-                        if from >= to || !text.is_char_boundary(from) || !text.is_char_boundary(to) {
-                            continue;
-                        }
+    out
+}
 
-                        pieces.push(Piece::new(text[start..from].to_owned(), kind));
-                        pieces.push(Piece::new(text[from..to].to_owned(), matched));
-                        start = to;
-                    }
-
-                    pieces.push(Piece::new(text[start..].to_owned(), kind));
-                    offset += text.len();
+/// Unions the `is_matched` flags of two identically-structured cell lists (outer search match + live prompt preview).
+fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCell> {
+    base.into_iter()
+        .zip(extra)
+        .map(|(cell, extra)| {
+            let mut ranges = Vec::new();
+            let mut offset = 0u32;
+            for piece in &extra.text {
+                let len = piece.text.len() as u32;
+                if piece.kind.is_matched {
+                    ranges.push(offset..offset + len);
                 }
-
-                pieces.retain(|piece| !piece.text.is_empty());
-                cell.text = pieces;
-                // The two spaces before the next cell.
-                offset += 2;
-
-                cell
-            })
-            .collect();
-
-        Self { cells }
-    }
+                offset += len;
+            }
+            cell.highlighted(&ranges)
+        })
+        .collect()
 }
 
 impl<'a> ListPanel<'a> {
@@ -328,11 +443,12 @@ impl<'a> PaneModel for ListPanel<'a> {
     }
 
     fn line(&self, index: usize) -> Option<ListLine> {
-        let (item, row) = ListRow::at(self.app, self.list.items, index)?;
+        let item = self.list.items.get(index)?;
+        let fields = ListSearchFields::of(self.app, &item);
         // While the search prompt looks through the list, its rows show the matches.
-        let row = match self.app.row_matches(index, &row.text()) {
-            [] => row,
-            matches => row.highlighted(matches),
+        let row = match self.app.row_matches(index, &fields.text()) {
+            [] => ListRow::of(self.app, &item, FieldMatches::NONE),
+            matches => ListRow::of(self.app, &item, FieldMatches::some(&fields, matches)),
         };
 
         Some(ListLine {
@@ -431,6 +547,23 @@ impl ListCell {
         self
     }
 
+    fn highlighted(mut self, matches: &[Range<u32>]) -> Self {
+        self.text = highlight_pieces(self.text, matches);
+
+        self
+    }
+
+    fn highlighted_field(mut self, matches: FieldMatches<'_>, field: ListField) -> Self {
+        if let Some((fields, ranges)) = matches.inner {
+            let field_ranges = fields.field_ranges(ranges, field);
+            if !field_ranges.is_empty() {
+                self.text = highlight_pieces(self.text, &field_ranges);
+            }
+        }
+
+        self
+    }
+
     /// The number of columns that the cell's text takes.
     pub fn width(&self) -> usize {
         self.text.iter().map(|piece| piece.text.width()).sum()
@@ -438,7 +571,12 @@ impl ListCell {
 
     /// The cell of the short change ID of the commit of `change`, with the prefix that names it while the stack has the
     /// commit as `model`.
-    fn commit(change: &ChangeId, model: Option<&CommitModel>) -> Self {
+    fn commit_highlighted(
+        change: &ChangeId,
+        model: Option<&CommitModel>,
+        matches: FieldMatches<'_>,
+        field: ListField,
+    ) -> Self {
         let (prefix, rest) = ChangeLabel {
             id: change,
             prefix_len: model.map_or(0, |model| model.details.change_id_prefix_len),
@@ -449,17 +587,16 @@ impl ListCell {
             (prefix.to_owned().into(), ListPart::ChangePrefix),
             (rest.to_owned().into(), ListPart::ChangeRest),
         ])
+        .highlighted_field(matches, field)
     }
 
     /// The cell of the short change IDs of the ends of a range of several commits, such as `lwrp..ypyp`.
-    fn range(app: &App, oldest: &ChangeId, newest: &ChangeId) -> Self {
-        let mut range = ListCell::commit(oldest, app.commit_model(oldest));
+    fn range_highlighted(app: &App, oldest: &ChangeId, newest: &ChangeId, matches: FieldMatches<'_>) -> Self {
+        let mut range = Self::commit_highlighted(oldest, app.commit_model(oldest), matches, ListField::CommitOldest);
+        range.text.push(list_piece(Cow::Borrowed(".."), ListPart::Secondary));
         range
             .text
-            .extend(ListCell::new([("..".into(), ListPart::Secondary)]).text);
-        range
-            .text
-            .extend(ListCell::commit(newest, app.commit_model(newest)).text);
+            .extend(Self::commit_highlighted(newest, app.commit_model(newest), matches, ListField::CommitNewest).text);
 
         range
     }
@@ -494,7 +631,7 @@ pub enum ListPart {
     /// The state of a comment that isn't yanked yet.
     Open,
 
-    /// The state of a yanked comment whose lines changed since.
+    /// The state of a comment whose anchored lines changed since.
     Outdated,
 }
 

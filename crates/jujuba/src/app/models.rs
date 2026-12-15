@@ -11,9 +11,6 @@
 //! snapshots without breaking behaviour tests. Each model is made from the [`App`](crate::App) with its constructor,
 //! such as [`StackPane::new`].
 
-pub(crate) use self::pane::CHANGE_ID_LEN;
-#[cfg(test)]
-pub(crate) use self::search::SearchTarget;
 pub use self::{
     comment::CommentModel,
     diff::{
@@ -27,6 +24,7 @@ pub use self::{
     selection::{Path, PathStep, SelectionModel},
     stack::{RangeLabel, StackHeader, StackLine, StackPane},
 };
+pub(crate) use self::{pane::CHANGE_ID_LEN, search::SearchTarget};
 
 mod comment;
 mod diff;
