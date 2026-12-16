@@ -1,4 +1,4 @@
-//! Domain placement of inline comments onto commits, entries, and hunk lines, independent of visual diff layout or
+//! Domain placement of inline comments onto commits, entries, and hunk lines, independent of logical row layout or
 //! split mode.
 //!
 //! Each commit's placements are cached by `(commit.revision(), comments_placement_revision)` so toggling split mode,

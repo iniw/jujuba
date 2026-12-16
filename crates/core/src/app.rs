@@ -49,7 +49,7 @@
 //!
 //! - [`ReviewProgress`] caches review counts per commit [`Revision`].
 //! - [`CommentPlacements`] caches domain comment attachment per commit independently of split mode.
-//! - [`Layout`] caches visual diff rows per commit.
+//! - [`Layout`] caches logical diff rows per commit.
 //! - [`FilesPaneCache`] and [`StackPaneCache`] cache pane line indices.
 //! - [`content`](crate::content) keeps lightweight [`DiffShape`](crate::content::DiffShape)s for the whole stack while
 //!   retaining full [`PreparedDiff`]s only around the selection.
@@ -85,7 +85,7 @@ use crate::{
 use self::notice::ShownNotice;
 pub use self::{
     comment_head::{HeadCheck, HeadStatus, HeadTarget},
-    comments::{CommentedRow, Comments, MAX_INLINE_LINES, ShownComment, TargetId},
+    comments::{CommentedRow, Comments, MAX_INLINE_LINES, ShownComment, TargetId, open_inline_line},
     coverage::{CoverageItem, CoverageRequest, FoundCoverage},
     document::{Document, Window},
     documents::{
@@ -133,6 +133,7 @@ mod comment_levels;
 mod comments;
 mod complete;
 mod coverage;
+mod diff_scroll;
 mod document;
 mod documents;
 mod editor;
@@ -317,6 +318,13 @@ pub struct App {
     /// The first line of each pane.
     scrolls: Scrolls,
 
+    /// Bounded cache of wrapped diff-row visual heights.
+    diff_height_cache: diff_scroll::DiffHeightCache,
+
+    /// Bumps whenever `file.full` is attached or evicted without changing a commit's revision, so
+    /// [`diff_height_cache`](Self::diff_height_cache) invalidates cleanly.
+    full_diffs_revision: Revision,
+
     /// The changes of how far the panes are scrolled sideways that the app asks the view for, which the host takes
     /// after each event.
     side_scrolls: Vec<SideScroll>,
@@ -417,10 +425,13 @@ impl App {
             unreviewed: lists::Unreviewed::default(),
             view_options: ViewOptions {
                 split: SplitMode::Auto,
+                wrap: false,
                 folds: jujuba_outline::Folds::default(),
                 diff_mode: DiffMode::default(),
             },
             scrolls: Scrolls::default(),
+            diff_height_cache: diff_scroll::DiffHeightCache::default(),
+            full_diffs_revision: Revision::default(),
             side_scrolls: Vec::new(),
             stack_pane: StackPaneCache::default(),
             files_pane: FilesPaneCache::default(),
@@ -1953,6 +1964,9 @@ impl jujuba_keymap::TextInput for OverlayState {
 pub struct ViewOptions {
     /// How the diff pane arranges the old and new lines.
     pub split: SplitMode,
+
+    /// Whether long text lines wrap onto continuation rows in the diff pane.
+    pub wrap: bool,
 
     /// Which folders the files pane shows as rows, which of them are closed, and whether it shows a tree of
     /// directories rather than a flat list of paths.

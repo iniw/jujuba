@@ -399,6 +399,7 @@ impl App {
             for &commit in &stack.full_diff_commits {
                 self.stack_document.commits[commit].keep_full_diffs(&full);
             }
+            self.full_diffs_revision = Revision::next();
         }
 
         self.notify_unreviewed();
@@ -441,10 +442,15 @@ impl App {
             return;
         }
 
+        let mut dropped = false;
         for &index in &stack.full_diff_commits {
             if wanted.binary_search(&index).is_err() {
                 self.stack_document.commits[index].drop_full_diffs();
+                dropped = true;
             }
+        }
+        if dropped {
+            self.full_diffs_revision = Revision::next();
         }
 
         let mut requests = Vec::new();

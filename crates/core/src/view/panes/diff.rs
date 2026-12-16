@@ -13,13 +13,13 @@ use jujuba_diff::{LineEnding, RowHighlight, RowKind};
 use jujuba_model::{DiffMode, HunkId, LineNumber, RepoPath, Side};
 use jujuba_outline::{Level, Node, Part};
 use jujuba_repo::{CopyKind, EntryId};
-use jujuba_review::{CommentTarget, Progress};
+use jujuba_review::Progress;
 use jujuba_syntax::Span;
 
 use crate::{
     app::{
         App, CHUNK_ROWS, ChunkRef, Document, ErrorChain, EvolutionPlace, Item, Loading, MatchText, NoSemantic, NodeRef,
-        Pane, PlainReason, Pulse, Row, SemanticStatus, SplitMode, Under, Window, origin_label, text::plural,
+        Pane, PlainReason, Pulse, Row, SemanticStatus, SplitMode, Window, origin_label, text::plural,
     },
     commits::{CommitModel, DescriptionLines, DiffKey, DiffState, FileModel, FileStatus},
     content::{DiffShape, FileModeChange, HunkLineCounts, HunkShape, ShapeBody, TextDiff, WholeReason},
@@ -465,22 +465,10 @@ impl<'a> DiffPane<'a> {
 
             Item::Comment { slot, .. } => {
                 let placed = self.document.placements.comment(commit, slot);
-                // Side by side, a comment on a line of a hunk shows on the half of its side.
-                let is_split = match placed.under {
-                    // The entries of the files follow the description's.
-                    Under::Line { entry, .. } => entry
-                        .checked_sub(model.first_file_entry())
-                        .is_some_and(|file| self.document.layout.splits(&model.files()[file])),
-                    Under::Entry(_) => false,
-                };
-
                 let comment = PaneComment::at(self.app, placed.id, offset)?;
 
                 DiffItem::Comment {
-                    half: is_split.then_some(match self.app.comments().target(placed.id) {
-                        Some(CommentTarget::Text { side, .. }) => *side,
-                        _ => Side::New,
-                    }),
+                    half: self.document.comment_half(commit, placed, self.app.comments()),
                     comment,
                 }
             }

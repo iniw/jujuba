@@ -1,4 +1,4 @@
-//! The visual row layout of the diff pane: the items that each commit shows, with the rows that they take, and where
+//! The logical row layout of the diff pane: the items that each commit shows, with the rows that they take, and where
 //! each node of the review tree is among them. Each commit has a layout of its own, cached by its inputs and kept
 //! until the commit, its comments, or the split mode changes, so an update lays out only the commits that changed.
 
@@ -18,7 +18,7 @@ use crate::{
     content::{DiffShape, HunkShape, ShapeBody, TextShape},
 };
 
-/// The visual row layouts of the commits of a document, with the row where each starts.
+/// The logical row layouts of the commits of a document, with the row where each starts.
 #[derive(Default)]
 pub struct Layout {
     commits: Vec<CommitLayout>,
@@ -28,6 +28,9 @@ pub struct Layout {
 
     /// The first row of each commit, followed by the number of rows of the document.
     tops: Vec<u32>,
+
+    /// Bumps whenever [`Layout::update`] rebuilds commits or changes row offsets.
+    revision: Revision,
 
     /// Layouts that no commit uses anymore, whose memory the next layouts reuse.
     spare: Vec<CommitLayout>,
@@ -104,8 +107,19 @@ impl Layout {
             top += layout.height();
         }
         self.tops.push(top);
+        self.revision = Revision::next();
 
         true
+    }
+
+    /// Revision that bumps whenever [`Layout::update`] rebuilds commits or shifts row offsets.
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+
+    /// How the hunks arrange the old and new lines in this layout.
+    pub fn split(&self) -> SplitMode {
+        self.split
     }
 
     /// Whether the hunks of `file` show side by side, as [`FileModel::splits`] decides.

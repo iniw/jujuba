@@ -1,25 +1,26 @@
 //! A document is what the files and diff panes show: the commits of the stack, the combined diff of several commits,
 //! or an interdiff, which shows the files that an evolution entry changed as one commit. Each document has its own
-//! review tree, domain comment placements, and visual layout, so that the one selection, clicks, drawing and
+//! review tree, domain comment placements, and logical row layout, so that the one selection, clicks, drawing and
 //! highlighting work the same in all of them.
 
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use itertools::Itertools as _;
-use jujuba_model::HunkId;
+use jujuba_model::{HunkId, Side};
 use jujuba_outline::{Level, Node, Tree};
+use jujuba_review::CommentTarget;
 
 use crate::{
     app::{
-        CommentPlacements, Item, Layout, Row, SplitMode,
+        CommentPlacements, Item, Layout, Row, SplitMode, Under,
         comments::{Comments, TargetId},
-        placement::PlacedComments,
+        placement::{PlacedComment, PlacedComments},
     },
     commits::{self, CommitModel, DiffError, DiffKey, DiffState, FileModel, Revision},
     content::PreparedDiff,
 };
 
-/// Commits as the diff pane shows them, with their review tree, comment placements, and visual layout.
+/// Commits as the diff pane shows them, with their review tree, comment placements, and logical row layout.
 ///
 /// The app builds the tree and the layout together from the commits when it refreshes, but a new stack replaces the
 /// commits before the refresh. So code that reads the tree and the layout together, such as the node of a row, must
@@ -183,11 +184,29 @@ impl Document {
         self.layout.update(&self.commits, &self.placements, comments, split)
     }
 
-    /// The visual diff-pane rows of the comment `id`, if placed and laid out in this document.
+    /// The diff-pane rows of the comment `id`, if placed and laid out in this document.
     pub fn comment_rows(&self, id: TargetId) -> Option<Range<u32>> {
         let (commit, slot) = self.placements.slot_of(id)?;
 
         self.layout.comment_rows(commit, slot)
+    }
+
+    /// The split half (`Side::Old` or `Side::New`) that shows `placed` in `commit`, or `None` when the comment spans
+    /// the full diff pane width.
+    pub fn comment_half(&self, commit: usize, placed: &PlacedComment, comments: &Comments) -> Option<Side> {
+        let model = self.commits.get(commit)?;
+        let is_split = match placed.under {
+            Under::Line { entry, .. } => entry
+                .checked_sub(model.first_file_entry())
+                .and_then(|file| model.files().get(file))
+                .is_some_and(|file| self.layout.splits(file)),
+            Under::Entry(_) => false,
+        };
+
+        is_split.then_some(match comments.target(placed.id) {
+            Some(CommentTarget::Text { side, .. }) => *side,
+            _ => Side::New,
+        })
     }
 
     /// Gives the diff of the versions `key` to the files that wait for it.

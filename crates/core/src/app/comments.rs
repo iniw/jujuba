@@ -1419,6 +1419,18 @@ impl App {
 /// The most lines of a comment that the diff pane shows.
 pub const MAX_INLINE_LINES: usize = 12;
 
+/// Text of an open inline comment's `line` (0-based), or `None` when `line` is the single-row overflow ellipsis at
+/// `MAX_INLINE_LINES - 1`.
+pub fn open_inline_line(body: &str, line: u32) -> Option<&str> {
+    let mut lines = body.lines();
+
+    match lines.nth(line as usize) {
+        Some(_) if line as usize == MAX_INLINE_LINES - 1 && lines.next().is_some() => None,
+        Some(text) => Some(text),
+        None => Some(""),
+    }
+}
+
 /// The inputs that require placing every comment again. Within a stack, changed diffs only affect comments on
 /// their commits.
 #[derive(Clone, Copy, PartialEq, Eq)]

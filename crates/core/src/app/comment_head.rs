@@ -18,6 +18,7 @@ use crate::{
 #[derive(Default)]
 pub struct CommentHead {
     generation: u64,
+    revision: Revision,
     placements: Option<Revision>,
     draft: Option<CommentId>,
     files: Arc<OnceCell<Option<Vec<ChangedFile>>>>,
@@ -36,9 +37,14 @@ impl CommentHead {
         if self.generation != generation {
             *self = Self {
                 generation,
+                revision: Revision::next(),
                 ..Self::default()
             };
         }
+    }
+
+    pub fn revision(&self) -> Revision {
+        self.revision
     }
 
     pub fn status(&self, id: TargetId) -> Option<&HeadStatus> {
@@ -59,6 +65,7 @@ impl CommentHead {
     fn remove(&mut self, id: CommentId) {
         if let Some(comment) = self.comments.remove(&id) {
             self.pending -= comment.pending;
+            self.revision = Revision::next();
         }
     }
 
@@ -211,6 +218,7 @@ impl App {
             if self.comments.written(id.comment).is_some() {
                 changed.insert(id.comment);
             }
+            head.revision = Revision::next();
         }
 
         self.comment_head_changed(changed);
