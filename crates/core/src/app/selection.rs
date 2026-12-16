@@ -527,8 +527,11 @@ impl App {
             return;
         }
 
-        // Keys wait for the files of the document, and for a tree that has the diffs that its files have.
-        if (!scope.is_listed() || scope.document.tree_is_stale) && selection.is_awaiting() {
+        // Keys and cross-document selections wait for the files of a document that hasn't listed its entries yet, and
+        // awaiting keys also wait for a tree that has the diffs that its files have.
+        if (scope.is_listing() && !scope.document.has_entries())
+            || ((!scope.is_listed() || scope.document.tree_is_stale) && selection.is_awaiting())
+        {
             return;
         }
 

@@ -715,8 +715,11 @@ impl App {
             DocumentKey::Entry { change, entry } => {
                 stack.index_of(change)?;
                 let files = self.evolutions.entry_files(change, entry, self.generation)?;
+                let mut document = Document::default();
+                document.set_commits(vec![CommitModel::listing(change.clone())]);
+                document.rebuild_tree();
 
-                (files, Document::default(), None)
+                (files, document, None)
             }
             DocumentKey::Combined(range) => {
                 let indices = range.first..=range.last;

@@ -11,15 +11,16 @@ use crate::{
 
 impl App {
     /// Whether the visible rows of the stack, files and diff panes draw everything that the state names, rather than a
-    /// placeholder, a progress that waits for a diff, for marks or for carried files, a row without its highlights, the
-    /// matches of a search for texts that changed, or comments and marks that wait for a worker to find where they
-    /// show. A failed diff shows its error, which is complete.
+    /// placeholder, an evolution entry that a worker hasn't listed yet, a progress that waits for a diff, for marks or
+    /// for carried files, a row without its highlights, the matches of a search for texts that changed, or comments and
+    /// marks that wait for a worker to find where they show. A failed diff shows its error, which is complete.
     pub fn panes_draw_complete(&self) -> bool {
         if self.blocking_error().is_some() {
             return true;
         }
         if self.stack.is_none()
             || self.selection.is_awaiting()
+            || self.awaits_evolution()
             || self.highlights_stale_matches()
             || self.awaits_review()
             || self.comments.awaits_workers()

@@ -395,6 +395,11 @@ impl App {
         taken
     }
 
+    /// Whether the selection awaits an evolution entry that a worker hasn't finished listing yet.
+    pub fn awaits_evolution(&self) -> bool {
+        self.evolutions.awaited.is_some()
+    }
+
     /// Whether the statusline says that an evolution is loading: the app shows the evolution and has waited for its
     /// first listing for longer than [`LOADING_DELAY`].
     pub fn waits_for_evolution(&self) -> bool {
@@ -481,9 +486,15 @@ impl App {
         let change = one_commit(&self.selection)?;
         let version = self.selection.entry();
         let Some((evolution, entries)) = self.listed_evolution(change) else {
+            let awaits_this = self
+                .evolutions
+                .awaited
+                .as_ref()
+                .is_some_and(|(awaited, _)| awaited == change);
+
             return Some(match version {
-                None => WalkTarget::Await(Awaited::Newest),
-                Some(_) => WalkTarget::Loading,
+                None if !awaits_this => WalkTarget::Await(Awaited::Newest),
+                _ => WalkTarget::Loading,
             });
         };
         let older = match version {
@@ -502,7 +513,18 @@ impl App {
     /// full commit.
     pub fn newer_entry(&self) -> Option<WalkTarget> {
         let change = one_commit(&self.selection)?;
-        let version = self.selection.entry()?;
+        let Some(version) = self.selection.entry() else {
+            return match self
+                .evolutions
+                .awaited
+                .as_ref()
+                .filter(|(awaited, _)| awaited == change)
+            {
+                Some((_, Awaited::Newest)) => Some(WalkTarget::To(None)),
+                Some((_, Awaited::Base)) => Some(WalkTarget::Loading),
+                None => None,
+            };
+        };
         if *version == EntryId::SinceReview {
             return Some(WalkTarget::To(None));
         }
@@ -542,6 +564,7 @@ impl App {
             Some(WalkTarget::To(index)) => {
                 let entry = index.and_then(|index| Some(self.listed_evolution(&change)?.1.get(index)?.id().clone()));
                 self.selection = self.selection.with_entry(entry);
+                self.evolutions.awaited = None;
                 self.stop_extending();
             }
             Some(WalkTarget::Await(awaited)) => self.evolutions.awaited = Some((change, awaited)),

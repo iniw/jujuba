@@ -77,9 +77,24 @@ impl CommitModel {
     ) -> Self {
         Self {
             change,
-            kind: ModelKind::Commit(description),
+            kind: ModelKind::Commit(Some(description)),
             details,
             files,
+            revision: Revision::next(),
+            line_sums: OnceLock::new(),
+            has_pending_diffs: OnceLock::new(),
+        }
+    }
+
+    /// A placeholder for one commit whose interdiff files a worker is listing, with no description or files yet so the
+    /// review tree still holds the commit node while [`Document::has_entries`](crate::app::Document::has_entries) stays
+    /// false.
+    pub fn listing(change: ChangeId) -> Self {
+        Self {
+            change,
+            kind: ModelKind::Commit(None),
+            details: CommitDetails::default(),
+            files: Vec::new(),
             revision: Revision::next(),
             line_sums: OnceLock::new(),
             has_pending_diffs: OnceLock::new(),
@@ -224,10 +239,10 @@ impl CommitModel {
         }
     }
 
-    /// The description that the commit shows before its files, or `None` for a combined diff.
+    /// The description that the commit shows before its files, or `None` for a combined diff or a listing interdiff.
     pub fn description(&self) -> Option<&DescriptionModel> {
         match &self.kind {
-            ModelKind::Commit(description) => Some(description),
+            ModelKind::Commit(description) => description.as_ref(),
             ModelKind::Combined { .. } => None,
         }
     }
@@ -782,8 +797,8 @@ pub fn file_of<'c>(commits: &'c [CommitModel], node: Node<'_, HunkId>) -> Option
 /// What a [`CommitModel`] holds besides its files.
 #[derive(Debug)]
 enum ModelKind {
-    /// One commit, with its description, which it shows before its files.
-    Commit(DescriptionModel),
+    /// One commit, with its description once listed, which it shows before its files.
+    Commit(Option<DescriptionModel>),
 
     /// The combined diff of several commits, which shows as one commit, with what it keeps of each of its files besides
     /// the file's model, by the index of the file. It shows no description, since each description belongs to its own

@@ -744,3 +744,137 @@ async fn finishing_a_search_carries_since_review() {
     app.keys(["<enter>", "H", "/older<enter>"]).await;
     assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
 }
+
+/// Moving across commits while on the base version never flashes the destination commit's full diff or its files-pane
+/// hunk counters while the destination's evolution and interdiff load.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_commits_on_base_version_never_flashes_the_full_commit() {
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
+    // Start on `fresh` (unreviewed, 2 versions) at its base (`1/2`), then move down to `newer` and back up to `fresh`.
+    app.keys(["kk", "[["]).await;
+    assert_eq!(
+        app.version(),
+        Some(EvolutionPlace::Version {
+            number: 1,
+            recorded: 2,
+            reviewed: false,
+        })
+    );
+
+    let mut flashed = Vec::new();
+    let check = |app: &mut TestApp, step: &str, flashed: &mut Vec<String>| {
+        let screen = app.screen();
+        let diff_header = &screen.pane("Diff").header;
+        let files = screen.pane("Files");
+        let shows_progress = files.header.contains('/') || files.rows.iter().any(|row| row.contains('/'));
+
+        if !diff_header.contains("Version ") || shows_progress {
+            flashed.push(format!("after {step}: {} | {diff_header}", files.header));
+        }
+    };
+
+    for step in ["j", "k", "j"] {
+        app.keys_ahead(step);
+        check(&mut app, step, &mut flashed);
+        app.settle_checking(|app| check(app, step, &mut flashed)).await;
+    }
+
+    assert!(
+        flashed.is_empty(),
+        "flashed full commit or progress counter while carrying base version:\n{}",
+        flashed.join("\n")
+    );
+}
+
+/// While a commit's interdiff is still listing its files after the hold ends, the panes show the version header and
+/// `Diffing…` rather than falling back to the stack's first commit and its progress counters, and a selection inside
+/// the files pane stays on its file once the listing arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn listing_an_interdiff_after_the_hold_shows_diffing_and_keeps_the_selected_file() {
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
+    // Select `z.rs` in the files pane of `older` (the oldest commit, not commit 0).
+    app.keys(["l", "ze", "<esc>"]).await;
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("z.rs"))]);
+
+    // From the full commit, only `SinceReview` is prefetched, so `[[` lands on version 3 of 3 while its files are still
+    // being listed by a worker.
+    app.keys_ahead("[[");
+    app.draw();
+
+    // Expire the hold timer before any `FilesListed` event is handled so the panes draw the listing interdiff directly.
+    while app.session.awaits_timer() {
+        let event = app.session.skip_to_next_timer().expect("the app waits for a timer");
+        app.handle(event);
+    }
+
+    let screen = app.screen();
+    assert!(
+        screen.pane("Diff").header.contains("Version 3 of 3"),
+        "expected version header while listing:\n{screen}"
+    );
+    assert!(
+        screen.contains("Diffing…"),
+        "expected Diffing… placeholder while listing:\n{screen}"
+    );
+    assert!(
+        !screen.pane("Files").header.contains('/'),
+        "listing interdiff must not fall back to stack progress counters:\n{screen}"
+    );
+
+    app.settle().await;
+    assert_eq!(
+        app.version(),
+        Some(EvolutionPlace::Version {
+            number: 3,
+            recorded: 3,
+            reviewed: false,
+        })
+    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("z.rs"))]);
+}
+
+/// Pressing `]` while `[` awaits an unlisted evolution cancels the wait and stays on the full commit, and pressing `[`
+/// or `]` while awaiting the base version reports loading instead of overwriting the awaited base with the newest entry.
+#[tokio::test(flavor = "multi_thread")]
+async fn brackets_while_awaiting_an_unlisted_evolution_do_not_clobber_the_target() {
+    let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
+
+    // Move to `fresh` without letting its prefetch timer fire, press `[` then `]` before `EvolutionListed` arrives.
+    app.keys_ahead("kk[");
+    let is_listed = |event: &Event| matches!(event, Event::EvolutionListed { .. });
+    let held = app.hold_events(is_listed, is_listed).await;
+    app.keys_ahead("]");
+
+    for event in held {
+        app.handle(event);
+    }
+
+    app.settle().await;
+    assert_eq!(app.version(), None, "`]` should cancel awaited `[`");
+
+    // Go to `fresh`'s base (`1/2`), move down to `newer` (awaiting `Base`), then press `[` and `]` before listing
+    // completes: both should warn that the evolution is loading, and `newer` should still land on its base (`1/2`).
+    app.keys(["[["]).await;
+    app.keys_ahead("j");
+    let held = app.hold_events(is_listed, is_listed).await;
+
+    app.keys_ahead("[");
+    assert_matches!(app.notice(), Some(Notice::Warning(Warning::EvolutionLoading)));
+
+    app.keys_ahead("]");
+    assert_matches!(app.notice(), Some(Notice::Warning(Warning::EvolutionLoading)));
+
+    for event in held {
+        app.handle(event);
+    }
+
+    app.settle().await;
+    assert_eq!(
+        app.version(),
+        Some(EvolutionPlace::Version {
+            number: 1,
+            recorded: 2,
+            reviewed: true,
+        })
+    );
+}
