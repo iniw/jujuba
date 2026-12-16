@@ -283,6 +283,7 @@ static SETTINGS_MENU: &[Binding] = &[
     Binding::new(Key::char('t'), &[Action::ToggleFileTree]),
     Binding::new(Key::char('d'), &[Action::CycleDiffMode]),
     Binding::new(Key::char('v'), &[Action::CycleSplitMode]),
+    Binding::new(Key::char('w'), &[Action::ToggleWrap]),
 ];
 
 static MENUS: &[Binding] = &[Binding::new(Key::plain(KeyCode::Esc), &[Action::Close])];

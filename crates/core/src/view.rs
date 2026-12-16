@@ -407,6 +407,7 @@ fn draw_menu(app: &App, menu: Option<Menu>, frame: &mut Frame) {
         let value = match row.action {
             Action::CycleDiffMode => Some(app.diff_mode().to_string()),
             Action::CycleSplitMode => Some(options.split.to_string()),
+            Action::ToggleWrap => Some(if options.wrap { "on" } else { "off" }.to_owned()),
             Action::ToggleFileTree => Some(options.folds.layout().to_string()),
             _ => None,
         };

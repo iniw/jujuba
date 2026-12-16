@@ -346,7 +346,7 @@ fn draw_pane<'a, P: PaneModel>(
             continue;
         };
         if let Some(comment) = &line.comment {
-            comments::draw_line(buffer, label, comment, &line.label, &mut bound);
+            comments::draw_line(buffer, label, comment, &line.label, Some(&mut bound));
             continue;
         }
 

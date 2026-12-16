@@ -16,7 +16,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, CommentedRow, DocumentKey, Pane, Selection, TargetId, document::Window, selection::Scope},
+    app::{App, CommentedRow, DiffScroll, DocumentKey, Pane, Selection, TargetId, document::Window, selection::Scope},
     commits::{CommitModel, Revision},
 };
 
@@ -130,13 +130,14 @@ const DIFF_PANE_MIN_SHARE: u16 = 2;
 /// The list panel takes one part in this many of the height of the column that it shares with the stack pane.
 const LIST_PANEL_HEIGHT_SHARE: u16 = 3;
 
-/// The first line of each pane. The Diff pane counts its lines from the start of its window.
+/// The first line of each pane. The Diff pane counts its lines from the start of its window, with a visual sub-row
+/// offset when soft wrapping is enabled.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scrolls {
     stack: u32,
     list: u32,
     files: u32,
-    diff: u32,
+    diff: DiffScroll,
 
     /// Whether view mode scrolled a pane since the selection last changed, so that the panes keep their scrolls
     /// wherever the selection is.
@@ -150,17 +151,33 @@ impl Scrolls {
             Pane::Stack => self.stack,
             Pane::List => self.list,
             Pane::Files => self.files,
-            Pane::Diff => self.diff,
+            Pane::Diff => self.diff.row,
         }
     }
 
-    pub fn first_mut(&mut self, pane: Pane) -> &mut u32 {
+    /// Sets the first logical line of `pane`, resetting any diff sub-row offset when `pane` is [`Pane::Diff`].
+    pub fn set_first(&mut self, pane: Pane, first: u32) {
         match pane {
-            Pane::Stack => &mut self.stack,
-            Pane::List => &mut self.list,
-            Pane::Files => &mut self.files,
-            Pane::Diff => &mut self.diff,
+            Pane::Stack => self.stack = first,
+            Pane::List => self.list = first,
+            Pane::Files => self.files = first,
+            Pane::Diff => self.diff = DiffScroll::row(first),
         }
+    }
+
+    /// The scroll position of the diff pane, including its visual sub-row offset.
+    pub fn diff_scroll(&self) -> DiffScroll {
+        self.diff
+    }
+
+    /// Sets the scroll position of the diff pane, including its visual sub-row offset.
+    pub fn set_diff_scroll(&mut self, scroll: DiffScroll) {
+        self.diff = scroll;
+    }
+
+    /// Resets the diff pane's visual sub-row offset to `0`, keeping its top logical row.
+    pub fn reset_diff_sub_row(&mut self) {
+        self.diff.sub_row = 0;
     }
 }
 
@@ -615,6 +632,18 @@ impl App {
     /// `height` lines that the body shows, or `None` when the pane shows none of it.
     pub fn selected_lines(&self, pane: Pane, height: u32) -> Option<Range<u32>> {
         let selected = self.pane_selection(pane)?.selected;
+
+        if pane == Pane::Diff {
+            let heights = self.diff_row_heights();
+
+            return Some(self.scrolls.diff_scroll().visual_range_of(
+                selected,
+                heights.window().len(),
+                height,
+                |index| heights.height(index),
+            ));
+        }
+
         let first = self.scrolls.first(pane);
         let shown = |line: u32| line.clamp(first, first + height) - first;
 
@@ -674,12 +703,32 @@ impl App {
                 continue;
             };
 
-            let free = self.scrolls.free;
-            let first = self.scrolls.first_mut(pane);
-            *first = match free {
-                true => (*first).min(selection.count.saturating_sub(height)),
-                false => selection.follow(*first, height),
+            if pane == Pane::Diff {
+                let heights = self.diff_row_heights();
+                let next = match self.scrolls.free {
+                    true => self
+                        .scrolls
+                        .diff_scroll()
+                        .clamp(selection.count, height, |index| heights.height(index)),
+                    false => self.scrolls.diff_scroll().follow(
+                        selection.selected,
+                        selection.head,
+                        selection.count,
+                        height,
+                        SCROLLOFF,
+                        |index| heights.height(index),
+                    ),
+                };
+                self.scrolls.set_diff_scroll(next);
+                continue;
+            }
+
+            let first = self.scrolls.first(pane);
+            let next = match self.scrolls.free {
+                true => first.min(selection.count.saturating_sub(height)),
+                false => selection.follow(first, height),
             };
+            self.scrolls.set_first(pane, next);
         }
     }
 
@@ -692,12 +741,20 @@ impl App {
             return;
         };
 
+        if pane == Pane::Diff {
+            let heights = self.diff_row_heights();
+            let next = DiffScroll::align(alignment, head, count, height, |index| heights.height(index));
+            self.scrolls.set_diff_scroll(next);
+            self.scrolls.free = true;
+            return;
+        }
+
         let first = match alignment {
             Alignment::Top => head.start,
             Alignment::Middle => (head.start + head.end).div_ceil(2).saturating_sub(height.div_ceil(2)),
             Alignment::Bottom => head.end.saturating_sub(height),
         };
-        *self.scrolls.first_mut(pane) = first.min(count.saturating_sub(height));
+        self.scrolls.set_first(pane, first.min(count.saturating_sub(height)));
         self.scrolls.free = true;
     }
 
@@ -710,8 +767,23 @@ impl App {
             return;
         };
 
-        let first = self.scrolls.first_mut(pane);
-        *first = first.saturating_add_signed(lines).min(count.saturating_sub(height));
+        if pane == Pane::Diff {
+            let heights = self.diff_row_heights();
+            let next = self
+                .scrolls
+                .diff_scroll()
+                .scroll_by(lines, count, height, |index| heights.height(index));
+            self.scrolls.set_diff_scroll(next);
+            self.scrolls.free = true;
+            return;
+        }
+
+        let next = self
+            .scrolls
+            .first(pane)
+            .saturating_add_signed(lines)
+            .min(count.saturating_sub(height));
+        self.scrolls.set_first(pane, next);
         self.scrolls.free = true;
     }
 
@@ -726,17 +798,60 @@ impl App {
         let head = self
             .pane_selection(pane)
             .map(|selection| (selection.head.start, selection.count));
+
+        let diff_target = if pane == Pane::Diff {
+            head.map(|(head_start, count)| {
+                let heights = self.diff_row_heights();
+                let before = self.scrolls.diff_scroll();
+                let start = if before.row == head_start {
+                    before
+                } else {
+                    DiffScroll::row(head_start)
+                };
+                let moved = if lines >= 0 {
+                    start.advance(lines.unsigned_abs(), count, |index| heights.height(index))
+                } else {
+                    start.retreat(lines.unsigned_abs(), |index| heights.height(index))
+                };
+
+                if moved.row >= count {
+                    DiffScroll::last_visual_row(count, |index| heights.height(index))
+                } else {
+                    moved
+                }
+            })
+        } else {
+            None
+        };
+
         self.scroll(lines);
         let Some((head, count)) = head else {
             return;
         };
-        let line = head.saturating_add_signed(lines).min(count.saturating_sub(1));
-        let Some(row) = line
-            .checked_sub(self.scrolls.first(pane))
-            .and_then(|row| u16::try_from(row).ok())
-            .filter(|&row| row < body.height)
-        else {
-            return;
+
+        let row = if let Some(target) = diff_target {
+            let heights = self.diff_row_heights();
+            let offset = self
+                .scrolls
+                .diff_scroll()
+                .visual_offset_of(target, count, u32::from(body.height), |index| heights.height(index));
+
+            let Some(row) = offset.and_then(|row| u16::try_from(row).ok()) else {
+                return;
+            };
+
+            row
+        } else {
+            let line = head.saturating_add_signed(lines).min(count.saturating_sub(1));
+            let Some(row) = line
+                .checked_sub(self.scrolls.first(pane))
+                .and_then(|row| u16::try_from(row).ok())
+                .filter(|&row| row < body.height)
+            else {
+                return;
+            };
+
+            row
         };
 
         // Side by side, a line of the new side shows on the right half of its row.

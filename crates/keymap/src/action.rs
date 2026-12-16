@@ -242,6 +242,10 @@ pub enum Action {
     #[strum(message = "Split mode")]
     CycleSplitMode,
 
+    /// Toggles soft wrapping of long lines in the diff pane.
+    #[strum(message = "Wrap")]
+    ToggleWrap,
+
     /// Switches the files pane between a file tree and a flat list.
     #[strum(message = "File layout")]
     ToggleFileTree,
@@ -304,6 +308,7 @@ impl Action {
             | Self::Align(_)
             | Self::CycleDiffMode
             | Self::CycleSplitMode
+            | Self::ToggleWrap
             | Self::ToggleFileTree => Group::View,
 
             Self::Close

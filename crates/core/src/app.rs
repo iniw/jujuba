@@ -85,8 +85,9 @@ use crate::{
 use self::notice::ShownNotice;
 pub use self::{
     comment_head::{HeadCheck, HeadStatus, HeadTarget},
-    comments::{CommentedRow, Comments, MAX_INLINE_LINES, ShownComment, TargetId, open_inline_line},
+    comments::{CommentedRow, Comments, ShownComment, TargetId, open_inline_line},
     coverage::{CoverageItem, CoverageRequest, FoundCoverage},
+    diff_scroll::DiffScroll,
     document::{Document, Window},
     documents::{
         CombinedEntryKind, DocumentKey, FilesRequest, FilesSource, ListedCombined, ListedFiles, ListedInterdiff,
@@ -315,7 +316,7 @@ pub struct App {
 
     view_options: ViewOptions,
 
-    /// The first line of each pane.
+    /// The scroll position of each pane.
     scrolls: Scrolls,
 
     /// Bounded cache of wrapped diff-row visual heights.
@@ -425,7 +426,7 @@ impl App {
             unreviewed: lists::Unreviewed::default(),
             view_options: ViewOptions {
                 split: SplitMode::Auto,
-                wrap: false,
+                wrap: true,
                 folds: jujuba_outline::Folds::default(),
                 diff_mode: DiffMode::default(),
             },
@@ -730,9 +731,16 @@ impl App {
     pub fn prepare_frame(&mut self, area: Rect, now: Now) {
         self.now = now;
         self.drawn_at = now.instant;
+        let resized = self.size != area.as_size();
+        let anchor = resized.then(|| self.anchor());
         self.size = area.as_size();
         self.lay_out_panes();
         self.refresh();
+
+        if let Some(anchor) = anchor {
+            self.keep_anchor(anchor);
+        }
+
         self.derive();
         self.place_panes();
         self.request_highlights();
@@ -1324,6 +1332,18 @@ impl App {
                     SplitMode::Inline => SplitMode::Split,
                     SplitMode::Split => SplitMode::Auto,
                 };
+            }
+            Action::ToggleWrap => {
+                let anchor = self.anchor();
+                self.view_options.wrap = !self.view_options.wrap;
+
+                if self.view_options.wrap {
+                    self.side_scrolls.push(SideScroll::Reset(Pane::Diff));
+                } else {
+                    self.scrolls.reset_diff_sub_row();
+                }
+
+                self.keep_anchor(anchor);
             }
             Action::ToggleFileTree => {
                 let folds = &mut self.view_options.folds;

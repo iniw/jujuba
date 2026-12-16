@@ -5,7 +5,7 @@
 
 use jujuba_keymap::{Action, Menu};
 
-use crate::app::App;
+use crate::app::{App, Pane};
 
 impl App {
     /// Whether `action` applies in the app's state: used by [`jujuba_keymap::ModeStack::press`], input hints, and menus.
@@ -35,7 +35,6 @@ impl App {
             | Action::Last
             | Action::SelectLevel
             | Action::ScrollRows(_)
-            | Action::ScrollColumns(_)
             | Action::ScrollPage(_)
             | Action::MoveHalfPage(_)
             | Action::Align(_)
@@ -63,8 +62,14 @@ impl App {
             | Action::ToggleFileTree
             | Action::CycleDiffMode
             | Action::CycleSplitMode
+            | Action::ToggleWrap
             | Action::Suspend
             | Action::Quit => Ok(()),
+
+            Action::ScrollColumns(_) => require(
+                !(self.scrolled_pane() == Pane::Diff && self.view_options.wrap),
+                Unavailability::WrapEnabled,
+            ),
 
             Action::Parent | Action::Child | Action::Root | Action::Position => {
                 require(!in_list, Unavailability::InList)
@@ -106,4 +111,8 @@ pub enum Unavailability {
     /// Versions belong to a single commit rather than a multi-commit range.
     #[display("Select one commit to browse its versions")]
     VersionsNeedOneCommit,
+
+    /// Horizontal scrolling in the diff pane while text wrapping is enabled.
+    #[display("Text wrapping is on · press `space w` to disable")]
+    WrapEnabled,
 }

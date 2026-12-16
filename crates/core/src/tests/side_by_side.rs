@@ -131,7 +131,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
     let repo = rust_change(&format!("old_{rest}\n"), &format!("new_{rest}\n"));
     let mut app = TestApp::launch(repo.root()).await;
     app.resize(width, 30);
-    app.keys(["l", "j", "l"]).await;
+    app.keys(["l", "j", "l", " w"]).await;
     let before = app.screen().pane("Diff").rows;
     let selection = app.selection_state();
 

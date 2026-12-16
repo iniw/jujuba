@@ -26,10 +26,10 @@ use jujuba_syntax::{Language, Span, Tree};
 
 use crate::{
     app::{
-        App, DocumentKey, Effect, Item, Pane, Row, Selection,
+        App, DiffScroll, DocumentKey, Effect, Item, Pane, Row, Selection,
         document::{Document, Window},
     },
-    commits::{DiffKey, DiffState},
+    commits::{DiffKey, DiffState, Revision},
     content::{PreparedDiff, ShapeBody, TextDiff},
 };
 
@@ -193,12 +193,16 @@ impl App {
     /// except those of the last [`KEPT_FILES`] files that the diff pane showed. "Around" is one pane's height above and
     /// below, so that scrolling finds the next rows highlighted.
     pub fn request_highlights(&mut self) {
-        let height = self.diff_body_height();
+        let body = self.panes().body(Pane::Diff);
+        let height = u32::from(body.height);
         let asked_for = Some(AskedFor {
             document: self.document_key().clone(),
-            scroll: self.scrolls.first(Pane::Diff),
+            scroll: self.scrolls.diff_scroll(),
             window: self.diff_window(),
+            width: body.width,
             height,
+            wrap: self.view_options.wrap,
+            layout: self.document().layout.revision(),
         });
         if !self.highlighting.is_stale && self.highlighting.asked_for == asked_for {
             return;
@@ -516,13 +520,16 @@ impl App {
     /// visible rows, in order.
     fn rows_around_view(&self, height: u32) -> (FilesAround, Vec<FileKey>) {
         let document = self.document();
-        let window = self.diff_window();
-        let scroll = self.scrolls.first(Pane::Diff);
+        let heights = self.diff_row_heights();
+        let window = heights.window();
+        let scroll = self.scrolls.diff_scroll();
+        let count = window.len();
+        let height_of = |index: u32| heights.height(index);
+        let visible_end = scroll.visible_end(count, height, height_of);
+        let above_start = scroll.retreat(height, height_of).row;
+        let below_end = DiffScroll::row(visible_end).visible_end(count, height, height_of);
         let mut files = HashMap::new();
-        document.add_rows(
-            window.rows(scroll.saturating_sub(height)..scroll + 2 * height),
-            &mut files,
-        );
+        document.add_rows(window.rows(above_start..below_end), &mut files);
 
         for node in self.nodes_shown_next() {
             let window = document.window_of(node);
@@ -539,7 +546,7 @@ impl App {
         {
             let stack = &self.stack_document;
             let window = stack.window_of(commit);
-            stack.add_rows(window.rows(scroll..scroll + height), &mut files);
+            stack.add_rows(window.rows(scroll.row..scroll.row + height), &mut files);
         }
 
         // The versions that the diff pane may show next get those of the rows that it would show of them.
@@ -553,7 +560,7 @@ impl App {
         }
 
         let mut visible_files: Vec<(usize, usize)> = Vec::new();
-        for row in window.rows(scroll..scroll + height) {
+        for row in window.rows(scroll.row..visible_end) {
             if let Some(Row {
                 commit,
                 item: Item::Rows { file, .. },
@@ -751,13 +758,21 @@ struct AskedFor {
     /// The document that the diff pane showed.
     document: DocumentKey,
 
-    scroll: u32,
+    scroll: DiffScroll,
 
     /// The rows that the diff pane showed of its document.
     window: Window,
 
+    /// The width of the diff pane's body.
+    width: u16,
+
     /// The height of the diff pane's body.
     height: u32,
+
+    wrap: bool,
+
+    /// The layout revision of the shown document, covering split mode and comment changes.
+    layout: Revision,
 }
 
 impl PreparedDiff {

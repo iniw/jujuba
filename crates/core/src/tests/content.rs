@@ -67,6 +67,14 @@ async fn adversarial_content_shows_escaped_or_summarized() {
     );
     assert!(screen.contains("+a^Gb    c"), "{screen}");
     assert!(
+        screen.line_with("  ↪┊ xxxxxxxx").is_some(),
+        "the long line wraps onto continuation rows:\n{screen}"
+    );
+
+    // Turning wrap off cuts the long line at the right edge of its single row instead.
+    app.keys([" w"]).await;
+    let screen = app.screen();
+    assert!(
         screen.line_with("xxxxxxxx").is_some_and(|line| line.contains("xxx…")),
         "the long line is cut at the edge:\n{screen}"
     );

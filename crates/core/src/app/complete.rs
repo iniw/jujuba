@@ -87,11 +87,14 @@ impl App {
         });
 
         let diff_complete = {
-            let window = self.diff_window();
-            let scroll = self.scrolls.first(Pane::Diff);
+            let document = self.document();
+            let heights = self.diff_row_heights();
+            let window = heights.window();
+            let scroll = self.scrolls.diff_scroll();
             let height = u32::from(panes.body(Pane::Diff).height);
+            let end = scroll.visible_end(window.len(), height, |index| heights.height(index));
 
-            self.draws_complete(self.document(), window.rows(scroll..scroll + height))
+            self.draws_complete(document, window.rows(scroll.row..end))
         };
 
         commits_complete && files_complete && diff_complete

@@ -153,6 +153,7 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
         ("", " W", "<esc>"),
         ("", " t", " t"),
         ("", " v", " v v"),
+        ("", " w", " w"),
         ("", "r", "u"),
         ("r", "u", "U"),
         ("ru", "U", "u"),

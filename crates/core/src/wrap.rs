@@ -238,7 +238,10 @@ impl DiffRowWidths {
 
     /// Available text width for a description line in a description with `line_count` lines.
     pub fn description_line(self, line_count: usize) -> usize {
-        usize::from(content_after_gutter(self.body_width, Self::description_gutter(line_count)))
+        usize::from(content_after_gutter(
+            self.body_width,
+            Self::description_gutter(line_count),
+        ))
     }
 
     /// Available text width for an inline comment in the diff pane, optionally constrained to one `half` in split view.

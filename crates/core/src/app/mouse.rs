@@ -111,9 +111,15 @@ impl App {
                     return None;
                 }
 
-                let line = self.scrolls.first(pane) + u32::from(position.y - body.y);
                 let document = self.document();
-                let row = self.diff_window().rows(line..line + 1).next()?;
+                let heights = self.diff_row_heights();
+                let window = heights.window();
+                let y_offset = u32::from(position.y - body.y);
+                let line = self
+                    .scrolls
+                    .diff_scroll()
+                    .row_at_offset(y_offset, window.len(), |index| heights.height(index))?;
+                let row = window.rows(line..line + 1).next()?;
 
                 match document.layout.row(row)? {
                     // A comment selects the node that it shows under.

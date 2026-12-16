@@ -118,6 +118,6 @@ async fn the_settings_list_all_settings_from_every_pane_and_list(#[case] keys: &
         rows.iter()
             .map(|row| row.keys.iter().map(ToString::to_string).join(", "))
             .join(", "),
-        "b, h, B, W, t, d, v"
+        "b, h, B, W, t, d, v, w"
     );
 }
