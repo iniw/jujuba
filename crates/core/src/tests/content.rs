@@ -6,6 +6,7 @@ use jujuba_diff::{RowHighlight, RowKind};
 use jujuba_model::RepoPath;
 use jujuba_repo_fixture::TestRepo;
 use jujuba_review::Progress;
+use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
@@ -268,4 +269,40 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
 
     assert_eq!(app.review_progress(), Progress::known(2, 5));
     assert_eq!(app.folder_progress("src/a"), Some(Progress::known(2, 2)));
+}
+
+#[rstest]
+#[case::python("script", "#!/usr/bin/env python3\nprint('hello')\n", "print('hello')")]
+#[case::helm(
+    "templates/deployment.yaml",
+    "name: {{ .Release.Name }}\n",
+    "name: {{ .Release.Name }}"
+)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_text_of_a_deleted_file_determines_its_syntax_language(
+    #[case] path: &str,
+    #[case] text: &str,
+    #[case] expected_line: &str,
+) {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[(path, Some(text))]);
+    repo.set_trunk(&trunk);
+    let delete = repo.commit(&[&trunk], "delete", &[(path, None)]);
+    repo.edit(&delete);
+
+    let mut app = TestApp::launch(repo.root()).await;
+    app.keys(["lj"]).await;
+
+    let has_syntax = app.diff_pane().visible().any(|(_, line)| match line.item {
+        DiffItem::Rows {
+            sides: RowSides::Inline(side),
+            ..
+        } => matches!(
+            side.line,
+            SideLine::Text(ref row)
+                if row.text == expected_line && row.syntax.is_some_and(|spans| !spans.is_empty())
+        ),
+        _ => false,
+    });
+    assert!(has_syntax, "deleted file `{path}` should have syntax spans");
 }

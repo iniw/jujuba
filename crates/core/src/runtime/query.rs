@@ -11,6 +11,9 @@ use crate::{
     content::RowsText,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// A query, ready to match texts on any thread. Each thread makes its own [`TextMatcher`] from it.
 pub enum Query {
     Fuzzy {

@@ -1,8 +1,4 @@
-use std::borrow::Cow;
-
-use itertools::Itertools as _;
-
-use crate::view::lists::{ListCell, ListPart, merge_matched_cells};
+use super::*;
 
 #[test]
 fn highlight_pieces_preserves_parts_and_merges_matches() {

@@ -1,16 +1,17 @@
-use jujuba_diff::RowKind;
-use jujuba_model::{LineNumber, RepoPath};
+use jujuba_model::LineNumber;
 
-use crate::app::list_fields::{ListField, ListSearchFields, diff_match_place_and_text};
+use super::*;
 
 #[test]
 fn field_ranges_maps_cross_field_and_skips_empty_fields() {
-    let fields = ListSearchFields::from(vec![
-        (ListField::CommitOldest, "abcd".to_owned()),
-        (ListField::Status, String::new()),
-        (ListField::Place, "lib.rs:10".to_owned()),
-        (ListField::Text, "hello café".to_owned()),
-    ]);
+    let fields = ListSearchFields {
+        fields: vec![
+            (ListField::CommitOldest, "abcd".to_owned()),
+            (ListField::Status, String::new()),
+            (ListField::Place, "lib.rs:10".to_owned()),
+            (ListField::Text, "hello café".to_owned()),
+        ],
+    };
 
     assert_eq!(fields.text(), "abcd lib.rs:10 hello café");
     // Match spanning the end of CommitOldest ("cd"), the space, and the start of Place ("lib").

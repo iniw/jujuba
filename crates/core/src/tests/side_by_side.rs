@@ -296,3 +296,56 @@ async fn selecting_a_hunk_side_by_side_highlights_the_gutter_and_separator() {
         );
     }
 }
+
+#[rstest]
+#[case::inline(false)]
+#[case::split(true)]
+#[tokio::test(flavor = "multi_thread")]
+async fn every_line_of_multiple_commits_shows_in_inline_and_split_layouts(#[case] split: bool) {
+    let old = (1..=20).map(|line| format!("{line}\n")).collect::<String>();
+    let new = old.replace("2\n", "two\n").replace("19\n", "nineteen\n");
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[("a", Some("a\n")), ("b", Some(&old))]);
+    repo.set_trunk(&trunk);
+    let first = repo.commit(&[&trunk], "first\nsecond\n", &[("a", Some("b\n"))]);
+    let second = repo.commit(&[&first], "", &[("b", Some(&new))]);
+    repo.edit(&second);
+
+    let mut app = TestApp::launch(repo.root()).await;
+    app.resize(200, 40);
+    if !split {
+        app.keys(["ll", " v", "hh"]).await;
+    }
+
+    // Launch starts on `first` (multi-line description + 1-hunk file); `k` moves up to `second` (empty description +
+    // 2-hunk file).
+    assert_eq!(line_is_split(&app, "b"), Some(split));
+    assert!(
+        app.diff_pane()
+            .visible()
+            .any(|(_, line)| matches!(line.item, DiffItem::DescriptionLine { text, .. } if text == "second"))
+    );
+
+    app.keys(["k"]).await;
+    assert_eq!(line_is_split(&app, "two"), Some(split));
+    assert!(
+        app.diff_pane()
+            .visible()
+            .any(|(_, line)| matches!(line.item, DiffItem::DescriptionPlaceholder { .. }))
+    );
+
+    // Updating only the second commit's description updates its diff while keeping the first commit intact.
+    repo.describe(&second, "a description now\n");
+    app.wait_until_state(|app| {
+        app.diff_pane()
+            .visible()
+            .any(|(_, line)| matches!(line.item, DiffItem::DescriptionLine { text, .. } if text == "a description now"))
+    })
+    .await;
+    app.keys(["j"]).await;
+    assert!(
+        app.diff_pane()
+            .visible()
+            .any(|(_, line)| matches!(line.item, DiffItem::DescriptionLine { text, .. } if text == "first"))
+    );
+}

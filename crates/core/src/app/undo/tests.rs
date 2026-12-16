@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use tempfile::TempDir;
 
 use crate::app::{
-    Comments,
+    Comments, SavedSelection,
     undo::{Review, ReviewEdit, Toggled, UndoStack, UserPlace},
 };
 
@@ -53,7 +53,11 @@ fn comment(body: &str, yanked: bool) -> Comment {
 
 /// A place with no selection and no list, since these tests don't go anywhere.
 fn place() -> UserPlace {
-    UserPlace::default()
+    UserPlace {
+        selection: SavedSelection::Empty,
+        list: None,
+        extending: false,
+    }
 }
 
 /// The marks and the comments, which the tests change through [`Review`] and compare.
@@ -360,7 +364,7 @@ proptest! {
                     match from.pop() {
                         Some((before, after)) => {
                             prop_assert!(result.is_some());
-                            prop_assert_eq!(state.shown(), if is_undo { before.clone() } else { after.clone() });
+                            prop_assert_eq!(&state.shown(), if is_undo { &before } else { &after });
                             to.push((before, after));
                         }
                         None => prop_assert!(result.is_none()),

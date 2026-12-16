@@ -763,7 +763,7 @@ struct AskedFor {
 impl PreparedDiff {
     /// The language of the file at `path` with this diff, or why the file has no highlighting: `None` when no language
     /// matches it.
-    pub fn language(&self, path: &RepoPath, limit: usize) -> Result<Language, Option<PlainReason>> {
+    fn language(&self, path: &RepoPath, limit: usize) -> Result<Language, Option<PlainReason>> {
         let Some(text) = &self.text else {
             return Err(None);
         };

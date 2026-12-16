@@ -18,6 +18,9 @@ use jujuba_model::{HunkId, LineNumber};
 pub use jujuba_repo::ContentId;
 use jujuba_repo::{Contents, FileKind};
 
+#[cfg(test)]
+mod tests;
+
 /// The sizes above which jujuba drops work on a file, so that a large file can't stall or exhaust it.
 #[derive(Clone, Copy, Debug)]
 pub struct SizeLimits {

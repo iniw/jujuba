@@ -51,16 +51,16 @@ use crate::app::{
 
 mod comments;
 mod diff;
-pub mod fields;
+mod fields;
 mod hold;
 mod line_panes;
-pub mod lists;
+mod lists;
 mod panel;
 pub mod panes;
 mod pulse;
 mod side_scroll;
 mod statusline;
-pub mod text;
+mod text;
 
 /// What the view keeps between frames: render-only state that [`App`] does not hold, because nothing in
 /// [`crate::app`] or its behaviour tests depends on it.

@@ -9,7 +9,7 @@ use crate::content::{ContentId, ContentKind, FileContent, PreparedDiff, ShapeBod
 const FILE: FileKind = FileKind::File { executable: false };
 
 /// The content `bytes`, as a worker reads it within `limits`, with the content ID of a file whose jj ID is `bytes`.
-pub fn content_of(bytes: &[u8], limits: SizeLimits) -> FileContent {
+fn content_of(bytes: &[u8], limits: SizeLimits) -> FileContent {
     // The `jujuba-repo` crate stores the version of a file that isn't executable as the first variant of an enum, with the
     // file's ID, which postcard writes as this tuple.
     let stored = postcard::to_allocvec(&(0_u32, bytes, false)).expect("the tuple serializes");

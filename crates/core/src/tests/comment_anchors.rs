@@ -9,7 +9,11 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Event, app::PathStep};
+use crate::{
+    Event,
+    app::PathStep,
+    view::panes::{DiffItem, PaneModel, RowSides, SideLine},
+};
 
 /// Whether the comments in view include an open, up-to-date text comment at `expected_path`:`expected_line`.
 fn comment_at(app: &TestApp, expected_path: &str, expected_line: u32) -> bool {
@@ -584,4 +588,36 @@ async fn a_comment_stays_in_the_list_when_its_file_moves_to_another_commit() {
     assert!(!app.comments().next().unwrap().is_outdated());
     app.keys(["sccy"]).await;
     assert!(app.yanked().last().unwrap().contains("## f:1"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outdated_comment_does_not_mark_commented_bytes() {
+    let repo = one_file("a.rs", "line 1\nline 2\nline 3\n");
+    let mut app = TestApp::launch(repo.root()).await;
+
+    // Enter `a.rs`, move to line 2 token 0, and write a token comment.
+    app.keys(["ljlljl", "cc", "Note.", "<enter>"]).await;
+    let commented_on = |app: &TestApp, wanted: &str| {
+        app.diff_pane()
+            .visible()
+            .find_map(|(_, line)| match line.item {
+                DiffItem::Rows {
+                    sides: RowSides::Inline(side),
+                    ..
+                } => match side.line {
+                    SideLine::Text(ref text) if text.text == wanted => Some(text.commented.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("line is visible")
+    };
+    assert!(!commented_on(&app, "line 2").is_empty());
+
+    // Rewriting line 2 makes the comment's anchor outdated, clearing its commented byte highlight.
+    repo.write("a.rs", "line 1\nreplacement\nline 3\n");
+    app.wait_until_state(|app| app.comments().any(|comment| comment.is_outdated()))
+        .await;
+    app.settle().await;
+    assert!(commented_on(&app, "replacement").is_empty());
 }

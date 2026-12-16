@@ -12,6 +12,9 @@ use crate::{
     commits::CommitModel,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// A semantic text field of a [`ListItem`] that list search matches against and the view highlights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListField {
@@ -44,12 +47,6 @@ pub enum ListField {
 /// on column spacing, separators, or styles, and maps matched byte ranges back to each [`ListField`].
 pub struct ListSearchFields {
     fields: Vec<(ListField, String)>,
-}
-
-impl From<Vec<(ListField, String)>> for ListSearchFields {
-    fn from(fields: Vec<(ListField, String)>) -> Self {
-        Self { fields }
-    }
 }
 
 impl ListSearchFields {

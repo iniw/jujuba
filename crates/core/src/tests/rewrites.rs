@@ -13,6 +13,7 @@ use crate::{
     Event,
     app::{Info, ListItem, Notice, PathStep, ReviewTarget, lists::HunkRef},
     content::ShapeBody,
+    view::panes::{DiffItem, PaneModel},
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -556,4 +557,51 @@ async fn reviewing_divergent_copies_together_marks_both_descriptions() {
     app.keys(["vkr"]).await;
 
     assert_eq!(app.review_progress(), Progress::known(3, 3));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reordering_commits_keeps_comments_and_layout_on_their_commits() {
+    let mut repo = TestRepo::init();
+    let trunk = repo.commit(&[], "trunk", &[]);
+    repo.set_trunk(&trunk);
+    let old_b = (1..=20).map(|line| format!("{line}\n")).collect::<String>();
+    let new_b = old_b.replace("2\n", "two\n").replace("19\n", "nineteen\n");
+    let trunk = repo.commit(&[&trunk], "base", &[("b.rs", Some(&old_b))]);
+    repo.set_trunk(&trunk);
+    let first = repo.commit(&[&trunk], "first", &[("a.rs", Some("alpha\n"))]);
+    let second = repo.commit(&[&first], "second", &[("b.rs", Some(&new_b))]);
+    repo.edit(&second);
+
+    let mut app = TestApp::launch(repo.root()).await;
+    // Launch starts on `first` (`a.rs`); write a comment there, then move up to `second` (`b.rs`) and write one there.
+    app.keys(["ljll", "cc", "On first.", "<enter>"]).await;
+    app.keys(["Hkljll", "cc", "On second.", "<enter>"]).await;
+
+    let visible_comments = |app: &TestApp| {
+        app.diff_pane()
+            .visible()
+            .filter_map(|(_, line)| match line.item {
+                DiffItem::Comment { comment, .. } => Some(comment.comment.body.as_ref().to_owned()),
+                _ => None,
+            })
+            .collect_vec()
+    };
+    assert_eq!(visible_comments(&app), ["On second."]);
+
+    // Swap commit order: rebase `second` onto `trunk`, then `first` onto `second`.
+    let rebased_second = repo.rebase(&second, &trunk);
+    let rebased_first = repo.rebase(&first, &rebased_second);
+    repo.edit(&rebased_first);
+    app.wait_until_state(|app| app.state().commits().first().map(|commit| commit.title()) == Some("first"))
+        .await;
+    app.settle().await;
+
+    // Selection follows `second` (now bottom); return to stack and check both `second` and `first` (now top).
+    app.keys(["H"]).await;
+    assert!(app.diff_shows_file("b.rs"));
+    assert_eq!(visible_comments(&app), ["On second."]);
+
+    app.keys(["k"]).await;
+    assert!(app.diff_shows_file("a.rs"));
+    assert_eq!(visible_comments(&app), ["On first."]);
 }

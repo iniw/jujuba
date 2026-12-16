@@ -8,6 +8,9 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::view::theme;
 
+#[cfg(test)]
+mod tests;
+
 /// A window onto the scrollable columns of a row.
 #[derive(Clone, Copy)]
 pub struct Viewport {

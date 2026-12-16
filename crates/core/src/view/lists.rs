@@ -30,6 +30,9 @@ use crate::{
     },
 };
 
+#[cfg(test)]
+mod tests;
+
 /// Cached column widths of the list panel, measured over all items of its list so columns keep their widths while the
 /// list scrolls. The columns of the unreviewed list are measured per commit and per file, and updated only for what
 /// changed, so drawing does not format every item of a list of thousands.
@@ -735,7 +738,7 @@ fn highlight_pieces(pieces: Vec<Piece<'static, ListText>>, matches: &[Range<u32>
 }
 
 /// Unions the `is_matched` flags of two identically-structured cell lists (outer search match + live prompt preview).
-pub fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCell> {
+fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCell> {
     base.into_iter()
         .zip(extra)
         .map(|(cell, extra)| {
@@ -755,15 +758,15 @@ pub fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<Lis
 
 /// A cell of a row of the list panel, which drops with its column, as [`Columns`] decides.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListCell {
-    pub text: Vec<Piece<'static, ListText>>,
+struct ListCell {
+    text: Vec<Piece<'static, ListText>>,
 
     /// Whether the cell's column is cut to fit before it drops.
     cuts: bool,
 }
 
 impl ListCell {
-    pub fn new(text: impl IntoIterator<Item = (Cow<'static, str>, ListPart)>) -> Self {
+    fn new(text: impl IntoIterator<Item = (Cow<'static, str>, ListPart)>) -> Self {
         Self {
             text: text
                 .into_iter()
@@ -788,7 +791,7 @@ impl ListCell {
         self
     }
 
-    pub fn highlighted(mut self, matches: &[Range<u32>]) -> Self {
+    fn highlighted(mut self, matches: &[Range<u32>]) -> Self {
         self.text = highlight_pieces(self.text, matches);
 
         self
@@ -845,16 +848,16 @@ impl ListCell {
 
 /// What a piece of a cell's text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ListText {
-    pub part: ListPart,
+struct ListText {
+    part: ListPart,
 
     /// Whether a match of a search covers the piece.
-    pub is_matched: bool,
+    is_matched: bool,
 }
 
 /// The part of a list's row that a piece of text belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListPart {
+enum ListPart {
     /// The prefix of a change ID that names its commit.
     ChangePrefix,
 

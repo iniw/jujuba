@@ -47,6 +47,9 @@ use crate::{
     commits::Revision,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// The actions that `u` undoes and those that `U` redoes, the last one last in each.
 #[derive(Default)]
 pub struct UndoStack {
@@ -194,7 +197,7 @@ impl ReviewEdit {
 }
 
 /// Where the user was before or after an action, which its undo or its redo goes back to.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct UserPlace {
     selection: SavedSelection,
 
@@ -762,4 +765,4 @@ fn combined_mark_count(marks: &[CombinedMarks]) -> usize {
 }
 
 /// The most actions that `u` undoes, which bounds the memory that the stack takes in a long session.
-pub const MAX_ACTIONS: usize = 1000;
+const MAX_ACTIONS: usize = 1000;
