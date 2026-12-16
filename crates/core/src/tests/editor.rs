@@ -16,7 +16,7 @@ use crate::{
 #[case::comment("ccfirst<c-j>éx<left>", "first\néx", 2, 2, ".md")]
 #[case::comment_ending_in_a_blank_line("ccfirst<c-j>", "first\n", 2, 0, ".md")]
 #[case::search("/éx<left>", "éx", 1, 2, ".txt")]
-#[case::workspace(" wéx<left>", "éx", 1, 2, ".txt")]
+#[case::workspace(" Wéx<left>", "éx", 1, 2, ".txt")]
 #[case::branch(" Béx<left>", "éx", 1, 2, ".txt")]
 #[case::base(" béx<left>", "éx", 1, 2, ".txt")]
 #[case::head(" héx<left>", "éx", 1, 2, ".txt")]

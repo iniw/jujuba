@@ -94,7 +94,7 @@ async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack()
     // The start selects the oldest of the six commits, where the review starts.
     assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 
-    app.keys([" w", "oth", "<enter>"]).await;
+    app.keys([" W", "oth", "<enter>"]).await;
 
     assert!(stack_titles(&app).contains(&"short stack"), "{:?}", stack_titles(&app));
 }

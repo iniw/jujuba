@@ -279,7 +279,7 @@ static SETTINGS_MENU: &[Binding] = &[
     Binding::new(Key::char('b'), &[Action::OpenPicker(Picker::Base)]),
     Binding::new(Key::char('h'), &[Action::OpenPicker(Picker::Head)]),
     Binding::new(Key::char('B'), &[Action::OpenPicker(Picker::Branch)]),
-    Binding::new(Key::char('w'), &[Action::OpenPicker(Picker::Workspace)]),
+    Binding::new(Key::char('W'), &[Action::OpenPicker(Picker::Workspace)]),
     Binding::new(Key::char('t'), &[Action::ToggleFileTree]),
     Binding::new(Key::char('d'), &[Action::CycleDiffMode]),
     Binding::new(Key::char('v'), &[Action::CycleSplitMode]),
