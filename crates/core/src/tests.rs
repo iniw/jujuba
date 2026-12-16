@@ -86,6 +86,7 @@ mod snapshots;
 mod statusline;
 mod support;
 mod versions;
+mod wrapping;
 
 /// The app on a test backend.
 pub struct TestApp {
