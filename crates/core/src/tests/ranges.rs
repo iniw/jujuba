@@ -10,8 +10,8 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Emptied, FileStatus, Focused, Info, Notice, Pane,
-    models::PathStep,
+    app::{Focused, Info, Notice, Pane, PathStep, notice::Emptied},
+    commits::FileStatus,
     view::panes::{PaneModel, Shown},
 };
 
@@ -46,12 +46,9 @@ async fn a_selection_of_several_commits_lists_the_files_that_they_change_togethe
     );
 
     app.keys(["l"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/c.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/c.rs"))]);
     app.keys(["h"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Stack));
     assert_ne!(app.diff_pane().header().shown, Shown::Nothing);
 }
 
@@ -71,7 +68,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
 
     // The hunks of `m`, `n` and `o`.
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("m")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -79,7 +76,7 @@ async fn percent_in_the_stack_and_the_files_pane_then_l_reads_the_whole_stack() 
     );
     app.keys(["jj"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("o")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -149,7 +146,7 @@ async fn a_selection_of_commits_follows_the_agent_s_rewrites(
         let count_matches = app.files_pane().header().shown.map(|shown| shown.count) == count;
         let commit_matches = expected_commit
             .as_ref()
-            .is_none_or(|expected| app.selection().head.commit() == Some(expected));
+            .is_none_or(|expected| app.head_path().commit.as_ref().map(|commit| &commit.id) == Some(expected));
 
         count_matches && commit_matches
     })
@@ -178,7 +175,7 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
     .await;
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: hunk, count: 2 },
@@ -191,7 +188,15 @@ async fn a_hunk_of_the_combined_diff_holds_the_commits_that_changed_its_lines(
         .map(|index| app.state().commits()[index].title())
         .collect_vec();
     assert_eq!(position_titles, [titles[0]]);
-    let selected = app.selection().commits.expect("a range is selected");
+    let selected = app
+        .state()
+        .selection()
+        .commits()
+        .map(|commits| {
+            let (anchor, head) = commits.ends();
+            (anchor.clone(), head.clone())
+        })
+        .expect("a range is selected");
     assert_eq!(
         selected,
         (repo.find("second").change_id(), repo.find("first").change_id())
@@ -317,7 +322,7 @@ async fn reviewing_every_combined_hunk_covers_single_overlapping_split_and_vanis
     assert_eq!(app.commit_progress("first"), Some(Progress::known(3, 6)));
     assert_eq!(app.commit_progress("second"), Some(Progress::known(2, 5)));
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("split.rs")),
             PathStep::Hunk { index: 1, count: 2 },

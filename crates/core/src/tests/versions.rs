@@ -12,8 +12,11 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Emptied, Event, EvolutionPlace, Focused, Info, Notice, Options, Pane, ReviewRange, Unavailability, Warning,
-    models::PathStep, view::panes::PaneModel,
+    Event, Options, ReviewRange,
+    app::{
+        EvolutionPlace, Focused, Info, Notice, Pane, PathStep, Warning, availability::Unavailability, notice::Emptied,
+    },
+    view::panes::PaneModel,
 };
 
 /// `[` shows the versions of a commit, newest first, numbered from the oldest, each with the files that it changed.
@@ -36,7 +39,7 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
     // The newest version is the rewrite, which only added `b`.
     app.keys(["["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -48,7 +51,7 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
     // The older version created the change, which changed `a`.
     app.keys(["["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 2,
@@ -71,16 +74,10 @@ async fn brackets_show_the_versions_of_a_commit_and_esc_shows_the_full_commit() 
     );
 
     app.keys(["H", "l", "j"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("a"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("a"))]);
     app.keys(["<esc>"]).await;
-    assert_eq!(app.selection().version, None);
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("a"))]
-    );
+    assert_eq!(app.version(), None);
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("a"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -103,7 +100,7 @@ async fn an_evolution_entry_that_only_describes_the_commit_shows_the_description
     // The newest version only rewrote the description, which shows as a diff, without files.
     app.keys(["["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -142,7 +139,7 @@ async fn the_version_that_the_panes_show_survives_a_write_to_the_working_copy() 
     ])
     .await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 2,
@@ -155,7 +152,7 @@ async fn the_version_that_the_panes_show_survives_a_write_to_the_working_copy() 
     app.wait_for_event(|event| matches!(event, Event::StackLoaded(_))).await;
 
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 2,
@@ -177,7 +174,7 @@ async fn a_version_shows_the_diff_of_each_file_that_changes_the_same_way() {
 
     app.keys(["["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -204,7 +201,7 @@ async fn the_evolution_skips_the_entries_that_leave_the_diff_alone() {
     // Up from `other`, where the start is, to the rebased commit, and its newest version.
     app.keys(["k["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -225,7 +222,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
     ])
     .await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 2,
@@ -237,7 +234,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
     repo.write("c", "c\n");
     app.wait_for_event(|event| matches!(event, Event::StackLoaded(_))).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 3,
@@ -249,7 +246,7 @@ async fn a_snapshot_adds_a_version_and_the_panes_stay_on_the_shown_one() {
     // The newest version is the snapshot, which added `c`.
     app.keys(["]]"]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 3,
             recorded: 3,
@@ -270,7 +267,7 @@ async fn after_r_reviews_the_rewritten_commit_its_evolution_has_no_change_since_
     .await;
 
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -316,7 +313,7 @@ async fn r_on_a_file_that_shows_its_diff_before_a_rewrite_records_no_reviewed_ve
     // The user saw no part of the newest version.
     app.keys(["H", "["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 2,
             recorded: 2,
@@ -345,7 +342,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
 
     // `[` starts with the change since the review.
     app.keys(["["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
     let added = app
         .diff_rows()
         .into_iter()
@@ -361,7 +358,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
     // reviewed version, which has a check mark.
     app.keys(["["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 1,
             recorded: 2,
@@ -376,7 +373,7 @@ async fn brackets_show_what_the_agent_changed_since_the_review() {
     app.settle().await;
     app.keys(["[["]).await;
     assert_eq!(
-        app.selection().version,
+        app.version(),
         Some(EvolutionPlace::Version {
             number: 3,
             recorded: 3,
@@ -407,7 +404,7 @@ async fn since_your_review_shows_a_new_description() {
     app.settle().await;
 
     app.keys(["["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
     let texts = app.diff_rows();
     assert!(
         texts
@@ -463,7 +460,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
 
     // The unreviewed hunk's commit shows what changed since the review.
     app.keys(["sr", "<enter>", "["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
     let texts = app.diff_rows();
     assert!(
         texts
@@ -482,7 +479,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
     }));
     app.keys(["cd", "<enter>"]).await;
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Comments, None, 0));
 
     // `r` on the list's last hunk leaves the list without items.
     app.keys(["sr", "r"]).await;
@@ -497,7 +494,7 @@ async fn the_review_round_trip_sends_comments_and_shows_what_the_agent_changed()
         .await;
     app.settle().await;
     app.keys(["sr", "<enter>", "["]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
     let texts = app.diff_rows();
     assert!(
         texts
@@ -536,7 +533,10 @@ async fn rewritten_after_the_review_of_two_commits() -> (TestRepo, TestApp) {
         .await;
     app.settle().await;
     app.keys(["zg", "<esc>", "jj"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&older_id));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&older_id)
+    );
 
     (repo, app)
 }
@@ -580,7 +580,7 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
     let mut walked = Vec::new();
     for _ in places {
         app.keys(["["]).await;
-        walked.push(app.selection().version);
+        walked.push(app.version());
     }
 
     let expected = places.iter().copied().map(Some).collect_vec();
@@ -588,12 +588,12 @@ async fn brackets_walk_from_the_full_commit_through_the_versions(
     // Past the oldest version, `[` is a quiet no-op.
     app.keys(["["]).await;
     assert!(!matches!(app.notice(), Some(Notice::Warning(_))), "{:?}", app.notice());
-    assert_eq!(app.selection().version, Some(places[places.len() - 1]));
+    assert_eq!(app.version(), Some(places[places.len() - 1]));
 
     let mut walked = Vec::new();
     for _ in places {
         app.keys(["]"]).await;
-        walked.push(app.selection().version);
+        walked.push(app.version());
     }
 
     let back = places
@@ -632,12 +632,12 @@ async fn braces_go_to_the_reviewed_version_and_back_to_the_full_commit(
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys([keys, "{"]).await;
 
-    assert_eq!(app.selection().version, Some(base));
+    assert_eq!(app.version(), Some(base));
     app.keys(["]"]).await;
-    assert_eq!(app.selection().version, Some(newer));
+    assert_eq!(app.version(), Some(newer));
 
     app.keys(["}"]).await;
-    assert_eq!(app.selection().version, None);
+    assert_eq!(app.version(), None);
     // Already on the full commit, `}` is a quiet no-op.
     app.keys(["}"]).await;
     assert!(!matches!(app.notice(), Some(Notice::Warning(_))), "{:?}", app.notice());
@@ -666,7 +666,7 @@ async fn a_version_stays_the_same_kind_of_version_on_another_commit(
     let mut shown = Vec::new();
     for _ in 0..2 {
         app.keys(["k"]).await;
-        shown.push(app.selection().version);
+        shown.push(app.version());
     }
 
     assert_eq!(shown, places);
@@ -681,18 +681,12 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
         "l", "ze", "<esc>",
     ])
     .await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("z.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("z.rs"))]);
 
     app.keys(["["]).await;
 
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("z.rs"))]
-    );
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("z.rs"))]);
 }
 
 /// Version keys (`[`, `]`, `{`, `}`) work while a list is open, carrying `SinceReview` across items as in the panes.
@@ -700,10 +694,10 @@ async fn a_version_keeps_the_file_that_the_files_pane_selects() {
 async fn version_keys_work_while_a_list_is_open() {
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
     app.keys(["sr"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.selection().version, None);
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
+    assert_eq!(app.version(), None);
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -711,17 +705,17 @@ async fn version_keys_work_while_a_list_is_open() {
     );
 
     app.keys(["["]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
 
     app.keys(["}"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.selection().version, None);
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
+    assert_eq!(app.version(), None);
 
     // A version awaited before a list opens arrives on the list's item when it belongs to the same commit.
     app.keys(["<esc>", "kj[sr"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
 }
 
 /// `u` and `U` work even while viewing a historical version, returning to the full commit where the action happened.
@@ -731,10 +725,10 @@ async fn undo_works_while_viewing_a_historical_version() {
     app.keys(["r"]).await;
     let progress_after_mark = app.review_progress();
     app.keys(["["]).await;
-    assert!(app.selection().version.is_some());
+    assert!(app.version().is_some());
 
     app.keys(["u"]).await;
-    assert_eq!(app.selection().version, None);
+    assert_eq!(app.version(), None);
     assert_ne!(app.review_progress(), progress_after_mark);
 }
 
@@ -745,8 +739,8 @@ async fn finishing_a_search_carries_since_review() {
     let (_repo, mut app) = rewritten_after_the_review_of_two_commits().await;
 
     app.keys(["[", "sr", "/a.rs<enter>"]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
 
     app.keys(["<enter>", "H", "/older<enter>"]).await;
-    assert_eq!(app.selection().version, Some(EvolutionPlace::SinceReview));
+    assert_eq!(app.version(), Some(EvolutionPlace::SinceReview));
 }

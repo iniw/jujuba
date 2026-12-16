@@ -3,9 +3,10 @@
 //! # UI as data
 //!
 //! [`App`] owns all application state and derived domain data. Every user action operates on that data rather than on
-//! widgets or rendered text. Domain state is exposed through [`models`], which [`crate::view::draw`] renders alongside
-//! lazy viewport pane projections in [`crate::view::panes`] without deriving anything that actions depend on. State that
-//! only affects rendering lives in [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`];
+//! widgets or rendered text. Domain projections ([`PanelList`], [`ShownComment`], [`SearchProgress`],
+//! [`selection::SelectionPath`]) and lazy viewport pane projections in [`crate::view::panes`] give [`crate::view::draw`]
+//! and tests the same data-only interface without deriving anything that actions depend on. State that only affects
+//! rendering lives in [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`];
 //! [`crate::Session`] is the only layer that connects the two.
 //!
 //! # Review model
@@ -82,18 +83,17 @@ use crate::{
 };
 
 use self::notice::ShownNotice;
-#[cfg(test)]
-pub(crate) use self::{availability::Unavailability, lists::HunkRef, notice::Emptied};
 pub use self::{
     comment_head::HeadStatus,
-    comments::TargetId,
+    comments::{ShownComment, TargetId},
     evolution::EvolutionPlace,
     lists::{ListItem, ReviewTarget},
     notice::{Info, Notice, Warning},
     open::OpenInEditorError,
     pulse::Pulse,
     revset::HighlightedRevset,
-    search::{PreviewStatus, SearchKind, SearchMatch, SearchProgress, SearchQuery},
+    search::{PreviewStatus, SearchCommit, SearchKind, SearchMatch, SearchProgress, SearchTarget},
+    selection::PathStep,
 };
 pub(crate) use self::{
     comment_head::{HeadCheck, HeadTarget},
@@ -110,7 +110,7 @@ pub(crate) use self::{
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
     layout::{Item, Layout, Row},
     list_fields::{ListField, ListSearchFields, comment_place, diff_match_place_and_text},
-    lists::{ListItems, PanelList},
+    lists::PanelList,
     panes::{
         FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache,
         StackPaneLines,
@@ -134,7 +134,7 @@ pub(crate) use self::{
 pub(crate) const CHANGE_ID_LEN: usize = 4;
 
 mod anchor;
-mod availability;
+pub mod availability;
 mod comment_head;
 mod comment_levels;
 mod comments;
@@ -149,11 +149,10 @@ mod folds;
 mod graph;
 mod layout;
 mod list_fields;
-mod lists;
+pub mod lists;
 mod marks;
-pub mod models;
 mod mouse;
-mod notice;
+pub mod notice;
 mod open;
 mod panes;
 mod pickers;
@@ -162,12 +161,12 @@ mod progress;
 mod pulse;
 mod reviewing;
 mod revset;
-mod search;
-mod selection;
+pub mod search;
+pub mod selection;
 mod stack;
 mod startup;
 mod syntax;
-pub(crate) mod text;
+pub mod text;
 mod undo;
 
 /// The app's state.
@@ -838,21 +837,14 @@ impl App {
         self.limits
     }
 
-    /// The open modes, from the tree at the bottom to the innermost mode, which receives the keys.
-    #[cfg(test)]
-    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = jujuba_keymap::Mode> + '_ {
-        self.modes.iter()
+    /// The current selection.
+    pub fn selection(&self) -> &Selection {
+        &self.selection
     }
 
     /// Whether movements currently extend the selection of the focused pane or list.
     pub fn is_extending(&self) -> bool {
         self.extending == Some(self.active_scope())
-    }
-
-    /// The progress of the review of the whole stack.
-    #[cfg(test)]
-    pub fn review_progress(&self) -> jujuba_review::Progress {
-        self.progress.stack()
     }
 
     pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState> {

@@ -4,7 +4,9 @@
 //!
 //! # UI as data
 //!
-//! [`draw`] projects [`App`] through its domain [`models`](crate::app::models) and lazy viewport [`panes`]. The view
+//! [`draw`] projects [`App`] through its domain projections ([`PanelList`](crate::app::PanelList),
+//! [`ShownComment`](crate::app::ShownComment), [`SearchProgress`](crate::app::SearchProgress),
+//! [`SelectionPath`](crate::app::selection::SelectionPath)) and lazy viewport [`panes`]. The view
 //! decides layout, glyphs, styles, labels and column widths. It derives nothing that actions depend on. State that only
 //! affects rendering, such as [`Hold`], [`SideScrolls`] and cached list column widths, lives in [`ViewState`]. Nothing
 //! in [`crate::app`] depends on this module; [`crate::Session`] mediates the handoff between them.
@@ -52,7 +54,7 @@ mod diff;
 mod fields;
 mod hold;
 mod line_panes;
-pub mod lists;
+mod lists;
 mod panel;
 pub(crate) mod panes;
 mod pulse;
@@ -78,7 +80,7 @@ pub(crate) struct ViewState {
 /// keeps them, each pane scrolled sideways as [`SideScrolls`] says, and records how far each drawn pane can scroll.
 ///
 /// Called by [`crate::Session::draw`] after [`App::prepare_frame`]. Reads [`App`] strictly through its domain
-/// [`models`](crate::app::models), lazy [`panes`] and accessors, and never mutates application state.
+/// projections, lazy [`panes`] and accessors, and never mutates application state.
 pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
     let panes = app.panes();
 

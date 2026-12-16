@@ -10,8 +10,7 @@ use rstest::rstest;
 
 use super::{TestApp, support::*};
 use crate::{
-    Focused, Info, Notice, Pane,
-    models::{PathStep, SearchTarget},
+    app::{Focused, Info, Notice, Pane, PathStep, SearchTarget},
     view::MATCH_BACKGROUND,
 };
 
@@ -23,7 +22,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
     // regex are the rows `fn a` and `fn b`, so the list starts at the second one, which is selected.
     app.keys(["ljllj/fn<enter>"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -33,10 +32,10 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
             },
         ]
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     let list = app.list();
     assert_eq!(list.kind, ListKind::Search);
-    assert_eq!(app.search_place().as_deref(), Some("2/2"));
+    assert_eq!((list.head, list.items.len()), (Some(1), 2));
     assert_eq!(
         app.style_of("fn a").and_then(|style| style.bg),
         Some(MATCH_BACKGROUND),
@@ -47,7 +46,7 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
     // `j` on the last match wraps around to the first one, and `k` there back to the last one.
     app.keys(["j"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -57,12 +56,13 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
             },
         ]
     );
-    assert_eq!(app.search_place().as_deref(), Some("1/2"));
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), (Some(0), 2));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped(_))));
 
     app.keys(["k"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -72,7 +72,8 @@ async fn enter_lists_the_matches_of_a_regex_from_the_selection_and_j_and_k_wrap_
             },
         ]
     );
-    assert_eq!(app.search_place().as_deref(), Some("2/2"));
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), (Some(1), 2));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -154,18 +155,16 @@ async fn a_fuzzy_search_opens_its_list_at_the_best_ranked_match(
     assert_eq!(app.preview_matches().map(<[_]>::len), Some(2));
     app.keys(["<enter>"]).await;
 
-    assert_eq!(app.search_place().as_deref(), Some("2/2"));
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), (Some(1), 2));
 
     if let Some(file) = expected_file {
-        assert_eq!(
-            app.selection().head.after_commit(),
-            [PathStep::File(RepoPath::new(file))]
-        );
+        assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new(file))]);
     }
 
     if let Some(expected) = expected_title {
         let change = repo.find(expected).change_id();
-        assert_eq!(app.selection().head.commit(), Some(&change));
+        assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&change));
     }
 }
 
@@ -196,21 +195,22 @@ fn marks() -> TestRepo {
 /// The search looks through what the pane with the focus shows: the files pane of the newer commit lists only its own
 /// file, the diff pane of that file shows only its lines, and the rows of the unreviewed list name `mark` twice.
 #[rstest]
-#[case::files_of_one_commit("l", "mark", "1/1")]
-#[case::lines_of_one_file("ljjl", "mark", "1/1")]
-#[case::rows_of_a_list("sr", "mark", "1/2")]
+#[case::files_of_one_commit("l", "mark", (Some(0), 1))]
+#[case::lines_of_one_file("ljjl", "mark", (Some(0), 1))]
+#[case::rows_of_a_list("sr", "mark", (Some(0), 2))]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_search_looks_through_what_the_focused_pane_shows(
     #[case] keys: &str,
     #[case] query: &str,
-    #[case] place: &str,
+    #[case] expected: (Option<usize>, usize),
 ) {
     let repo = marks();
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys([keys, "/", query, "<enter>"]).await;
 
-    assert_eq!(app.search_place().as_deref(), Some(place));
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), expected);
 }
 
 /// `s/` lists the matches of a search in a range of several commits again after the selection left the range, whose
@@ -221,20 +221,22 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
     let mut app = TestApp::launch(repo.root()).await;
     // The lines of every file of both commits, whose combined diff has `fn c`, `fn a` and `fn b`.
     app.keys(["%l%l/fn<enter>"]).await;
-    let listed = app.search_place();
-    assert!(
-        listed.as_deref().is_some_and(|place| place.ends_with("/3")),
-        "{listed:?}"
-    );
+    let listed = {
+        let list = app.list();
+        (list.head, list.items.len())
+    };
+    assert_eq!(listed.1, 3);
 
     app.keys(["<esc>Hj"]).await;
     // Leaving the range drops its combined document, yet resolved search targets keep their paths without loaded rows.
     let actual = app
-        .search()
-        .expect("a search ran")
-        .targets()
+        .search_targets()
         .map(|target| match target {
-            SearchTarget::Diff { path, row: None, .. } => path.as_ref(),
+            SearchTarget::Diff {
+                commit: None,
+                path,
+                row: None,
+            } => path.as_ref(),
             other => panic!("expected unloaded diff target, got {other:?}"),
         })
         .collect_vec();
@@ -242,7 +244,8 @@ async fn s_slash_lists_the_matches_of_a_range_again_after_leaving_it() {
 
     app.keys(["s/"]).await;
 
-    assert_eq!(app.search_place(), listed);
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), listed);
 }
 
 /// The search runs again when the agent changes a commit that it looks through: in the lines of the hunk of `src/c.rs`,
@@ -268,11 +271,11 @@ async fn the_search_runs_again_when_the_commits_that_it_looks_through_change(
     let mut repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([keys, "/", query, "<enter>"]).await;
-    assert_eq!(app.list().len(), 1);
+    assert_eq!(app.list().items.len(), 1);
 
     change(&mut repo);
 
-    app.wait_until_state(|app| app.list().len() == matches).await;
+    app.wait_until_state(|app| app.list().items.len() == matches).await;
 }
 
 /// The search prompt looks through the range of commits that the panes showed when it opened, which a new stack
@@ -292,7 +295,7 @@ async fn the_search_prompt_looks_through_its_range_in_a_new_stack() {
     app.wait_until_state(|app| app.preview_matches().is_some_and(|matches| matches.len() == 1))
         .await;
     app.keys(["<enter>"]).await;
-    let targets = app.search().expect("a search ran").targets().collect_vec();
+    let targets = app.search_targets().collect_vec();
     assert_matches!(targets.as_slice(), [SearchTarget::Path { path, .. }] if path.as_ref() == "m");
 }
 
@@ -321,9 +324,9 @@ async fn a_search_keeps_its_first_matches_in_order_and_says_that_it_has_more() {
 
     let search = app.search().expect("a search ran");
     assert_eq!(search.matches.len(), 10_000);
-    assert!(search.is_truncated());
+    assert!(search.is_truncated);
     assert_matches!(
-        search.targets().next(),
+        app.search_targets().next(),
         Some(SearchTarget::Diff {
             path,
             row: Some((RowKind::Added { new }, _)),
@@ -348,7 +351,8 @@ async fn right_takes_the_newest_query_that_starts_with_the_typed_text() {
     assert_eq!(app.state().search_completion(), Some("rst"));
     app.keys(["<right><enter>"]).await;
 
-    assert_eq!(app.search_place().as_deref(), Some("1/1"));
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), (Some(0), 1));
 }
 
 /// The search list of a range drops the search's document while a list over it selects outside the range, and `esc`
@@ -358,11 +362,15 @@ async fn esc_back_to_the_search_list_of_a_range_selects_its_match_again() {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["%l%l/fn<enter>", "j"]).await;
-    let on_match = app.selection();
-    let place = app.search_place();
+    let on_match = app.selection_state();
+    let place = {
+        let list = app.list();
+        (list.head, list.items.len())
+    };
 
     app.keys(["sr", "<esc>"]).await;
 
-    assert_eq!(app.selection(), on_match);
-    assert_eq!(app.search_place(), place);
+    assert_eq!(app.selection_state(), on_match);
+    let list = app.list();
+    assert_eq!((list.head, list.items.len()), place);
 }

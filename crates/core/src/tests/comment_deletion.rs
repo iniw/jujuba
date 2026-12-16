@@ -9,7 +9,10 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Focused, Info, Notice, Pane, Warning, content::ShapeBody, models::PathStep};
+use crate::{
+    app::{Focused, Info, Notice, Pane, PathStep, Warning},
+    content::ShapeBody,
+};
 
 /// Marking and undoing a mark leave open and yanked comments in place.
 #[rstest]
@@ -41,7 +44,7 @@ async fn r_keeps_the_comments_under_what_it_marks(
 
     app.keys([select, "r"]).await;
     assert_eq!(app.review_progress(), progress);
-    assert_eq!(app.selection().focused, focus);
+    assert_eq!(app.focused(), focus);
     assert_eq!(bodies(&app), ["On the file.", "On the line."]);
 
     app.keys(["u"]).await;
@@ -85,7 +88,7 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     app.keys(["ljll", "cc", "Keep me.", "<enter>", "sccycd"]).await;
-    assert_eq!(app.list().len(), 0);
+    assert_eq!(app.list().items.len(), 0);
 
     // From the tree, `u` goes back to the comments list, on the comment.
     app.keys(["<esc>u"]).await;
@@ -93,7 +96,7 @@ async fn u_after_cd_brings_the_comment_back_into_the_list_and_the_store() {
         app.comments()
             .any(|model| model.comment.body.as_ref() == "Keep me." && model.comment.yanked)
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Comments);
     assert_matches!(
         app.notice(),
@@ -231,7 +234,7 @@ async fn cd_on_a_hunk_deletes_a_comment_whose_lines_reach_into_the_next_hunk() {
     // The first hunk.
     app.keys(["Hlzg<esc>jl"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: 0, count: 2 },
@@ -249,7 +252,7 @@ async fn u_after_a_reload_brings_back_a_deleted_comment_where_its_line_moved() {
     let commit = repo.working_copy();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll", "cc", "Name it better.", "<enter>", "sccycd"]).await;
-    assert_eq!(app.list().len(), 0);
+    assert_eq!(app.list().items.len(), 0);
 
     // The agent adds a line above the line of the comment, which changes the hunk.
     let rewritten = repo.rewrite(&commit, &[("a.rs", Some("// The a.\nfn a() {}\n"))]);

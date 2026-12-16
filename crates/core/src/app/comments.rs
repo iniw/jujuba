@@ -151,8 +151,16 @@ impl Comments {
         }
     }
 
-    /// The comment `id` as it shows, if it is in view.
-    pub(crate) fn get(&self, id: CommentId) -> Option<&Comment> {
+    /// The comment `id` as it shows in the current stack, together with how many of its targets are outdated.
+    pub fn shown(&self, id: CommentId) -> Option<ShownComment<'_>> {
+        self.shown.get(&id).map(|shown| ShownComment {
+            comment: &shown.comment,
+            outdated_count: shown.outdated_count,
+        })
+    }
+
+    /// The comment `id` as it shows in the current stack.
+    pub fn get(&self, id: CommentId) -> Option<&Comment> {
         self.shown.get(&id).map(|shown| &shown.comment)
     }
 
@@ -187,8 +195,8 @@ impl Comments {
     }
 
     /// The comments in view, the open ones in review order, then the yanked ones.
-    pub(crate) fn in_order(&self) -> impl Iterator<Item = &Comment> {
-        self.order.iter().filter_map(|&id| self.get(id))
+    pub fn in_order(&self) -> impl Iterator<Item = ShownComment<'_>> {
+        self.order.iter().filter_map(|&id| self.shown(id))
     }
 
     /// The IDs of the comments in the order of [`in_order`](Self::in_order), which are the items of the comments list.
@@ -515,6 +523,23 @@ impl PlacedComments for Comments {
                 outdated: place.outdated,
                 range,
             })
+    }
+}
+
+/// A comment currently shown in the stack, together with how many of its targets are outdated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShownComment<'a> {
+    /// The comment, where its text is now.
+    pub comment: &'a Comment,
+
+    /// How many of the comment's targets changed since the user wrote the comment.
+    pub outdated_count: usize,
+}
+
+impl ShownComment<'_> {
+    /// Whether any target of the comment changed since the user wrote the comment.
+    pub fn is_outdated(self) -> bool {
+        self.outdated_count != 0
     }
 }
 
@@ -1011,8 +1036,8 @@ impl App {
     pub(crate) fn stack_pane_comments(&self) -> impl Iterator<Item = (usize, CommentId)> + '_ {
         self.comments
             .in_order()
-            .filter(|comment| matches!(comment.targets.first(), CommentTarget::Commits))
-            .filter_map(|comment| Some((*self.comments.indices(comment.id)?.end(), comment.id)))
+            .filter(|shown| matches!(shown.comment.targets.first(), CommentTarget::Commits))
+            .filter_map(|shown| Some((*self.comments.indices(shown.comment.id)?.end(), shown.comment.id)))
     }
 
     /// The node of the stack's document that the comment `id` is on, if the document shows it, as

@@ -13,7 +13,11 @@ use ratatui::style::{Color, Style};
 use rstest::rstest;
 
 use super::{TestApp, support::*};
-use crate::{Event, Info, Notice, models::PathStep, view::panes::PaneModel};
+use crate::{
+    Event,
+    app::{Info, Notice, PathStep},
+    view::panes::PaneModel,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
@@ -37,7 +41,10 @@ async fn the_trunk_moves_past_the_selected_commit_while_the_agent_writes() {
     let mut app = TestApp::launch(repo.root()).await;
 
     // The start selects the oldest of the six commits, where the review starts.
-    assert_eq!(app.selection().head.commit(), Some(&commits[1].change_id()));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&commits[1].change_id())
+    );
 
     // The agent writes a file, and the trunk moves up to the fourth commit, as after a merge of the older commits.
     repo.write("new.rs", "fn new() {}\n");
@@ -262,10 +269,7 @@ async fn the_files_of_a_range_list_after_a_reload_between_two_ranges() {
         "<esc>", "l", "jj",
     ])
     .await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("o"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("o"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

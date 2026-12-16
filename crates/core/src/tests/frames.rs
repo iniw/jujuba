@@ -8,7 +8,7 @@ use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TIMEOUT, TestApp, split_keys, support::*};
-use crate::{Event, models::PathStep, view::panes::DiffBody};
+use crate::{Event, app::PathStep, view::panes::DiffBody};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn startup_selects_the_first_unreviewed_description_before_its_files_are_diffed() {
@@ -18,7 +18,7 @@ async fn startup_selects_the_first_unreviewed_description_before_its_files_are_d
     let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
     let deadline = Instant::now() + TIMEOUT;
     let mut diffs = Vec::new();
-    while app.selection().head.commit() != Some(&oldest) {
+    while app.head_path().commit.as_ref().map(|commit| &commit.id) != Some(&oldest) {
         let event = app
             .next_event(deadline)
             .await
@@ -34,7 +34,7 @@ async fn startup_selects_the_first_unreviewed_description_before_its_files_are_d
         app.handle(event);
     }
     app.settle().await;
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -79,10 +79,7 @@ async fn esc_and_q_dont_wait_for_the_files_of_the_selection() {
 
     // The files of every commit, whose listing the app doesn't take until the test settles.
     app.keys(["%lj<esc>"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("m"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("m"))]);
 
     app.keys_ahead("%ljq");
 
@@ -227,7 +224,7 @@ async fn a_key_never_draws_a_frame_less_complete_than_the_one_before(
         check(&mut app);
         app.settle_checking(&mut check).await;
         assert_eq!(
-            app.selection().head.after_commit(),
+            app.head_path().steps,
             [PathStep::File(RepoPath::new(format!("src/{text}")))]
         );
     }
@@ -466,18 +463,19 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
     let repo = rust_change("fn a() -> u32 { 1 }\n", "fn a() -> u32 { 2 }\n");
     let mut app = TestApp::launch(repo.root()).await;
     let before = panes(&mut app);
-    let selection = app.selection();
+    let selection = app.selection_state();
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
     let _held = app.reload_holding_diffs().await;
     app.keys_ahead("l");
     assert_eq!(panes(&mut app), before);
-    assert_ne!(app.selection(), selection);
+    assert_ne!(app.selection_state(), selection);
 
     app.keys_ahead("s");
     assert!(
         app.state()
-            .open_modes()
+            .modes()
+            .iter()
             .any(|mode| mode == Mode::Overlay(Overlay::Menu(Menu::Lists)))
     );
     app.keys_ahead("<esc>");
@@ -492,7 +490,7 @@ async fn the_statusline_and_the_menus_follow_the_keys_while_the_panes_hold() {
 async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
     let repo = rust_change("fn a() -> u32 { 1 }\n", "fn a() -> u32 { 2 }\n");
     let mut app = TestApp::launch(repo.root()).await;
-    let selection = app.selection();
+    let selection = app.selection_state();
 
     repo.write("src/new.rs", "fn new_file() -> u32 { 3 }\n");
     let _held = app.reload_holding_diffs().await;
@@ -500,7 +498,7 @@ async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
     app.mouse(MouseEventKind::Down(MouseButton::Left), position);
     app.mouse(MouseEventKind::Up(MouseButton::Left), position);
 
-    assert_eq!(app.selection(), selection);
+    assert_eq!(app.selection_state(), selection);
 }
 
 impl TestApp {

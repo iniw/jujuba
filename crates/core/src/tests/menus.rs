@@ -17,8 +17,8 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
     ])
     .await;
 
-    assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree]);
-    assert!(!app.selection().is_extending);
+    assert_eq!(app.state().modes().iter().collect_vec(), [Mode::Tree]);
+    assert!(!app.is_extending());
 }
 
 /// The `?` menu lists every key of the modes under it—grouped by category—even when a key is currently blocked (in

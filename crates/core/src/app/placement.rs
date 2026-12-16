@@ -589,12 +589,10 @@ impl CommitModel {
                 CommentTarget::Description { change, .. } if self.description().is_some() && self.change == *change => {
                     (0, Side::New)
                 }
-                CommentTarget::Text { path, side, .. } if range == (0..=last) => {
-                    match self.file_of(range, path) {
-                        Some(file) => (self.file_entry(file), *side),
-                        None => continue,
-                    }
-                }
+                CommentTarget::Text { path, side, .. } if range == (0..=last) => match self.file_of(range, path) {
+                    Some(file) => (self.file_entry(file), *side),
+                    None => continue,
+                },
                 CommentTarget::Commits
                 | CommentTarget::Description { .. }
                 | CommentTarget::File { .. }

@@ -7,7 +7,7 @@ use rstest::rstest;
 
 use super::{TestApp, support::*};
 use crate::{
-    models::PathStep,
+    app::PathStep,
     view::panes::{DiffItem, DiffSide, PaneModel, RowSides, SideLine},
 };
 
@@ -29,7 +29,7 @@ async fn side_by_side_the_lines_of_a_hunk_are_in_document_order() {
     ])
     .await;
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Search, Some(3), 6));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Search, Some(3), 6));
 
     app.keys([
         // Leave the search list, move to the removed `gamma` line, extend to the added `beta` line, and open in editor.
@@ -133,7 +133,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
     app.resize(width, 30);
     app.keys(["l", "j", "l"]).await;
     let before = app.screen().pane("Diff").rows;
-    let selection = app.selection();
+    let selection = app.selection_state();
 
     app.keys(["z", "llll", "<esc>"]).await;
     let screen = app.screen();
@@ -144,7 +144,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
             .any(|row| row.starts_with("  1┊") && row.contains("+abcdefghijkl")),
         "{screen}"
     );
-    assert_eq!(app.selection(), selection);
+    assert_eq!(app.selection_state(), selection);
 
     app.keys(["z", "hhhh", "<esc>"]).await;
     assert_eq!(app.screen().pane("Diff").rows, before);
@@ -152,7 +152,7 @@ async fn view_mode_scrolls_diff_text_without_moving_the_selection_or_gutters(#[c
     app.keys(["z", "L", "<esc>"]).await;
     let screen = app.screen();
     assert!(screen.contains("+efghijkl"), "{screen}");
-    assert_eq!(app.selection(), selection);
+    assert_eq!(app.selection_state(), selection);
 
     app.keys(["z", "H", "<esc>"]).await;
     assert_eq!(app.screen().pane("Diff").rows, before);
@@ -213,7 +213,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     // The selection goes through the lines: the removed line, then the added line on the same row, on its side.
     app.keys(["l", "j", "ll"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -225,7 +225,7 @@ async fn the_hunks_show_side_by_side_where_the_pane_is_wide_enough_until_space_v
     );
     app.keys(["j"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },

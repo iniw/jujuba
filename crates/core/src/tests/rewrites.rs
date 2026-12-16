@@ -9,7 +9,11 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Event, HunkRef, Info, ListItem, Notice, ReviewTarget, content::ShapeBody, models::PathStep};
+use crate::{
+    Event,
+    app::{Info, ListItem, Notice, PathStep, ReviewTarget, lists::HunkRef},
+    content::ShapeBody,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agent_writes_a_file_and_the_unchanged_hunks_stay_reviewed() {
@@ -211,7 +215,7 @@ async fn the_copies_of_a_divergent_change_keep_their_comments_and_their_unreview
     assert!(app.shown_comment_under("On the description.").is_none());
 
     app.keys(["sr"]).await;
-    let items = app.list().items().collect_vec();
+    let items = app.list().items.iter().collect_vec();
     let descriptions = items
         .iter()
         .filter(|item| {
@@ -378,7 +382,7 @@ async fn a_fold_leaves_a_file_with_an_unreviewed_step_unreviewed_until_jj_undo()
     ])
     .await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -442,7 +446,7 @@ async fn unmarking_a_hunk_that_a_fold_keeps_reviewed_unmarks_only_it() {
     ])
     .await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("lib.rs")),
             PathStep::Hunk { index: 0, count: 2 },
@@ -483,9 +487,12 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
     ])
     .await;
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(2), 3));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Comments, Some(2), 3)
+    );
     app.keys(["<enter>"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&alpha));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&alpha));
 
     // The list's place is on the comment of `alpha`, the last of three and the only one on the other branch.
     for (branch, expected_head, expected_len) in [("echo", Some(0), 1), ("charlie", Some(2), 3)] {
@@ -498,11 +505,11 @@ async fn a_move_to_another_branch_keeps_the_selection_and_the_list_place_on_a_sh
         })
         .await;
         app.settle().await;
-        assert_eq!(app.selection().head.commit(), Some(&alpha));
+        assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&alpha));
         app.keys(["sc"]).await;
         let list = app.list();
         assert_eq!(
-            (list.kind, list.head, list.len()),
+            (list.kind, list.head, list.items.len()),
             (ListKind::Comments, expected_head, expected_len)
         );
         app.keys(["<esc>"]).await;

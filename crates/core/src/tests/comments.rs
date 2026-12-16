@@ -10,8 +10,8 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Focused, Info, Notice, Pane, Warning, YankError,
-    models::PathStep,
+    YankError,
+    app::{Focused, Info, Notice, Pane, PathStep, Warning},
     view::panes::{DiffItem, FilesLine, PaneModel, RowSides, SideLine, StackLine},
 };
 
@@ -36,7 +36,7 @@ async fn s_c_percent_c_y_c_d_yanks_the_comments_as_markdown_and_clears_them() {
     );
     assert_eq!(app.comments().count(), 0);
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Comments, None, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -78,7 +78,7 @@ async fn ce_on_the_node_of_a_comment_edits_it_and_the_comments_list_yanks_and_de
     app.keys(["cd"]).await;
     let bodies = app.comments().map(|model| model.comment.body.as_ref()).collect_vec();
     assert_eq!(bodies, ["first"]);
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Comments);
 }
 
@@ -101,7 +101,7 @@ async fn ce_in_the_comments_list_edits_the_selected_comment() {
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
         ["first edited"]
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Comments);
 
     app.keys(["cyce", " again", "<enter>"]).await;
@@ -504,11 +504,11 @@ async fn repeated_cy_changes_nothing_after_the_first() {
         "sccy",
     ])
     .await;
-    let first_selection = app.selection();
+    let first_selection = app.selection_state();
     let first_header = {
         let list = app.list();
 
-        (list.kind, list.head, list.len())
+        (list.kind, list.head, list.items.len())
     };
 
     app.keys(["cycycy"]).await;
@@ -522,9 +522,9 @@ async fn repeated_cy_changes_nothing_after_the_first() {
         "{:?}",
         app.yanked()
     );
-    assert_eq!(app.selection(), first_selection);
+    assert_eq!(app.selection_state(), first_selection);
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), first_header);
+    assert_eq!((list.kind, list.head, list.items.len()), first_header);
     assert!(
         app.comments()
             .any(|model| model.comment.body.as_ref() == "On the file." && model.comment.yanked)
@@ -641,10 +641,7 @@ async fn cc_on_a_folder_writes_a_comment_on_it_that_survives_a_restart() {
         FilesLine::Comment { comment, .. } if comment.comment.body.as_ref() == "Split this module."
     );
     app.keys(["sc"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::Folder(RepoPath::new("src/a"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::Folder(RepoPath::new("src/a"))]);
     app.keys(["cy"]).await;
     assert!(
         app.yanked()
@@ -696,7 +693,7 @@ async fn one_comment_on_two_files_survives_restart_and_yanks_once(#[case] select
     assert_eq!(yanked.matches("Use the same default in both places.").count(), 1);
 
     // The selection can reach the comment from either path but the list has one item.
-    assert_eq!(app.list().len(), 1);
+    assert_eq!(app.list().items.len(), 1);
     app.keys(["cd"]).await;
     assert_eq!(app.comments().count(), 0);
     app.keys(["u"]).await;
@@ -732,7 +729,7 @@ async fn comment_chords_work_in_the_unreviewed_and_search_lists() {
 
     // In the unreviewed list, write, yank, and delete a comment on the selected hunk.
     app.keys(["sr", "j", "cc", "From unreviewed.", "<enter>"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Unreviewed);
     assert_eq!(
         app.comments().map(|model| model.comment.body.as_ref()).collect_vec(),
@@ -819,12 +816,12 @@ async fn cc_adds_multiple_comments_per_item_and_ce_edits_them_one_by_one() {
     // Saving 1/2 in a `ce` batch while extending ends extend mode even if 2/2 is cancelled with `esc`.
     app.keys(["<enter>vce", "!", "<enter><esc>"]).await;
     assert!(app.comment_editor().is_none());
-    assert!(!app.selection().is_extending);
+    assert!(!app.is_extending());
 
     // Submitting blank text on every comment in a `ce` batch saves nothing and keeps extend mode active.
     app.keys(["vce", "<c-a><c-k><enter>", "<c-a><c-k><enter>"]).await;
     assert!(app.comment_editor().is_none());
-    assert!(app.selection().is_extending);
+    assert!(app.is_extending());
     app.keys(["<esc>"]).await;
 }
 
@@ -840,7 +837,7 @@ async fn comment_chords_in_search_of_comments_act_on_matched_comments() {
 
     // Search the comments list for the second comment alone.
     app.keys(["sc/Second<enter>"]).await;
-    assert_eq!(app.list().len(), 1);
+    assert_eq!(app.list().items.len(), 1);
 
     // `ce` opens only the matched comment (not a 1/2 batch with "First note.").
     app.keys(["ce"]).await;

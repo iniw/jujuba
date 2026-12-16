@@ -9,7 +9,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Event, models::PathStep};
+use crate::{Event, app::PathStep};
 
 /// Whether the comments in view include an open, up-to-date text comment at `expected_path`:`expected_line`.
 fn comment_at(app: &TestApp, expected_path: &str, expected_line: u32) -> bool {
@@ -44,13 +44,13 @@ async fn a_comment_on_text_of_a_range_is_listed_after_a_restart() {
         "sc",
     ])
     .await;
-    assert_eq!(app.list().len(), 2);
+    assert_eq!(app.list().items.len(), 2);
     app.keys(["<esc>"]).await;
     let mut app = app.restart(repo.root(), state_dir.path()).await;
     app.keys(["sc"]).await;
     app.settle().await;
 
-    assert_eq!(app.list().len(), 2);
+    assert_eq!(app.list().items.len(), 2);
 }
 
 /// When a worker locates a comment in an older stack, and its answer arrives after the next stack, the app ignores the
@@ -302,7 +302,7 @@ async fn a_sent_comment_far_from_the_focus_finds_its_changed_lines_after_a_resta
     );
     let app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // The start selects the oldest commit, where the review starts, five commits from the comment's.
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 
     assert!(
         app.comments()
@@ -334,7 +334,7 @@ async fn a_comment_on_lines_of_the_combined_diff_anchors_to_the_version_shown_an
     app.wait_until_state(shows_inline).await;
     assert_eq!(app.shown_commit().map(|commit| commit.changes().len()), Some(2));
     assert_matches!(
-        app.selection().head.after_commit(),
+        app.head_path().steps.as_slice(),
         [
             PathStep::File(path),
             PathStep::Hunk { index: 1, count: 2 },
@@ -373,7 +373,7 @@ async fn a_comment_on_a_file_of_the_combined_diff_belongs_to_the_range() {
 
     // The middle commit, which changes `m`, alone.
     app.keys(["zg<esc>j"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&middle));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&middle));
     assert!(!shows_in_files(&app));
 
     // The comments list selects the comment's range.

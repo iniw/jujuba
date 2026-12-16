@@ -10,7 +10,8 @@ use rstest::rstest;
 
 use super::{TestApp, support::*};
 use crate::{
-    Emptied, Focused, HunkRef, Info, ListItem, Notice, Pane, ReviewTarget, models::PathStep, view::panes::PaneModel,
+    app::{Focused, Info, ListItem, Notice, Pane, PathStep, ReviewTarget, lists::HunkRef, notice::Emptied},
+    view::panes::PaneModel,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -27,14 +28,17 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     }
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 24));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(0), 24)
+    );
     app.press_checking_frames("r", &mut regressions).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c00.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -42,7 +46,10 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     );
     assert!(app.diff_shows_file("src/c00.rs"));
     assert!(app.diff_rows().iter().any(|line| line.text == "fn c00_0() {}"));
-    assert_eq!(app.selection().head.commit(), Some(&commit_00));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&commit_00)
+    );
 
     // `r` marks the item and shows the next one in its place: the description and then the hunk of the next newer
     // commit. `j` and `k` move between the items.
@@ -56,7 +63,7 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     ] {
         app.press_checking_frames(key, &mut regressions).await;
         assert_eq!(
-            app.selection().head.after_commit(),
+            app.head_path().steps,
             [expected, PathStep::Hunk { index: 0, count: 1 }],
             "after {key:?}"
         );
@@ -67,15 +74,18 @@ async fn the_unreviewed_list_shows_its_item_complete_in_every_pane_and_r_goes_th
     app.press_checking_frames("<enter>", &mut regressions).await;
     assert_eq!(app.diff_pane().frame().first, before_diff_first);
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c02.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Diff));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Diff));
     app.keys(["hhj"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&commit_01));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&commit_01)
+    );
 
     assert!(
         regressions.is_empty(),
@@ -92,7 +102,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
     // The hunk of the second commit, after the description and the hunk of the first and its own description.
     app.keys(["srjjj"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c01.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -105,7 +115,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
         .await;
     app.settle().await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c01.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -114,7 +124,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
 
     app.keys(["ze<esc>"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/new.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -122,7 +132,7 @@ async fn the_unreviewed_list_takes_new_hunks_in_review_order_and_keeps_its_item(
     );
     app.keys(["k"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c11.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -144,10 +154,10 @@ async fn a_list_without_items_opens(#[case] keys: &str, #[case] kind: ListKind) 
 
     let list = app.list();
     assert_eq!(
-        (list.kind, list.head, list.selected(), list.len(), list.is_open),
-        (kind, None, None, 0, true)
+        (list.kind, list.head, list.selected, list.items.len()),
+        (kind, None, Some(0..0), 0)
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
 }
 
 /// The panes show the item at the head of a list's cursor alone, and `r` marks every selected item, as `cy` and `cd`
@@ -159,24 +169,27 @@ async fn r_marks_the_selected_items_of_a_list_while_the_panes_show_its_head() {
 
     // The hunks of `a.rs` and `b.rs`, after the commit's description.
     app.keys(["srjvj"]).await;
-    let selection = app.selection();
+    let head = app.head_path();
     assert_eq!(
-        selection.head.after_commit(),
+        head.steps,
         [
             PathStep::File(RepoPath::new("b.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
-    assert_eq!(selection.anchor, selection.head);
-    assert_eq!(selection.position, selection.head);
+    assert_eq!(app.anchor_path(), head);
+    assert_eq!(app.position_path(), head);
     assert!(!app.diff_shows_file("a.rs") && app.diff_shows_file("b.rs"));
 
     app.keys(["r"]).await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(1), 2));
     assert_eq!(
-        app.selection().head.after_commit(),
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(1), 2)
+    );
+    assert_eq!(
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("c.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -198,7 +211,10 @@ async fn k_in_a_list_without_items_that_was_left_on_its_third_item_moves_nothing
     .await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, None, 0));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, None, 0)
+    );
 }
 
 /// A list under another list reads the items as they are when `esc` goes back to it, so `r` in the search list over the
@@ -216,9 +232,12 @@ async fn esc_returns_to_the_unreviewed_list_without_the_item_that_r_marked_in_th
     .await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(1), 2));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(1), 2)
+    );
     assert_matches!(
-        app.list().item(1),
+        app.list().items.get(1),
         Some(ListItem::Unreviewed {
             target: ReviewTarget::Hunk(HunkRef { path, .. }),
             ..
@@ -242,12 +261,15 @@ async fn cd_after_esc_deletes_the_comment_at_the_cursor_of_a_comments_list_whose
         .await;
     app.keys(["<esc>"]).await;
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(0), 1));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Comments, Some(0), 1)
+    );
 
     app.keys(["cd"]).await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Comments, None, 0));
 }
 
 /// The comments list counts the comments in view, which leave out a comment on a commit that left the stack, and `cd`
@@ -283,12 +305,12 @@ async fn the_comments_list_counts_and_deletes_the_comments_in_view() {
     app.keys(["sc"]).await;
 
     for count in [2, 1] {
-        assert_eq!(app.list().len(), count);
+        assert_eq!(app.list().items.len(), count);
         app.keys(["cd"]).await;
     }
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Comments, None, 0));
 }
 
 /// `u` in a list that opened over another list opens the list of the undone action alone, whose cursor then takes the
@@ -299,7 +321,7 @@ async fn u_in_a_list_over_another_list_leaves_the_keys_to_the_list_of_the_undone
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljll", "cc", "Keep me.", "<enter>", "srsccduj"]).await;
 
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Comments);
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("list"))));
 }
@@ -313,7 +335,10 @@ async fn u_after_r_on_several_items_of_a_list_selects_them_again() {
     app.keys(["srvjrur"]).await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 1));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(0), 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -325,7 +350,8 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     app.keys(["sr"]).await;
     let places = app
         .list()
-        .items()
+        .items
+        .iter()
         .map(|item| match item {
             ListItem::Unreviewed {
                 target: ReviewTarget::Description(_),
@@ -340,7 +366,7 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
         .collect_vec();
     assert_eq!(places, ["description", "src/lib.rs", "description", "src/c.rs"]);
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
@@ -355,14 +381,17 @@ async fn the_unreviewed_list_shows_each_commit_s_description_then_file_hunks() {
     app.keys(["srr"]).await;
     assert_eq!(app.commit_progress("first: add b"), Some(Progress::known(1, 2)));
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 3));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(0), 3)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -383,12 +412,15 @@ async fn a_rewritten_description_returns_to_the_unreviewed_list() {
 
     app.keys(["sr"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     assert_eq!(app.commit_progress("two files, described"), Some(Progress::known(2, 3)));
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 1));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(0), 1)
+    );
 }
 
 /// The wheel does what `j` and `k` do, so with a list open it moves the list's cursor.
@@ -443,20 +475,20 @@ async fn esc_in_the_last_list_goes_to_the_item_s_pane_and_keeps_the_item_selecte
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["l", "sr", "j"]).await;
-    let item = app.selection();
+    let item = app.selection_state();
+    let item_position = app.position_path();
 
     app.keys(["<esc>"]).await;
 
-    let after = app.selection();
     assert_eq!(
-        (after.focused, &after.position),
-        (Focused::Pane(Pane::Diff), &item.position)
+        (app.focused(), app.position_path()),
+        (Focused::Pane(Pane::Diff), item_position)
     );
     let list = app.list();
-    assert_eq!((list.kind, list.is_open), (ListKind::Unreviewed, false));
+    assert_eq!((list.kind, list.selected.is_some()), (ListKind::Unreviewed, false));
 
     app.keys(["sr"]).await;
-    assert_eq!(app.selection(), item);
+    assert_eq!(app.selection_state(), item);
 }
 
 /// A list over another list of its kind moves the place that both share, and `esc` back to the outer list leaves it on
@@ -468,9 +500,9 @@ async fn esc_to_an_outer_list_of_the_same_kind_selects_only_the_item_at_its_plac
 
     app.keys(["sr", "sc", "sr", "jj", "<esc>", "<esc>"]).await;
 
-    assert_eq!(app.list().selected(), Some(2..3));
+    assert_eq!(app.list().selected, Some(2..3));
     app.keys(["r"]).await;
-    assert_eq!(app.list().len(), 3);
+    assert_eq!(app.list().items.len(), 3);
 }
 
 /// A list that opened without items selects its first item when the item arrives.
@@ -479,14 +511,14 @@ async fn a_list_that_opened_without_items_selects_the_first_item_that_arrives() 
     let repo = one_file("a.rs", "fn a() {}\n");
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["r", "sr"]).await;
-    assert_eq!(app.list().len(), 0);
+    assert_eq!(app.list().items.len(), 0);
 
     repo.write("b.rs", "fn b() {}\n");
-    app.wait_until_state(|app| !app.list().is_empty()).await;
+    app.wait_until_state(|app| !app.list().items.is_empty()).await;
     app.settle().await;
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("b.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -508,7 +540,7 @@ async fn the_comments_list_survives_the_stack_shrinking_past_a_commented_commit(
 
     // Comment on the file in `first` (stack index 1) and open the comments list on it.
     app.keys(["ljl", "cc", "On a.", "<enter>", "sc"]).await;
-    assert_eq!(app.list().len(), 1);
+    assert_eq!(app.list().items.len(), 1);
 
     // Move the working copy onto trunk, shrinking the stack from 2 commits to 1 (`jj new main`).
     let on_trunk = repo.commit(&[&trunk], "fresh", &[]);
@@ -517,13 +549,13 @@ async fn the_comments_list_survives_the_stack_shrinking_past_a_commented_commit(
     app.settle().await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, None, 0));
+    assert_eq!((list.kind, list.head, list.items.len()), (ListKind::Comments, None, 0));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Comments))));
 
     // Return to the two-commit stack so the comment is back at index 1, then edit `first` and abandon `second` so
     // `first` shifts to index 0 of a 1-commit stack while the comments list is still open.
     repo.edit(&second);
-    app.wait_until_state(|app| app.list().len() == 1).await;
+    app.wait_until_state(|app| app.list().items.len() == 1).await;
     app.settle().await;
 
     repo.edit(&first);
@@ -532,6 +564,12 @@ async fn the_comments_list_survives_the_stack_shrinking_past_a_commented_commit(
     app.settle().await;
 
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Comments, Some(0), 1));
-    assert_eq!(app.selection().head.commit(), Some(&first.change_id()));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Comments, Some(0), 1)
+    );
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&first.change_id())
+    );
 }

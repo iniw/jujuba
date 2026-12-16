@@ -19,7 +19,7 @@
 //!                               │   ▲                                    │
 //!                               │   └────────────── Event ───────────────┘
 //!                               ▼                                        │
-//!                      app::models (domain)                              ▼
+//!                    app state / projections                             ▼
 //!                               │                                 SQLite store
 //!                               ▼                           (user review data only)
 //!                 view::panes + view::draw + ViewState
@@ -54,16 +54,16 @@
 //! `crates/core/benches/` guard those bounds.
 //!
 //! Fourth, the UI is treated strictly as data. [`App`] owns all state and derived domain data; every action operates on
-//! that data rather than on widgets. [`view::draw`] projects [`App`] through [`app::models`] and [`view::panes`]. The
-//! view owns layout, glyphs, styles, column caches and labels, keeping elements from jumping as the user moves around
-//! (see [`view`]). State that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in
-//! [`view::ViewState`]. Nothing in [`app`] depends on [`view`].
+//! that data rather than on widgets. [`view::draw`] projects [`App`] through its domain projections and lazy
+//! [`view::panes`]. The view owns layout, glyphs, styles, column caches and labels, keeping elements from jumping as
+//! the user moves around (see [`view`]). State that only affects rendering, such as [`view::Hold`] or
+//! [`view::SideScrolls`], lives in [`view::ViewState`]. Nothing in [`app`] depends on [`view`].
 //!
 //! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and the test
 //! harness (`TestApp`) drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test
-//! suite cleanly. Behaviour tests drive `TestApp` and assert on [`app::models`], while appearance tests snapshot
-//! rendered frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see
-//! `tests`).
+//! suite cleanly. Behaviour tests drive `TestApp` and assert on the same domain projections that [`view`] renders
+//! (`PanelList`, `ShownComment`, `SearchProgress`, `SelectionPath`, `Selection`), while appearance tests snapshot rendered
+//! frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see `tests`).
 
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
@@ -80,14 +80,6 @@ pub use crate::{
     app::{EditorError, ErrorChain, Event, YankError},
     content::SizeLimits,
     runtime::{Clock, Shutdown},
-};
-#[cfg(test)]
-use crate::{
-    app::{
-        Emptied, EvolutionPlace, Focused, HunkRef, Info, ListItem, Notice, OpenInEditorError, Pane, ReviewTarget,
-        Unavailability, Warning, models,
-    },
-    commits::FileStatus,
 };
 
 mod app;
@@ -280,12 +272,6 @@ impl<B: Backend> Session<B> {
         }
 
         Ok(())
-    }
-
-    /// The app's state as of the last event, whose derived data is up to date as of the last frame.
-    #[cfg(test)]
-    pub(crate) fn app(&self) -> &App {
-        &self.app
     }
 
     /// The terminal, for example to read the screen in a test.

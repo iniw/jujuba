@@ -4,7 +4,7 @@ use jujuba_keymap::{Key, ListKind};
 use jujuba_model::RepoPath;
 
 use super::{TestApp, support::*};
-use crate::{Focused, Info, Notice, OpenInEditorError, Pane, Unavailability, Warning, models::PathStep};
+use crate::app::{Focused, Info, Notice, OpenInEditorError, Pane, PathStep, Warning, availability::Unavailability};
 
 /// The statusline says why a blocked key doesn't apply, silently ignores boundary no-ops, and tells the user when a key
 /// isn't mapped (with a pointer to `?` unless a panel already lists its keys).
@@ -29,7 +29,7 @@ async fn a_key_that_doesnt_apply_says_why() {
     // Both commits, then the first hunk of their file `f`.
     app.keys(["zg<esc>vj<esc>ll"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: 0, count: 2 },
@@ -66,14 +66,14 @@ async fn a_key_that_doesnt_apply_says_why() {
         app.notice(),
         Some(Notice::Warning(Warning::Unavailable(Unavailability::InList)))
     );
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Search);
 
     // `/` inside the search list opens a fresh search prompt in the same scope.
     app.keys(["/l2<enter>"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Search);
-    assert!(!app.list().is_empty());
+    assert!(!app.list().items.is_empty());
 }
 
 /// A notice shows until a notice of its level or a higher one replaces it: a warning replaces an info, and an info

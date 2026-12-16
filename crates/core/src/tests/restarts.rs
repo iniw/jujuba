@@ -8,7 +8,10 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
-use crate::{Event, Focused, Notice, Options, Pane, ReviewRange, models::PathStep};
+use crate::{
+    Event, Options, ReviewRange,
+    app::{Focused, Notice, Pane, PathStep},
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn marks_and_comments_survive_a_restart() {
@@ -88,7 +91,10 @@ async fn r_marks_in_memory_when_the_store_failed_to_open(#[case] stack_first: bo
 
     assert_eq!(app.review_progress(), Progress::known(2, 2));
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, None, 0));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, None, 0)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -101,16 +107,19 @@ async fn a_start_selects_the_commit_of_the_first_unreviewed_item() {
 
     // The stack pane has the focus, on the oldest commit, whose description comes first in review order, rather than
     // on the newest commit. The unreviewed list doesn't open, but its place is that description.
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Stack));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
     let list = app.list();
-    assert_eq!((list.kind, list.head, list.len()), (ListKind::Unreviewed, Some(0), 4));
+    assert_eq!(
+        (list.kind, list.head, list.items.len()),
+        (ListKind::Unreviewed, Some(0), 4)
+    );
 
     app.keys(["sr"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 }
@@ -125,12 +134,12 @@ async fn a_restart_starts_on_the_commit_of_the_first_item_left_to_review() {
     let mut app = TestApp::launch_in(repo.root(), state_dir.path()).await;
     // Mark the oldest commit, which moves to the middle one, and select the oldest again.
     app.keys(["r", "j"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 
     let app = app.restart(repo.root(), state_dir.path()).await;
 
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Stack));
-    assert_eq!(app.selection().head.commit(), Some(&middle));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Stack));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&middle));
 }
 
 /// The progress of a commit that jj squashed reviewed commits into is known only once the app found the squash and
@@ -151,7 +160,10 @@ async fn a_start_after_a_squash_of_reviewed_commits_selects_the_commit_left_to_r
     let app = TestApp::launch_in(repo.root(), state_dir.path()).await;
 
     assert_eq!(app.review_progress(), Progress::known(4, 5));
-    assert_eq!(app.selection().head.commit(), Some(&working_copy));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&working_copy)
+    );
 }
 
 /// The user's first key ends the start, also before the first unreviewed item is known, so that the start never
@@ -169,7 +181,7 @@ async fn a_key_before_the_first_unreviewed_item_is_known_ends_the_start() {
             |event| matches!(event, Event::ChangesLoaded(_)),
         )
         .await;
-    assert_eq!(app.selection().head.commit(), Some(&newest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&newest));
 
     // `l` enters the newest commit.
     app.keys_ahead("l");
@@ -178,8 +190,8 @@ async fn a_key_before_the_first_unreviewed_item_is_known_ends_the_start() {
     }
     app.settle().await;
 
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Files));
-    assert_eq!(app.selection().head.commit(), Some(&newest));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Files));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&newest));
 }
 
 /// A key before the stack shows ends the start too, so a list that the user opens then keeps its item selected.
@@ -190,9 +202,9 @@ async fn a_list_opened_before_the_stack_shows_selects_its_item() {
     let mut app = TestApp::start(TestApp::options(repo.root(), state_dir.path()));
     app.keys(["sr"]).await;
 
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 }

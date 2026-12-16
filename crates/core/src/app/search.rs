@@ -27,8 +27,9 @@ use std::{
 
 use crossterm::event::{KeyCode, KeyEvent};
 use itertools::Either;
+use jujuba_diff::RowKind;
 use jujuba_keymap::ListKind;
-use jujuba_model::{HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 use jujuba_outline::{Folds, Level, Node, Part, SelectionKeys, Step};
 use jujuba_repo::EntryId;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
@@ -384,6 +385,102 @@ pub struct SearchMatch {
 
     /// The rank of the match, higher for a better fuzzy match, and 0 for a regex.
     pub(crate) score: u32,
+}
+
+/// The commit or range of commits that a [`SearchTarget`] belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchCommit<'a> {
+    /// A single commit.
+    One(&'a ChangeId),
+
+    /// A combined range of commits from `oldest` to `newest`.
+    Range { oldest: &'a ChangeId, newest: &'a ChangeId },
+}
+
+/// What a match of a search points to, in the search's document or list.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SearchTarget<'a> {
+    /// A match inside a row of another list.
+    ListItem(&'a ListItem),
+
+    /// A line of a commit's description.
+    Description {
+        commit: Option<SearchCommit<'a>>,
+        text: &'a str,
+    },
+
+    /// A file path.
+    Path {
+        commit: Option<SearchCommit<'a>>,
+        path: &'a RepoPath,
+    },
+
+    /// A folder path.
+    Folder {
+        commit: Option<SearchCommit<'a>>,
+        path: &'a RepoPath,
+    },
+
+    /// A line of a file's diff.
+    Diff {
+        commit: Option<SearchCommit<'a>>,
+        path: &'a RepoPath,
+
+        /// The diff row's kind and text when the search's document still holds the matched file and its diff text is
+        /// loaded.
+        row: Option<(RowKind, &'a str)>,
+    },
+}
+
+impl<'a> SearchTarget<'a> {
+    /// Resolves `found` in `app`'s last search, returning `None` if the match's source is gone.
+    pub fn resolve(app: &'a App, found: &SearchMatch) -> Option<Self> {
+        let document = app.search_document();
+        // A match names its commit by its index, and the matches before a reload stay until the new ones arrive, so
+        // the document may have no commit at the index.
+        let commit_of = |index: usize| {
+            let model = document?.commits.get(index)?;
+
+            Some(match model.changes() {
+                [newest, .., oldest] => SearchCommit::Range { oldest, newest },
+                _ => SearchCommit::One(&model.change),
+            })
+        };
+
+        match app.match_source(found)? {
+            Source::Item { item, .. } => Some(Self::ListItem(item)),
+            Source::Description { entry, text } => Some(Self::Description {
+                commit: commit_of(entry.commit as usize),
+                text: text.lines().nth(found.line as usize).unwrap_or_default(),
+            }),
+            Source::Path { entry, path } => Some(Self::Path {
+                commit: commit_of(entry.commit as usize),
+                path,
+            }),
+            Source::Folder { commit, key } => Some(Self::Folder {
+                commit: commit_of(*commit as usize),
+                path: key,
+            }),
+            Source::Diff { entry, key, path } => {
+                let commit = entry.commit as usize;
+                let row = document
+                    .and_then(|document| document.commits.get(commit))
+                    .and_then(|model| match model.entry(entry.entry? as usize)? {
+                        Entry::File(file) if file.path == *path && file.shown_key() == key => Some(file),
+                        _ => None,
+                    })
+                    .and_then(|file| file.full.as_ref()?.text.as_ref())
+                    .and_then(|text| text.diff.hunk(found.hunk as usize)?.row(found.line as usize))
+                    .map(|row| (row.kind, row.text));
+
+                Some(Self::Diff {
+                    commit: commit_of(commit),
+                    path,
+                    row,
+                })
+            }
+        }
+    }
 }
 
 /// The matches that a worker found so far for a search, as the app keeps them, so that the worker builds them and the
@@ -921,7 +1018,7 @@ impl App {
     }
 
     /// The document of the last search, if the app has it.
-    pub(crate) fn search_document(&self) -> Option<&Document> {
+    pub(super) fn search_document(&self) -> Option<&Document> {
         self.document_with_key(self.search.as_ref()?.sources.document.as_ref()?)
     }
 

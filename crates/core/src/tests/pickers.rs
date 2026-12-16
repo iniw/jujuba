@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Focused, Options, Pane, ReviewRange,
-    app::{PickerRow, PickerState},
+    Options, ReviewRange,
+    app::{Focused, Pane, PickerRow, PickerState},
     commits::CommitModel,
     view::panes::{PaneModel, RangeLabel},
 };
@@ -81,7 +81,7 @@ async fn enter_in_the_head_picker_before_the_revset_resolves_picks_it_once_it_re
 
     // The picker is closed, so the keys reach the tree rather than a query.
     app.keys(["sr"]).await;
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::List));
+    assert_eq!(app.focused(), Focused::Pane(Pane::List));
     assert_eq!(app.list().kind, ListKind::Unreviewed);
 }
 
@@ -92,7 +92,7 @@ async fn a_switch_from_the_oldest_commit_of_a_long_stack_shows_the_short_stack()
     let mut app = TestApp::launch(repo.root()).await;
 
     // The start selects the oldest of the six commits, where the review starts.
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 
     app.keys([" w", "oth", "<enter>"]).await;
 

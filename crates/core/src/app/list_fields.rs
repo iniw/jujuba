@@ -8,7 +8,7 @@ use jujuba_model::{ChangeId, RepoPath, Side};
 use jujuba_review::{Comment, CommentTarget};
 
 use crate::{
-    app::{App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchMatch, models::SearchTarget},
+    app::{App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchCommit, SearchMatch, SearchTarget, ShownComment},
     commits::CommitModel,
 };
 
@@ -132,8 +132,8 @@ fn push_joined(out: &mut String, first: &mut bool, text: &str) {
 fn visit_item_fields(app: &App, item: &ListItem, emit: &mut impl FnMut(ListField, &str)) {
     match item {
         ListItem::Comment(id) => {
-            if let Some(comment) = app.comments().get(*id) {
-                visit_comment_fields(app, comment, emit);
+            if let Some(shown) = app.comments().shown(*id) {
+                visit_comment_fields(app, shown, emit);
             }
         }
         ListItem::Unreviewed { commit, target } => visit_unreviewed_fields(app, *commit, target, emit),
@@ -161,7 +161,8 @@ fn visit_unreviewed_fields(app: &App, commit: usize, target: &ReviewTarget, emit
     }
 }
 
-fn visit_comment_fields(app: &App, comment: &Comment, emit: &mut impl FnMut(ListField, &str)) {
+fn visit_comment_fields(app: &App, shown: ShownComment<'_>, emit: &mut impl FnMut(ListField, &str)) {
+    let comment = shown.comment;
     let commits = &comment.commits;
 
     if commits.is_one() {
@@ -183,7 +184,7 @@ fn visit_comment_fields(app: &App, comment: &Comment, emit: &mut impl FnMut(List
     }
 
     emit(ListField::Status, if comment.yanked { "yanked" } else { "open" });
-    if app.comment_outdated_count(comment.id) > 0 {
+    if shown.outdated_count > 0 {
         emit(ListField::Outdated, "outdated");
     }
 
@@ -200,29 +201,24 @@ fn visit_search_match_fields(app: &App, found: &SearchMatch, emit: &mut impl FnM
         return;
     };
 
-    let document = app.search_document();
-    let emit_commit = |commit: usize, emit: &mut dyn FnMut(ListField, &str)| {
-        let Some(model) = document.and_then(|document| document.commits.get(commit)) else {
-            return;
-        };
-        match model.changes() {
-            [newest, .., oldest] => {
-                emit(
-                    ListField::CommitOldest,
-                    short_change_id(oldest, app.commit_model(oldest)),
-                );
-                emit(
-                    ListField::CommitNewest,
-                    short_change_id(newest, app.commit_model(newest)),
-                );
-            }
-            _ => {
-                emit(
-                    ListField::CommitOldest,
-                    short_change_id(&model.change, app.commit_model(&model.change)),
-                );
-            }
+    let emit_commit = |commit: Option<SearchCommit<'_>>, emit: &mut dyn FnMut(ListField, &str)| match commit {
+        Some(SearchCommit::Range { oldest, newest }) => {
+            emit(
+                ListField::CommitOldest,
+                short_change_id(oldest, app.commit_model(oldest)),
+            );
+            emit(
+                ListField::CommitNewest,
+                short_change_id(newest, app.commit_model(newest)),
+            );
         }
+        Some(SearchCommit::One(change)) => {
+            emit(
+                ListField::CommitOldest,
+                short_change_id(change, app.commit_model(change)),
+            );
+        }
+        None => {}
     };
 
     match target {

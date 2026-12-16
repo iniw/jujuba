@@ -7,7 +7,7 @@ use std::{borrow::Cow, collections::HashMap, iter, ops::Range};
 use itertools::Itertools as _;
 use jujuba_keymap::ListKind;
 use jujuba_model::{ChangeId, RepoPath};
-use jujuba_review::{Comment, CommentTarget};
+use jujuba_review::CommentTarget;
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -18,9 +18,8 @@ use unicode_width::UnicodeWidthStr as _;
 
 use crate::{
     app::{
-        App, ListField, ListItem, ListItems, ListSearchFields, Pane, ReviewTarget, SearchMatch, SearchProgress,
-        comment_place, diff_match_place_and_text,
-        models::{ListModel, SearchTarget},
+        App, ListField, ListItem, ListSearchFields, Pane, PanelList, ReviewTarget, SearchCommit, SearchMatch,
+        SearchProgress, SearchTarget, ShownComment, comment_place, diff_match_place_and_text,
     },
     commits::{CommitModel, DiffKey, Revision},
     view::{
@@ -87,7 +86,7 @@ impl ListColumns {
         }
 
         let items = app.list_items(kind);
-        self.columns = Columns::of((0..items.len()).filter_map(|index| ListRow::at(app, items, index)));
+        self.columns = Columns::of(items.iter().map(|item| ListRow::of(app, &item, FieldMatches::NONE)));
         self.content = Some(content);
     }
 
@@ -193,10 +192,10 @@ pub(super) fn draw_list_panel(
         return 0;
     }
 
-    let model = ListModel::new(app);
-    let list = model.panel_list();
+    let list = app.panel_list();
+    let len = list.items.len();
     // The first column doesn't scroll sideways, and takes at most half of the panel.
-    let gutter_width = if model.is_empty() {
+    let gutter_width = if len == 0 {
         0
     } else {
         columns_cache.update(app);
@@ -205,15 +204,15 @@ pub(super) fn draw_list_panel(
             .unwrap_or(u16::MAX)
             .min(app.panes().body(Pane::List).width / 2)
     };
-    let panel_frame = PaneFrame::new(app, Pane::List, gutter_width, model.head.map(|index| index as u32));
+    let panel_frame = PaneFrame::new(app, Pane::List, gutter_width, list.head.map(|index| index as u32));
     let border = theme::pane_border(panel_frame.is_focused, panel_frame.is_extending);
-    let body = draw_pane_border(frame, area, header_fields(&model), border);
+    let body = draw_pane_border(frame, area, header_fields(app, &list), border);
 
-    if model.is_empty() {
-        let empty = match model.kind {
+    if len == 0 {
+        let empty = match list.kind {
             ListKind::Comments => "No comments",
             ListKind::Unreviewed => "Everything is reviewed",
-            ListKind::Search if model.query.is_none() => "No search yet",
+            ListKind::Search if app.search_query().is_none() => "No search yet",
             ListKind::Search => "No matches",
         };
         text::write(frame.buffer_mut(), body, empty, |_| theme::DIM);
@@ -221,7 +220,7 @@ pub(super) fn draw_list_panel(
     }
 
     Scrollbar {
-        count: model.len() as u32,
+        count: len as u32,
         first: panel_frame.first,
         mark: panel_frame.position_line,
     }
@@ -255,7 +254,7 @@ pub(super) fn draw_list_panel(
 
         if is_selected {
             buffer.set_style(row, theme::SELECTED);
-        } else if !model.is_open && is_head {
+        } else if list.selected.is_none() && is_head {
             buffer.set_style(row, REMEMBERED);
         }
 
@@ -340,7 +339,7 @@ fn widths_after_gutter(columns: &Columns, width: usize) -> Vec<Option<usize>> {
 
 /// Formats the search list's head position among `progress`'s matches, `"searching…"` while the search takes a while,
 /// or `None` until the first matches arrive. A `+` after the count says that the search stopped at its limit.
-pub fn search_place(progress: SearchProgress<'_>, head: Option<usize>) -> Option<String> {
+fn search_place(progress: SearchProgress<'_>, head: Option<usize>) -> Option<String> {
     if progress.is_slow {
         return Some("searching…".to_owned());
     }
@@ -359,28 +358,28 @@ pub fn search_place(progress: SearchProgress<'_>, head: Option<usize>) -> Option
 }
 
 /// The fields of the panel's header: the list's name, what it lists, and the place of its head among its items.
-fn header_fields(model: &ListModel<'_>) -> Vec<Field> {
-    let len = model.len();
+fn header_fields(app: &App, list: &PanelList<'_>) -> Vec<Field> {
+    let len = list.items.len();
     // The place counts the items from 1, so a list without items is at 0.
     let position = Field::place(
-        format!("{}/{len}", model.head.map_or(0, |head| head + 1)),
+        format!("{}/{len}", list.head.map_or(0, |head| head + 1)),
         Style::new(),
         len,
     );
 
-    match model.kind {
+    match list.kind {
         ListKind::Comments => vec![Field::name("Comments"), position],
         ListKind::Unreviewed => vec![Field::name("Unreviewed"), position],
         ListKind::Search => {
             let mut fields = vec![Field::name("Search")];
 
-            if let Some(query) = model.query {
+            if let Some(query) = app.search_query() {
                 fields.push(Field::text(Kind::Subject, format!("{} \"{}\"", query.kind, query.text)));
             }
 
-            let place = model
-                .search_progress
-                .and_then(|progress| search_place(progress, model.head));
+            let place = app
+                .search_progress()
+                .and_then(|progress| search_place(progress, list.head));
 
             fields.push(place.map_or(position, |place| Field::place(place, Style::new(), len)));
 
@@ -420,18 +419,12 @@ struct ListRow {
 }
 
 impl ListRow {
-    /// The row of the item at `index`, with empty cells for an item that is gone.
-    fn at(app: &App, items: ListItems<'_>, index: usize) -> Option<Self> {
-        let item = items.get(index)?;
-        Some(Self::of(app, &item, FieldMatches::NONE))
-    }
-
     fn of(app: &App, item: &ListItem, matches: FieldMatches<'_>) -> Self {
         let cells = match item {
             ListItem::Comment(id) => app
                 .comments()
-                .get(*id)
-                .map_or_else(Vec::new, |comment| Self::comment_cells(app, comment, matches)),
+                .shown(*id)
+                .map_or_else(Vec::new, |shown| Self::comment_cells(app, shown, matches)),
             ListItem::Unreviewed { commit, target } => Self::unreviewed(app, *commit, target, matches).cells,
             ListItem::Match(found) => Self::match_cells(app, found, matches),
         };
@@ -459,15 +452,16 @@ impl ListRow {
 
     /// The cells of a comment: its commits, its status, its place, and its first line. A range of several commits
     /// shows as the change IDs of its ends, such as `lwrp..ypyp`.
-    fn comment_cells(app: &App, comment: &Comment, matches: FieldMatches<'_>) -> Vec<ListCell> {
+    fn comment_cells(app: &App, shown: ShownComment<'_>, matches: FieldMatches<'_>) -> Vec<ListCell> {
+        let comment = shown.comment;
         let commits = &comment.commits;
         let place = comment_place(comment);
         let state = if comment.yanked { "yanked" } else { "open" };
-        let outdated = app.comment_outdated_count(comment.id);
-        let state_part = match (outdated, comment.yanked) {
-            (0, true) => ListPart::Secondary,
-            (0, false) => ListPart::Open,
-            (_, _) => ListPart::Outdated,
+        let outdated = shown.outdated_count;
+        let state_part = match (shown.is_outdated(), comment.yanked) {
+            (false, true) => ListPart::Secondary,
+            (false, false) => ListPart::Open,
+            (true, _) => ListPart::Outdated,
         };
         let mut state_pieces = Vec::with_capacity(if outdated > 0 { 3 } else { 1 });
         push_field_piece(
@@ -530,22 +524,12 @@ impl ListRow {
             return Vec::new();
         };
 
-        let document = app.search_document();
-        // A match names its commit by its index, and the matches before a reload stay until the new ones arrive, so
-        // the document may have no commit at the index.
-        let commit = |commit: usize| {
-            document.and_then(|document| document.commits.get(commit)).map_or_else(
-                || ListCell::new([]),
-                |model| match model.changes() {
-                    [newest, .., oldest] => ListCell::range_highlighted(app, oldest, newest, matches),
-                    _ => ListCell::commit_highlighted(
-                        &model.change,
-                        app.commit_model(&model.change),
-                        matches,
-                        ListField::CommitOldest,
-                    ),
-                },
-            )
+        let commit = |commit: Option<SearchCommit<'_>>| match commit {
+            Some(SearchCommit::Range { oldest, newest }) => ListCell::range_highlighted(app, oldest, newest, matches),
+            Some(SearchCommit::One(change)) => {
+                ListCell::commit_highlighted(change, app.commit_model(change), matches, ListField::CommitOldest)
+            }
+            None => ListCell::new([]),
         };
         let (commit, place, text): (_, Cow<'static, str>, _) = match target {
             SearchTarget::ListItem(item) => {
@@ -558,16 +542,18 @@ impl ListRow {
 
                 return Self::of_with_item_matches(app, item, &found.ranges).cells;
             }
-            SearchTarget::Description { commit: index, text } => (commit(index), "description".into(), text.to_owned()),
-            SearchTarget::Path { commit: index, path } => (commit(index), "path".into(), path.to_string()),
-            SearchTarget::Folder { commit: index, path } => (commit(index), "folder".into(), format!("{path}/")),
+            SearchTarget::Description { commit: target, text } => {
+                (commit(target), "description".into(), text.to_owned())
+            }
+            SearchTarget::Path { commit: target, path } => (commit(target), "path".into(), path.to_string()),
+            SearchTarget::Folder { commit: target, path } => (commit(target), "folder".into(), format!("{path}/")),
             SearchTarget::Diff {
-                commit: index,
+                commit: target,
                 path,
                 row,
             } => {
                 let (place, text) = diff_match_place_and_text(path, row);
-                (commit(index), place.into(), text.to_owned())
+                (commit(target), place.into(), text.to_owned())
             }
         };
 

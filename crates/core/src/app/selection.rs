@@ -29,8 +29,10 @@
 use std::{borrow::Cow, mem, ops::RangeInclusive};
 
 use itertools::{Either, Itertools as _};
-use jujuba_model::{ChangeId, HunkId};
-use jujuba_outline::{Folder, Folds, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within};
+use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{
+    EntryKey, Folder, Folds, Key, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within,
+};
 use jujuba_repo::{EntryId, Parent};
 use jujuba_review::ChangeRange;
 
@@ -38,6 +40,48 @@ use crate::{
     app::{App, Document, DocumentKey, Loading, document::Window, documents::ListedDocument, stack::StackModel},
     commits::{CombinedFile, DiffState, HunkCommits},
 };
+
+/// The path from a commit of the document down to a node or a folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelectionPath {
+    /// The commit, or the newest commit of a range of several commits, whose combined diff the panes show.
+    pub commit: Option<CommitStep>,
+
+    /// The steps inside the commit down to the target node or folder.
+    pub steps: Vec<PathStep>,
+}
+
+/// The commit step at the start of a [`SelectionPath`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitStep {
+    pub id: ChangeId,
+    pub prefix_len: usize,
+}
+
+/// A step inside a commit along a [`SelectionPath`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PathStep {
+    Description,
+    File(RepoPath),
+
+    /// The folder of the directory at this path.
+    Folder(RepoPath),
+
+    /// The hunk at `index` of the `count` hunks of its entry.
+    Hunk {
+        index: usize,
+        count: usize,
+    },
+
+    /// The line numbered `number` on `side` of a file's diff, or among the lines of a description.
+    Line {
+        side: Side,
+        number: LineNumber,
+    },
+
+    /// The token at this index of its line.
+    Token(usize),
+}
 
 /// The one selection.
 #[derive(Clone, Debug, PartialEq)]
@@ -226,7 +270,7 @@ pub(crate) enum Depth {
 /// [`carry`](Self::carry) makes it again for a new stack. Its indices belong to the stack that made it, which its
 /// accessors check.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CommitRange {
+pub struct CommitRange {
     anchor: ChangeId,
     head: ChangeId,
     anchor_index: usize,
@@ -266,11 +310,6 @@ impl CommitRange {
         Some(Self::between(stack, stack.index_of(anchor)?, stack.index_of(head)?))
     }
 
-    /// The changes of the anchor and the head.
-    pub(crate) fn ends(&self) -> (&ChangeId, &ChangeId) {
-        (&self.anchor, &self.head)
-    }
-
     /// The indices of the commits in `stack`, the stack that the range belongs to.
     pub(super) fn indices(&self, stack: &StackModel) -> RangeInclusive<usize> {
         self.check(stack);
@@ -304,6 +343,11 @@ impl CommitRange {
     /// The change of the end that the movements move.
     pub(crate) fn head(&self) -> &ChangeId {
         &self.head
+    }
+
+    /// The changes of the anchor and the head of the range.
+    pub(crate) fn ends(&self) -> (&ChangeId, &ChangeId) {
+        (&self.anchor, &self.head)
     }
 
     /// The range in `new`, the stack that replaces `old`, or `None` when `new` has no commits.
@@ -553,10 +597,57 @@ impl App {
     /// The head of the selection's part that the keys move, in the document that the panes show: a node, or a folder
     /// of the files pane.
     pub(crate) fn head_part(&self) -> Part<'_, HunkId> {
-        match self.scope(&self.selection) {
-            Some(scope) => self.selection.head_in(scope),
+        match self.scope(self.selection()) {
+            Some(scope) => self.selection().head_in(scope),
             None => Part::Node(self.stack_document.tree.root()),
         }
+    }
+
+    /// The path from the commit down to the head of the selection.
+    pub fn head_path(&self) -> SelectionPath {
+        self.path_to(self.head_part())
+    }
+
+    /// The path from the commit down to `part`. A folder comes after its commit, in place of its entries.
+    pub fn path_to(&self, part: Part<'_, HunkId>) -> SelectionPath {
+        let (end, folder) = match part {
+            Part::Node(node) => (node, None),
+            Part::Folder(folder) => (folder.first().parent().unwrap_or(folder.first()), Some(folder)),
+        };
+        let mut commit = None;
+        let mut steps = Vec::new();
+
+        for node in end.path() {
+            match node.key() {
+                // The root holds the commits, and is never selected.
+                Key::Root => {}
+                Key::Commit(id) => {
+                    commit = Some(CommitStep {
+                        id: id.clone(),
+                        prefix_len: self
+                            .stack_commit(id)
+                            .map_or(0, |commit| commit.details.change_id_prefix_len),
+                    });
+                }
+                Key::Entry(EntryKey::Description(_)) => steps.push(PathStep::Description),
+                Key::Entry(EntryKey::File(path)) => steps.push(PathStep::File(path.clone())),
+                Key::Hunk(_) => steps.push(PathStep::Hunk {
+                    index: node.index_in_parent(),
+                    count: node.parent().map_or(0, |entry| entry.children().len()),
+                }),
+                Key::Line(line) => steps.push(PathStep::Line {
+                    side: line.side,
+                    number: line.number,
+                }),
+                Key::Token(index) => steps.push(PathStep::Token(index)),
+            }
+        }
+
+        if let Some(folder) = folder {
+            steps.push(PathStep::Folder(folder.key().clone()));
+        }
+
+        SelectionPath { commit, steps }
     }
 
     /// The position of the selection, which every pane keeps in view: the head of its deepest found part, in the
@@ -932,9 +1023,11 @@ impl App {
             Some(Box::new((entries, inside.diff.as_ref().and_then(keys))))
         });
 
+        let (anchor, head) = commits.ends();
+
         SavedSelection::Commits {
-            anchor: commits.anchor.clone(),
-            head: commits.head.clone(),
+            anchor: anchor.clone(),
+            head: head.clone(),
             inside,
             depth: *depth,
         }

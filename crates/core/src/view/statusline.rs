@@ -14,10 +14,7 @@ use jujuba_model::Side;
 use ratatui::{Frame, layout::Rect, style::Style};
 
 use crate::{
-    app::{
-        App,
-        models::{PathStep, SelectionModel},
-    },
+    app::{App, PathStep},
     view::{
         fields::{self, Field, Kind, PATH_SEPARATOR, Row},
         folder_name, text, theme,
@@ -91,34 +88,40 @@ fn mode_badges(app: &App) -> Vec<(String, Style)> {
 
 /// The spans of the path from the commit to the focus, with the focus, the path's last step, inverted.
 fn path(app: &App) -> Vec<(String, Style)> {
-    let steps = SelectionModel::new(app).head.0;
-    let mut path = Vec::new();
-    for (index, step) in steps.iter().enumerate() {
-        if index > 0 {
-            path.push((PATH_SEPARATOR.to_owned(), theme::DIM));
+    let head = app.head_path();
+    let mut spans = Vec::new();
+
+    if let Some(commit) = &head.commit {
+        let style = if head.steps.is_empty() {
+            theme::INVERTED
+        } else {
+            Style::new()
+        };
+        spans.extend(
+            fields::change_id(commit.id.as_ref(), commit.prefix_len, theme::CHANGE_PREFIX)
+                .into_iter()
+                .map(|(text, id_style)| (text, style.patch(id_style))),
+        );
+    }
+
+    for (index, step) in head.steps.iter().enumerate() {
+        if !spans.is_empty() {
+            spans.push((PATH_SEPARATOR.to_owned(), theme::DIM));
         }
 
-        let style = if index + 1 == steps.len() {
+        let style = if index + 1 == head.steps.len() {
             theme::INVERTED
         } else {
             Style::new()
         };
         let label = match step {
-            PathStep::Commit { id, prefix_len } => {
-                path.extend(
-                    fields::change_id(id.as_ref(), *prefix_len, theme::CHANGE_PREFIX)
-                        .into_iter()
-                        .map(|(text, id_style)| (text, style.patch(id_style))),
-                );
-                continue;
-            }
             PathStep::Description => "description".to_owned(),
             PathStep::File(path) => path.to_string(),
             PathStep::Folder(directory) => folder_name(directory),
             PathStep::Hunk { index, count } => format!("hunk {}/{count}", index + 1),
             PathStep::Line { side, number } => {
                 // A description's line is numbered within the description.
-                let noun = if steps.contains(&PathStep::Description) {
+                let noun = if matches!(head.steps.first(), Some(PathStep::Description)) {
                     "line "
                 } else {
                     ""
@@ -130,8 +133,8 @@ fn path(app: &App) -> Vec<(String, Style)> {
             }
             PathStep::Token(index) => format!("token {}", index + 1),
         };
-        path.push((label, style));
+        spans.push((label, style));
     }
 
-    path
+    spans
 }

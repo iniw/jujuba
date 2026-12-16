@@ -11,9 +11,9 @@ use tempfile::TempDir;
 use super::{TestApp, support::*};
 use crate::{
     Options, SizeLimits,
+    app::PathStep,
     commits::CommitModel,
     content::{ShapeBody, WholeReason},
-    models::PathStep,
     view::panes::{DiffItem, PaneModel, RowSides, Shown, SideLine},
 };
 
@@ -140,7 +140,10 @@ async fn a_merge_commit_shows_its_diff_against_its_merged_parents() {
     let mut app = TestApp::launch(repo.root()).await;
     // The merge, the newest commit, shows only the file that it changes against the merge of its parents.
     app.keys(["zg<esc>"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&merge.change_id()));
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&merge.change_id())
+    );
     let titles = app.state().commits().iter().map(CommitModel::title).collect_vec();
     assert!(
         titles.contains(&"merge") && titles.contains(&"left") && titles.contains(&"right"),
@@ -249,10 +252,7 @@ async fn a_folder_shows_the_diff_of_everything_under_it_and_r_marks_it() {
 
     app.keys(["ljjj"]).await;
 
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::Folder(RepoPath::new("src/a"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::Folder(RepoPath::new("src/a"))]);
     let added = app
         .diff_rows()
         .into_iter()

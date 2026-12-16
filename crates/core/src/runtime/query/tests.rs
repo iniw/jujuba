@@ -4,7 +4,7 @@ use itertools::Itertools as _;
 use rstest::rstest;
 
 use crate::{
-    app::{SearchKind, SearchPattern, SearchQuery, TextMatch},
+    app::{SearchKind, SearchPattern, TextMatch, search::SearchQuery},
     content::{RowStart, RowsText},
     runtime::query::Query,
 };

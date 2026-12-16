@@ -1,7 +1,7 @@
 //! How the screen looks in representative states, as `insta` snapshots of [`TestApp::screen`] that `cargo insta review`
 //! updates when the look changes on purpose. Following the data-boundary testing split of [`super`], what the app does
-//! is checked against its domain [`models`](crate::models) and viewport pane projections in the other test modules so
-//! visual changes only update these snapshots.
+//! is checked against domain and viewport pane projections in the other test modules so visual changes only update
+//! these snapshots.
 
 use super::{TestApp, support::*};
 

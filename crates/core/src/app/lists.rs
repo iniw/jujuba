@@ -186,8 +186,8 @@ pub(crate) enum ListItems<'a> {
     Search(&'a [SearchMatch]),
 }
 
-impl ListItems<'_> {
-    pub(crate) fn len(self) -> usize {
+impl<'a> ListItems<'a> {
+    pub fn len(self) -> usize {
         match self {
             Self::Comments(ids) => ids.len(),
             Self::Unreviewed(unreviewed) => unreviewed.len(),
@@ -195,12 +195,12 @@ impl ListItems<'_> {
         }
     }
 
-    pub(crate) fn is_empty(self) -> bool {
+    pub fn is_empty(self) -> bool {
         self.len() == 0
     }
 
     /// The item at `index`, if the list has one there.
-    pub(crate) fn get(self, index: usize) -> Option<ListItem> {
+    pub fn get(self, index: usize) -> Option<ListItem> {
         match self {
             Self::Comments(ids) => ids.get(index).copied().map(ListItem::Comment),
             Self::Unreviewed(unreviewed) => unreviewed.get(index).map(|(commit, target)| ListItem::Unreviewed {
@@ -208,6 +208,20 @@ impl ListItems<'_> {
                 target: target.clone(),
             }),
             Self::Search(matches) => matches.get(index).cloned().map(ListItem::Match),
+        }
+    }
+
+    /// All items of the list, in order.
+    pub fn iter(self) -> impl Iterator<Item = ListItem> + 'a {
+        match self {
+            Self::Comments(ids) => Either::Left(ids.iter().copied().map(ListItem::Comment)),
+            Self::Unreviewed(unreviewed) => Either::Right(Either::Left(unreviewed.iter().map(|(commit, target)| {
+                ListItem::Unreviewed {
+                    commit,
+                    target: target.clone(),
+                }
+            }))),
+            Self::Search(matches) => Either::Right(Either::Right(matches.iter().cloned().map(ListItem::Match))),
         }
     }
 }

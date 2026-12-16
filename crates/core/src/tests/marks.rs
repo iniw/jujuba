@@ -9,8 +9,11 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Emptied, HunkRef, Info, ListItem, Notice, Options, ReviewRange, ReviewTarget, Unavailability, Warning,
-    models::PathStep,
+    Options, ReviewRange,
+    app::{
+        Info, ListItem, Notice, PathStep, ReviewTarget, Warning, availability::Unavailability, lists::HunkRef,
+        notice::Emptied,
+    },
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -22,7 +25,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     app.keys(["ljlr"]).await;
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("b.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -37,7 +40,7 @@ async fn r_marks_a_hunk_and_moves_to_the_next_unreviewed_one() {
     app.keys(["hklr"]).await;
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -55,31 +58,35 @@ async fn r_marks_a_commit_and_moves_to_the_next_unreviewed_one() {
     let mut app = TestApp::launch(repo.root()).await;
 
     app.keys(["ze<esc>k"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&middle));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&middle));
     app.keys(["r"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&newest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&newest));
 
     // From the oldest commit, `r` skips the reviewed middle one.
     app.keys(["ze<esc>r"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&newest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&newest));
 
     app.keys(["r"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
-    assert_eq!(app.selection().head.commit(), Some(&newest), "r stays on the last one");
+    assert_eq!(
+        app.head_path().commit.as_ref().map(|commit| &commit.id),
+        Some(&newest),
+        "r stays on the last one"
+    );
 
     // `r` on a reviewed commit unmarks it and stays on it, which takes away the notice that nothing is left. Each
     // commit has a description and a file to review.
     app.keys(["r"]).await;
     assert_matches!(app.notice(), None);
     assert_eq!(app.review_progress(), Progress::known(4, 6));
-    assert_eq!(app.selection().head.commit(), Some(&newest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&newest));
     app.keys(["ze<esc>r"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
     assert_eq!(app.review_progress(), Progress::known(2, 6));
 
     // From the newest commit, `r` wraps around to the oldest one that is left to review.
     app.keys(["zg<esc>r"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&oldest));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&oldest));
 }
 
 /// `r` on the last files of a commit selects its description, which comes before them, rather than the next commit.
@@ -91,9 +98,9 @@ async fn r_on_the_files_of_a_commit_selects_its_description_before_the_next_comm
     // The file of the older commit, which the newer one follows in review order.
     app.keys(["ljr"]).await;
 
-    let selection = app.selection();
-    assert_eq!(selection.head.commit(), Some(&first));
-    assert_eq!(selection.head.after_commit(), [PathStep::Description]);
+    let head = app.head_path();
+    assert_eq!(head.commit.as_ref().map(|commit| &commit.id), Some(&first));
+    assert_eq!(head.steps, [PathStep::Description]);
     assert!(app.diff_shows_description());
     assert_eq!(
         app.shown_commit()
@@ -124,7 +131,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
 
     app.keys(["lll"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::Description,
             PathStep::Hunk { index: 0, count: 1 },
@@ -138,14 +145,14 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     // `r` on the empty description's hunk moves to the next unreviewed hunk without marking anything.
     app.keys(["hr"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
         ]
     );
     assert_eq!(app.review_progress(), Progress::known(0, 1));
-    let items = app.list().items().collect_vec();
+    let items = app.list().items.iter().collect_vec();
     assert_matches!(
         &items[..],
         [ListItem::Unreviewed {
@@ -157,7 +164,7 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
     // On the description's line and on its row in the files pane, `r` moves to the next unreviewed node at that level.
     app.keys(["hkllr"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("a.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -168,16 +175,13 @@ async fn an_empty_description_has_a_hunk_with_one_line_that_counts_for_nothing()
         ]
     );
     app.keys(["hhkr"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("a.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("a.rs"))]);
     assert_eq!(app.review_progress(), Progress::known(0, 1));
 
     // When nothing else is left to review, `r` on the empty description says so without marking anything.
     app.keys(["rkr"]).await;
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
-    assert_eq!(app.selection().head.after_commit(), [PathStep::Description]);
+    assert_eq!(app.head_path().steps, [PathStep::Description]);
 }
 
 /// A new working copy, which is empty and has no description, has nothing to review: its progress is `0/0`, complete,
@@ -202,8 +206,8 @@ async fn an_empty_working_copy_has_nothing_to_review() {
         Some(Progress::known(0, 0))
     );
     let unreviewed = app.list();
-    assert!(!unreviewed.is_empty());
-    assert!(unreviewed.items().all(|item| {
+    assert!(!unreviewed.items.is_empty());
+    assert!(unreviewed.items.iter().all(|item| {
         !matches!(
             item,
             ListItem::Unreviewed {
@@ -235,10 +239,10 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     let mut app = TestApp::launch(repo.root()).await;
     // The older commit, its folder `src/`, and the hunk of its file.
     app.keys(["ljl"]).await;
-    let selection = app.selection();
-    assert_eq!(selection.head.commit(), Some(&first));
+    let head = app.head_path();
+    assert_eq!(head.commit.as_ref().map(|commit| &commit.id), Some(&first));
     assert_eq!(
-        selection.head.after_commit(),
+        head.steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -246,26 +250,26 @@ async fn r_finishes_a_commit_before_moving_to_the_next_commit() {
     );
 
     app.keys(["r"]).await;
-    let selection = app.selection();
-    assert_eq!(selection.head.commit(), Some(&first));
+    let head = app.head_path();
+    assert_eq!(head.commit.as_ref().map(|commit| &commit.id), Some(&first));
     assert_eq!(
-        selection.head.after_commit(),
+        head.steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
     app.keys(["r"]).await;
-    let selection = app.selection();
-    assert_eq!(selection.head.commit(), Some(&second));
+    let head = app.head_path();
+    assert_eq!(head.commit.as_ref().map(|commit| &commit.id), Some(&second));
     assert_eq!(
-        selection.head.after_commit(),
+        head.steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
 
     app.keys(["r"]).await;
-    let selection = app.selection();
-    assert_eq!(selection.head.commit(), Some(&second));
+    let head = app.head_path();
+    assert_eq!(head.commit.as_ref().map(|commit| &commit.id), Some(&second));
     assert_eq!(
-        selection.head.after_commit(),
+        head.steps,
         [
             PathStep::File(RepoPath::new("src/c.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -293,20 +297,11 @@ async fn r_in_the_files_pane_goes_forward_before_it_wraps_around() {
 
     // The description, then the files 1 and 2, then file 4, which skips file 3.
     app.keys(["lrrrjr"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f5.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("f5.rs"))]);
     app.keys(["r"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f6.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("f6.rs"))]);
     app.keys(["r"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("f3.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("f3.rs"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -359,12 +354,12 @@ async fn r_at_the_end_of_the_newest_commit_stays_there(#[case] keys: &str) {
     let repo = stack();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([keys]).await;
-    let before = app.selection();
+    let before = app.selection_state();
 
     app.keys(["r"]).await;
 
     assert_matches!(app.notice(), Some(Notice::Info(Info::Emptied(Emptied::Review))));
-    assert_eq!(app.selection(), before);
+    assert_eq!(app.selection_state(), before);
 }
 
 /// `r` marks the selection, so on a range without commits it warns that there is nothing to review.

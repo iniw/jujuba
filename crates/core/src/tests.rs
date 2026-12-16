@@ -2,16 +2,17 @@
 //!
 //! # Testing across the data boundary
 //!
-//! Behaviour and appearance are tested on opposite sides of the [`crate::models`] boundary that separates
-//! [`crate::app`] from [`crate::view`].
+//! Behaviour and appearance are tested on opposite sides of the data boundary that separates [`crate::app`] from
+//! [`crate::view`].
 //!
-//! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on domain data first
-//! through [`TestApp::selection`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::list`], [`TestApp::notice`],
+//! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on the same domain
+//! projections that [`crate::view`] renders: [`TestApp::head_path`], [`TestApp::focused`], [`TestApp::is_extending`],
+//! [`TestApp::version`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::list`], [`TestApp::notice`],
 //! [`TestApp::review_progress`], [`TestApp::commit_progress`], [`TestApp::file_progress`],
-//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`] and [`TestApp::state`]. Crate-private view pane
-//! projections (`TestApp::stack_pane`, `TestApp::files_pane` and `TestApp::diff_pane`) are reserved for pane headers,
-//! viewport scrolling and tests that specifically check how rows, comments or split diffs project into the visible
-//! viewport. Because neither layer carries glyphs or styling, visual changes do not break behaviour tests.
+//! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`] and [`TestApp::state`]. View pane projections
+//! (`TestApp::stack_pane`, `TestApp::files_pane` and `TestApp::diff_pane`) are reserved for pane headers, viewport
+//! scrolling and tests that specifically check how rows, comments or split diffs project into the visible viewport.
+//! Because neither layer carries glyphs or styling, visual changes do not break behaviour tests.
 //!
 //! Appearance tests sit on the other side of the boundary. Representative layouts live as `insta` snapshots of
 //! [`TestApp::screen`] in the `snapshots` submodule. When colour itself is the behaviour (such as syntax highlights,
@@ -42,18 +43,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::view::panes::{DiffPane, FilesPane, StackPane};
 use crate::{
-    App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
-    YankError,
-    models::{CommentModel, ListModel, SearchModel, SelectionModel},
-    view::{POSITION_BACKGROUND, SELECTION_BACKGROUND},
+    Clock, EditorError, Event, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest, YankError,
+    app::{
+        App, EvolutionPlace, Focused, Notice, PanelList, SearchProgress, SearchTarget, ShownComment,
+        selection::SelectionPath,
+    },
+    view::{
+        POSITION_BACKGROUND, SELECTION_BACKGROUND,
+        panes::{DiffPane, FilesPane, StackPane},
+    },
 };
 use crossterm::event::{
     Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use futures::FutureExt as _;
 use itertools::Itertools as _;
+use jujuba_model::ChangeId;
+use jujuba_outline::Level;
 use jujuba_review::Progress;
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
 use tempfile::TempDir;
@@ -350,12 +357,66 @@ impl TestApp {
     /// Behaviour tests assert on this state directly or through the domain accessors below (see the [module docs](self))
     /// rather than on rendered [`Screen`] text or pane projections.
     pub fn state(&self) -> &App {
-        self.session.app()
+        &self.session.app
     }
 
-    /// The current [`SelectionModel`], for behaviour assertions across panes and lists.
-    pub fn selection(&self) -> SelectionModel {
-        SelectionModel::new(self.state())
+    /// What currently has the focus border.
+    pub fn focused(&self) -> Focused {
+        self.state().focused()
+    }
+
+    /// Whether movements currently extend the selection of the focused pane or list.
+    pub fn is_extending(&self) -> bool {
+        self.state().is_extending()
+    }
+
+    /// The evolution version currently shown instead of the selected commit, if any.
+    pub fn version(&self) -> Option<EvolutionPlace> {
+        self.state().shown_evolution_place()
+    }
+
+    /// The path from the commit down to the head of the selection.
+    pub fn head_path(&self) -> SelectionPath {
+        self.state().head_path()
+    }
+
+    /// The path from the commit down to the anchor of the selection.
+    pub fn anchor_path(&self) -> SelectionPath {
+        let state = self.state();
+        let tree = &state.document().tree;
+        let anchor = match state.selection().nodes().filter(|nodes| nodes.is_in(tree)) {
+            Some(nodes) => nodes.anchor_part(tree),
+            None => state.head_part(),
+        };
+
+        state.path_to(anchor)
+    }
+
+    /// The path from the commit down to the position kept in view across panes.
+    pub fn position_path(&self) -> SelectionPath {
+        let state = self.state();
+
+        state.path_to(state.position())
+    }
+
+    /// Semantic snapshot of focus, extend state, level, commit range, version, and selection paths for reversibility
+    /// assertions.
+    pub fn selection_state(&self) -> SelectionState {
+        let state = self.state();
+
+        SelectionState {
+            focused: state.focused(),
+            is_extending: state.is_extending(),
+            level: state.head_part().level(),
+            commits: state.selection().commits().map(|commits| {
+                let (anchor, head) = commits.ends();
+                (anchor.clone(), head.clone())
+            }),
+            version: state.shown_evolution_place(),
+            anchor: self.anchor_path(),
+            head: self.head_path(),
+            position: self.position_path(),
+        }
     }
 
     /// The active notice, if any.
@@ -365,7 +426,7 @@ impl TestApp {
 
     /// The overall review progress across the stack.
     pub fn review_progress(&self) -> Progress {
-        self.state().review_progress()
+        self.state().progress().stack()
     }
 
     /// The pane projection of the stack pane, for header and visible-viewport checks (see the [module docs](self)).
@@ -383,14 +444,14 @@ impl TestApp {
         DiffPane::new(self.state())
     }
 
-    /// The list currently represented by the list panel, as plain domain data.
-    pub fn list(&self) -> ListModel<'_> {
-        ListModel::new(self.state())
+    /// The list currently represented by the list panel.
+    pub fn list(&self) -> PanelList<'_> {
+        self.state().panel_list()
     }
 
-    /// Every comment currently placed in the review, as plain data.
-    pub fn comments(&self) -> impl Iterator<Item = CommentModel<'_>> {
-        CommentModel::all(self.state())
+    /// Every comment currently placed in the review, in review order.
+    pub fn comments(&self) -> impl Iterator<Item = ShownComment<'_>> {
+        self.state().comments().in_order()
     }
 
     /// Where the first inline comment with `body` attaches in the currently shown commit of the shown document, if
@@ -470,16 +531,25 @@ impl TestApp {
     }
 
     /// The comment that the next `cd` deletes, if any.
-    pub(crate) fn next_deleted_comment(&self) -> Option<CommentModel<'_>> {
+    pub(crate) fn next_deleted_comment(&self) -> Option<ShownComment<'_>> {
         let id = self.state().next_deleted()?;
-        let comment = self.state().comments().get(id)?;
 
-        Some(CommentModel::of(self.state(), comment))
+        self.state().comments().shown(id)
     }
 
-    /// The state of the active or most recent search, as plain data.
-    pub fn search(&self) -> Option<SearchModel<'_>> {
-        SearchModel::last(self.state())
+    /// The progress of the active or most recent search, if any.
+    pub fn search(&self) -> Option<SearchProgress<'_>> {
+        self.state().search_progress()
+    }
+
+    /// The resolved targets of the last search's matches, in order.
+    pub fn search_targets(&self) -> impl Iterator<Item = SearchTarget<'_>> {
+        let state = self.state();
+        let matches = state.search_progress().map_or(&[][..], |progress| progress.matches);
+
+        matches
+            .iter()
+            .filter_map(move |found| SearchTarget::resolve(state, found))
     }
 
     pub(crate) fn comment_editor(&self) -> Option<&crate::app::CommentEditor> {
@@ -504,14 +574,6 @@ impl TestApp {
             crate::app::PreviewStatus::Search { progress, .. } => Some(progress.matches),
             crate::app::PreviewStatus::Idle | crate::app::PreviewStatus::Invalid(_) => None,
         }
-    }
-
-    /// The formatted place label for the search list header (`"searching…"` or `"head/total+"`), if applicable.
-    pub fn search_place(&self) -> Option<String> {
-        let list = self.list();
-
-        list.search_progress
-            .and_then(|progress| crate::view::lists::search_place(progress, list.head))
     }
 
     pub(crate) fn menu_rows(&self, menu: jujuba_keymap::Menu) -> Vec<jujuba_keymap::MenuRow> {
@@ -749,7 +811,7 @@ impl TestApp {
     /// Draws a frame and returns the rendered [`Screen`].
     ///
     /// Intended for appearance snapshots (as in the `snapshots` submodule); behaviour assertions belong on domain
-    /// accessors such as [`selection`](Self::selection) and [`state`](Self::state) (see the [module docs](self)).
+    /// accessors such as [`head_path`](Self::head_path) and [`state`](Self::state) (see the [module docs](self)).
     pub fn screen(&mut self) -> Screen {
         self.draw();
 
@@ -1005,6 +1067,19 @@ impl crate::Host<TestBackend> for Host {
 
         Ok(())
     }
+}
+
+/// Semantic snapshot of focus, extend state, level, commit range, evolution version, and selection paths.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SelectionState {
+    pub focused: Focused,
+    pub is_extending: bool,
+    pub level: Level,
+    pub commits: Option<(ChangeId, ChangeId)>,
+    pub version: Option<EvolutionPlace>,
+    pub anchor: SelectionPath,
+    pub head: SelectionPath,
+    pub position: SelectionPath,
 }
 
 /// The text of the screen, one line per row, without trailing spaces. Each row starts with `▌` when it shows a selected

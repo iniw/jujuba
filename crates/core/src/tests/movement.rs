@@ -9,12 +9,11 @@ use jujuba_review::Progress;
 use ratatui::style::Style;
 use rstest::rstest;
 
-use super::{TestApp, split_keys, support::*};
+use super::{SelectionState, TestApp, split_keys, support::*};
 use crate::{
-    Focused, Info, Notice, Pane,
+    app::{Focused, Info, Notice, Pane, PathStep},
     commits::CommitModel,
     content::{HunkLineCounts, ShapeBody},
-    models::{PathStep, SelectionModel},
     view::panes::{DiffItem, FilesLine, PaneModel, RowSides, Shown, SideLine},
 };
 
@@ -67,7 +66,7 @@ async fn movements_walk_the_review_tree() {
     // to its file, `l` to the file's hunk.
     app.keys(["kljl"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -77,7 +76,7 @@ async fn movements_walk_the_review_tree() {
     // `j` on the last hunk of the selected file wraps around to the first, and says so.
     app.keys(["j"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/c.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -92,10 +91,10 @@ async fn movements_walk_the_review_tree() {
 
     // At the commit level, `j` goes to the older commit, and from the last commit around to the first.
     app.keys(["hj"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&first));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&first));
     // From the last commit, `j` goes around to the newest commit.
     app.keys(["j"]).await;
-    assert_eq!(app.selection().head.commit(), Some(&second));
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&second));
     assert_matches!(app.notice(), Some(Notice::Info(Info::Wrapped("stack"))));
 }
 
@@ -207,8 +206,8 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             continue;
         }
 
-        let extending = app.selection().is_extending;
-        let focus = app.selection().focused;
+        let extending = app.is_extending();
+        let focus = app.focused();
         let mut changes = true;
         let mut last = RoundTrip::of(&mut app).await;
         for key in split_keys(action) {
@@ -225,12 +224,12 @@ async fn an_action_then_its_opposite_comes_back_to_where_it_started(#[case] star
             continue;
         }
 
-        let modes = app.state().open_modes().collect_vec();
+        let modes = app.state().modes().iter().collect_vec();
         let closed_extend = extending
             && modes.first() == Some(&Mode::Tree)
-            && !app.selection().is_extending
+            && !app.is_extending()
             && !matches!(modes.last(), Some(Mode::Overlay(Overlay::Input(_))))
-            && app.selection().focused != focus;
+            && app.focused() != focus;
         app.keys([opposite]).await;
 
         if closed_extend {
@@ -285,7 +284,7 @@ struct RoundTrip {
     /// The cells of the screen, by row.
     rows: Vec<Vec<(String, Style)>>,
 
-    selection: SelectionModel,
+    selection: SelectionState,
     modes: Vec<Mode>,
 }
 
@@ -302,8 +301,8 @@ impl RoundTrip {
 
         Self {
             rows: app.cells(),
-            selection: app.selection(),
-            modes: app.state().open_modes().collect_vec(),
+            selection: app.selection_state(),
+            modes: app.state().modes().iter().collect_vec(),
         }
     }
 
@@ -363,12 +362,12 @@ async fn extending_ends_on_scope_changes_and_verbs_and_stays_across_helpers(
     let repo = round_trips();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([start]).await;
-    assert!(app.selection().is_extending);
+    assert!(app.is_extending());
 
     app.keys([keys]).await;
 
-    assert_eq!(app.selection().focused, focus);
-    assert_eq!(app.selection().is_extending, extending);
+    assert_eq!(app.focused(), focus);
+    assert_eq!(app.is_extending(), extending);
 }
 
 /// Saving a comment while extending ends extending and keeps the range selected, so a follow-up verb acts on the same
@@ -378,14 +377,13 @@ async fn saving_a_comment_ends_extending_and_keeps_the_selected_range() {
     let repo = round_trips();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["jljjllvj"]).await;
-    let selected_before = (app.selection().anchor, app.selection().head);
+    let selected_before = (app.anchor_path(), app.head_path());
     assert_ne!(selected_before.0, selected_before.1);
 
     app.keys(["ccCheck these lines<enter>"]).await;
 
-    let selection = app.selection();
-    assert!(!selection.is_extending);
-    assert_eq!((selection.anchor, selection.head), selected_before);
+    assert!(!app.is_extending());
+    assert_eq!((app.anchor_path(), app.head_path()), selected_before);
 }
 
 /// While extending, the focused pane's border takes the extend colour and the statusline shows `EXTEND` in place of
@@ -435,7 +433,7 @@ async fn going_back_to_a_commit_shows_it_from_its_description() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["kljlze<esc>"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("f")),
             PathStep::Hunk { index: 14, count: 15 },
@@ -508,16 +506,13 @@ async fn a_click_selects_the_node_that_its_pane_shows_under_it() {
     // `click_on` clicks the first place that shows the text, which is in the intended pane, because the panes after it
     // are to its right.
     app.click_on("first: add b").await;
-    assert_eq!(app.selection().head.commit(), Some(&first));
-    assert_eq!(app.selection().head.after_commit(), []);
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&first));
+    assert_eq!(app.head_path().steps, []);
     app.click_on("lib.rs").await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/lib.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/lib.rs"))]);
     app.click_on("fn b() {}").await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/lib.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -545,10 +540,10 @@ async fn a_click_in_the_panes_closes_the_modes_over_the_tree(#[case] keys: &str)
     // Only the stack pane shows the change ID before the title.
     app.click_on("lwrp first: add b").await;
 
-    assert_eq!(app.state().open_modes().collect_vec(), [Mode::Tree]);
-    assert!(!app.selection().is_extending);
-    assert_eq!(app.selection().head.commit(), Some(&first));
-    assert_eq!(app.selection().head.after_commit(), []);
+    assert_eq!(app.state().modes().iter().collect_vec(), [Mode::Tree]);
+    assert!(!app.is_extending());
+    assert_eq!(app.head_path().commit.as_ref().map(|commit| &commit.id), Some(&first));
+    assert_eq!(app.head_path().steps, []);
 }
 
 /// `l` from a description in the files pane selects its one hunk in the diff pane, which shows every line of the
@@ -575,14 +570,14 @@ async fn l_goes_from_a_description_to_its_hunk_and_then_to_its_lines() {
 
     app.keys(["ll"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [PathStep::Description, PathStep::Hunk { index: 0, count: 1 }]
     );
     assert_eq!(selected_desc_lines(&app), [("title", true), ("body", true)]);
 
     app.keys(["l"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::Description,
             PathStep::Hunk { index: 0, count: 1 },
@@ -649,7 +644,7 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
     // Every row of the files pane, then the diff pane from the description to the hunk of the seventh file.
     app.keys(["l%ljjjjjjj"]).await;
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/f06.rs")),
             PathStep::Hunk { index: 0, count: 1 },
@@ -666,7 +661,7 @@ async fn h_after_reading_a_later_file_leaves_every_pane_where_it_was() {
 
     app.keys(["h"]).await;
 
-    assert_eq!(app.selection().focused, Focused::Pane(Pane::Files));
+    assert_eq!(app.focused(), Focused::Pane(Pane::Files));
     assert_eq!(scrolls(&app), before);
     assert!(
         app.files_pane()
@@ -698,23 +693,18 @@ async fn view_mode_scrolls_the_files_pane_freely_until_the_selection_moves() {
     assert_eq!(app.files_pane().frame().first, before);
     app.keys(["<pagedown>"]).await;
 
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/f00.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/f00.rs"))]);
     assert!(!shows_file(&app, "src/f00.rs"));
     assert!(
         app.state()
-            .open_modes()
+            .modes()
+            .iter()
             .any(|mode| mode == Mode::Overlay(Overlay::View))
     );
 
     app.keys(["<esc>j"]).await;
 
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/f01.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/f01.rs"))]);
     assert!(shows_file(&app, "src/f01.rs"));
 }
 
@@ -750,7 +740,7 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
     let mut app = TestApp::launch(repo.root()).await;
     app.keys([keys]).await;
     let before = app.screen().pane(pane).rows;
-    let selection = app.selection();
+    let selection = app.selection_state();
     assert!(before.iter().all(|row| !row.contains(tail)), "{}", app.screen());
 
     app.keys([&format!("z{}<esc>", "L".repeat(steps))]).await;
@@ -767,7 +757,7 @@ async fn horizontal_scrolling_reveals_the_rest_of_a_pane_row(
         }),
         "{screen}"
     );
-    assert_eq!(app.selection(), selection);
+    assert_eq!(app.selection_state(), selection);
 
     app.keys([&format!("z{}<esc>", "H".repeat(steps))]).await;
     assert_eq!(app.screen().pane(pane).rows, before);
@@ -910,7 +900,7 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
 
     app.keys(["zd"]).await;
 
-    let selected = match app.selection().head.after_commit() {
+    let selected = match app.head_path().steps.as_slice() {
         [PathStep::File(path)] => path.clone(),
         other => panic!("expected a file selection, got {other:?}"),
     };
@@ -918,16 +908,14 @@ async fn zd_moves_the_selection_with_the_half_page_that_it_scrolls() {
     assert_eq!(files_pane_row(&app, selected.as_ref()), row);
     assert!(
         app.state()
-            .open_modes()
+            .modes()
+            .iter()
             .any(|mode| mode == Mode::Overlay(Overlay::View))
     );
 
     // Where the pane can't scroll further, `d` still moves the selection, as far as the last file.
     app.keys(["ddd"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/f11.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/f11.rs"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -936,10 +924,7 @@ async fn j_steps_over_a_closed_folder() {
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["ljjj<bs>j"]).await;
 
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::File(RepoPath::new("src/b.rs"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::File(RepoPath::new("src/b.rs"))]);
     let rows = app
         .files_pane()
         .visible()
@@ -973,17 +958,14 @@ async fn backspace_closes_and_selects_the_folder_of_a_file_only_in_the_files_pan
 
     // From `x.rs` in the files pane, Backspace closes `a/` and selects it.
     app.keys(["ljjjj<bs>"]).await;
-    assert_eq!(
-        app.selection().head.after_commit(),
-        [PathStep::Folder(RepoPath::new("src/a"))]
-    );
+    assert_eq!(app.head_path().steps, [PathStep::Folder(RepoPath::new("src/a"))]);
     assert!(folder_closed(&app, "src/a"));
 
     // In the diff pane, on the hunk of `b.rs`, it does nothing.
     app.keys(["jl"]).await;
-    let before = app.selection();
+    let before = app.selection_state();
     app.keys(["<bs>"]).await;
-    assert_eq!(app.selection(), before);
+    assert_eq!(app.selection_state(), before);
     assert!(!folder_closed(&app, "src"));
 }
 
@@ -1000,7 +982,7 @@ async fn a_selection_that_lands_inside_a_closed_folder_opens_it() {
     app.keys(["srjj"]).await;
 
     assert_eq!(
-        app.selection().head.after_commit(),
+        app.head_path().steps,
         [
             PathStep::File(RepoPath::new("src/a/x.rs")),
             PathStep::Hunk { index: 0, count: 1 },

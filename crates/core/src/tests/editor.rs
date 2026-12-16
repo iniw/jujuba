@@ -8,8 +8,8 @@ use tempfile::TempDir;
 
 use super::{TestApp, support::*};
 use crate::{
-    Event, HostRequest, Notice, Options, ReviewRange, TextEditRequest, Warning,
-    app::{OpenInEditorError, PickerRow},
+    Event, HostRequest, Options, ReviewRange, TextEditRequest,
+    app::{Notice, OpenInEditorError, PickerRow, Warning},
 };
 
 #[rstest]
@@ -235,11 +235,11 @@ async fn ctrl_z_suspends_from_the_panes_and_from_the_comment_editor() {
     let (repo, _) = three_commits();
     let mut app = TestApp::launch(repo.root()).await;
     app.keys(["j"]).await;
-    let selected = app.selection();
+    let selected = app.selection_state();
 
     app.keys(["<c-z>"]).await;
     assert_eq!(app.suspensions(), 1);
-    assert_eq!(app.selection(), selected);
+    assert_eq!(app.selection_state(), selected);
 
     app.keys(["cc", "Draft", "<c-z>"]).await;
     assert_eq!(app.suspensions(), 2);
