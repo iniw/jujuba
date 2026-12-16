@@ -64,7 +64,7 @@ async fn an_externally_edited_query_refreshes_the_search_preview() {
 
     let prompt = app.state().search_prompt().expect("the search prompt stays open");
     assert_eq!(prompt.query.lines(), ["oldest"]);
-    assert_eq!(prompt.preview_matches().map(<[_]>::len), Some(1));
+    assert_eq!(app.preview_matches().map(<[_]>::len), Some(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

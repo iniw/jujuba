@@ -43,8 +43,8 @@ use self::{
 };
 pub(crate) use self::{hold::Hold, side_scroll::SideScrolls};
 use crate::app::{
-    App, CHANGE_ID_LEN, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, SearchKind, SearchPrompt,
-    TypedRevset, text::plural,
+    App, CHANGE_ID_LEN, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, PreviewStatus, SearchKind,
+    SearchPrompt, TypedRevset, text::plural,
 };
 
 mod comments;
@@ -52,7 +52,7 @@ mod diff;
 mod fields;
 mod hold;
 mod line_panes;
-mod lists;
+pub mod lists;
 mod panel;
 pub(crate) mod panes;
 mod pulse;
@@ -523,9 +523,22 @@ fn draw_search_prompt(app: &App, prompt: &SearchPrompt, frame: &mut Frame) {
     ];
 
     match prompt.status(app.now().instant) {
-        Some(Ok(count)) => header.push(Field::text(Kind::Count, count)),
-        Some(Err(error)) => header.push(Field::new(Kind::Note, vec![(error, theme::ERROR)])),
-        None => {}
+        PreviewStatus::Idle => {}
+        PreviewStatus::Invalid(error) => header.push(Field::new(Kind::Note, vec![(error, theme::ERROR)])),
+        PreviewStatus::Search { progress, has_sources } => {
+            let more = if progress.is_truncated || progress.is_slow {
+                "+"
+            } else {
+                ""
+            };
+            let count = match progress.matches.len() {
+                0 if progress.is_slow || !has_sources => "searching…".to_owned(),
+                0 if progress.is_done => "no matches".to_owned(),
+                1 if more.is_empty() => "1 match".to_owned(),
+                count => format!("{count}{more} matches"),
+            };
+            header.push(Field::text(Kind::Count, count));
+        }
     }
 
     header.extend(hints(app, Input::SearchPrompt));

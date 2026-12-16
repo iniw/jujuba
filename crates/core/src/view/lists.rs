@@ -18,8 +18,8 @@ use unicode_width::UnicodeWidthStr as _;
 
 use crate::{
     app::{
-        App, ListField, ListItem, ListItems, ListSearchFields, Pane, ReviewTarget, SearchMatch, comment_place,
-        diff_match_place_and_text,
+        App, ListField, ListItem, ListItems, ListSearchFields, Pane, ReviewTarget, SearchMatch, SearchProgress,
+        comment_place, diff_match_place_and_text,
         models::{ListModel, SearchTarget},
     },
     commits::{CommitModel, DiffKey, Revision},
@@ -338,6 +338,26 @@ fn widths_after_gutter(columns: &Columns, width: usize) -> Vec<Option<usize>> {
     )
 }
 
+/// Formats the search list's head position among `progress`'s matches, `"searching…"` while the search takes a while,
+/// or `None` until the first matches arrive. A `+` after the count says that the search stopped at its limit.
+pub fn search_place(progress: SearchProgress<'_>, head: Option<usize>) -> Option<String> {
+    if progress.is_slow {
+        return Some("searching…".to_owned());
+    }
+
+    if !progress.is_done && progress.matches.is_empty() {
+        return None;
+    }
+
+    let more = if progress.is_truncated { "+" } else { "" };
+
+    Some(format!(
+        "{}/{}{more}",
+        head.map_or(0, |head| head + 1),
+        progress.matches.len()
+    ))
+}
+
 /// The fields of the panel's header: the list's name, what it lists, and the place of its head among its items.
 fn header_fields(model: &ListModel<'_>) -> Vec<Field> {
     let len = model.len();
@@ -358,12 +378,11 @@ fn header_fields(model: &ListModel<'_>) -> Vec<Field> {
                 fields.push(Field::text(Kind::Subject, format!("{} \"{}\"", query.kind, query.text)));
             }
 
-            fields.push(
-                model
-                    .search_place
-                    .as_ref()
-                    .map_or(position, |place| Field::place(place.clone(), Style::new(), len)),
-            );
+            let place = model
+                .search_progress
+                .and_then(|progress| search_place(progress, model.head));
+
+            fields.push(place.map_or(position, |place| Field::place(place, Style::new(), len)));
 
             fields
         }

@@ -93,7 +93,7 @@ pub use self::{
     open::OpenInEditorError,
     pulse::Pulse,
     revset::HighlightedRevset,
-    search::{SearchKind, SearchMatch, SearchQuery},
+    search::{PreviewStatus, SearchKind, SearchMatch, SearchProgress, SearchQuery},
 };
 pub(crate) use self::{
     comment_head::{HeadCheck, HeadTarget},

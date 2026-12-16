@@ -302,16 +302,21 @@ impl Search {
         self.revision = Revision::next();
     }
 
-    /// The number of matches, as the prompt says it, or that the search is still searching, once it takes a while.
-    fn count_text(&self, now: Instant) -> String {
-        let is_slow = !self.is_done && now - self.started >= SEARCHING_DELAY;
-        let more = if self.results.is_truncated || is_slow { "+" } else { "" };
+    /// The progress of this search at `now`.
+    fn progress(&self, now: Instant) -> SearchProgress<'_> {
+        SearchProgress {
+            matches: &self.results.matches,
+            is_done: self.is_done,
+            is_slow: !self.is_done && now - self.started >= SEARCHING_DELAY,
+            is_truncated: self.results.is_truncated,
+        }
+    }
 
-        match self.results.matches.len() {
-            0 if is_slow || self.fingerprint.is_none() => "searching…".to_owned(),
-            0 if self.is_done => "no matches".to_owned(),
-            1 if more.is_empty() => "1 match".to_owned(),
-            count => format!("{count}{more} matches"),
+    /// What the preview search knows about its query at `now`.
+    fn preview_status(&self, now: Instant) -> PreviewStatus<'_> {
+        PreviewStatus::Search {
+            progress: self.progress(now),
+            has_sources: self.fingerprint.is_some(),
         }
     }
 }
@@ -471,36 +476,58 @@ pub(crate) struct SearchPrompt {
     preview: Preview,
 }
 
+/// What a search preview knows about its query at a given instant.
+#[derive(Debug)]
+pub enum PreviewStatus<'a> {
+    /// The prompt has no query yet.
+    Idle,
+
+    /// The regex failed to compile, with the short reason.
+    Invalid(String),
+
+    /// A preview search is running or finished.
+    Search {
+        progress: SearchProgress<'a>,
+
+        /// Whether the scope has finished building its searchable sources.
+        has_sources: bool,
+    },
+}
+
+/// The state of a search's results at a given instant.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchProgress<'a> {
+    pub matches: &'a [SearchMatch],
+    pub is_done: bool,
+
+    /// Whether the search has run past [`SEARCHING_DELAY`] without finishing.
+    pub is_slow: bool,
+
+    /// Whether the search stopped at its match limit.
+    pub is_truncated: bool,
+}
+
 impl SearchPrompt {
     /// What the search of the prompt looks through.
-    pub(crate) fn scope(&self) -> &SearchScope {
+    pub fn scope(&self) -> &SearchScope {
         match &self.preview {
             Preview::Idle(scope) | Preview::Invalid { scope, .. } => scope,
             Preview::Search(search) => &search.scope,
         }
     }
 
-    /// The matches that the preview search found so far, if a preview search is running or finished.
-    #[cfg(test)]
-    pub(crate) fn preview_matches(&self) -> Option<&[SearchMatch]> {
+    /// What the prompt knows about its query at `now`.
+    pub fn status(&self, now: Instant) -> PreviewStatus<'_> {
         match &self.preview {
-            Preview::Search(search) => Some(&search.results.matches),
-            Preview::Idle(_) | Preview::Invalid { .. } => None,
-        }
-    }
-
-    /// What the prompt says of its query at `now`: how many matches the preview found, or the error of the regex.
-    pub(crate) fn status(&self, now: Instant) -> Option<Result<String, String>> {
-        match &self.preview {
-            Preview::Idle(_) => None,
+            Preview::Idle(_) => PreviewStatus::Idle,
             Preview::Invalid { error, .. } => {
                 // The error's message spans several lines, which end with the reason, as in `error: unclosed group`.
                 let message = error.to_string();
                 let reason = message.lines().last().unwrap_or_default();
 
-                Some(Err(reason.strip_prefix("error: ").unwrap_or(reason).to_owned()))
+                PreviewStatus::Invalid(reason.strip_prefix("error: ").unwrap_or(reason).to_owned())
             }
-            Preview::Search(search) => Some(Ok(search.count_text(now))),
+            Preview::Search(search) => search.preview_status(now),
         }
     }
 
@@ -888,22 +915,9 @@ impl App {
         }
     }
 
-    /// The place of `head`, the search list's head, among the matches of the last search, `searching…` while the search
-    /// takes a while, or `None` without a search or until its matches arrive. A `+` after the count says that the
-    /// search stopped at its limit.
-    pub(crate) fn search_place(&self, head: Option<usize>) -> Option<String> {
-        let search = self.search.as_ref()?;
-        let count = search.results.matches.len();
-
-        Some(match () {
-            _ if !search.is_done && self.now.instant - search.started >= SEARCHING_DELAY => "searching…".to_owned(),
-            _ if !search.is_done && count == 0 => return None,
-            _ => {
-                let more = if search.results.is_truncated { "+" } else { "" };
-
-                format!("{}/{count}{more}", head.map_or(0, |head| head + 1))
-            }
-        })
+    /// The progress of the last search, if any.
+    pub fn search_progress(&self) -> Option<SearchProgress<'_>> {
+        self.search.as_ref().map(|search| search.progress(self.now.instant))
     }
 
     /// The document of the last search, if the app has it.
@@ -1070,14 +1084,8 @@ impl App {
     }
 
     /// The matches of the last search, in the order of the rows.
-    pub(crate) fn search_matches(&self) -> &[SearchMatch] {
+    pub fn search_matches(&self) -> &[SearchMatch] {
         self.search.as_ref().map_or(&[], |search| &search.results.matches)
-    }
-
-    /// Whether the last search stopped at its match limit.
-    #[cfg(test)]
-    pub(crate) fn search_is_truncated(&self) -> bool {
-        self.search.as_ref().is_some_and(|search| search.results.is_truncated)
     }
 
     /// The revision of the matches of the search, while there is one.

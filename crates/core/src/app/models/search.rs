@@ -34,7 +34,7 @@ impl<'a> SearchModel<'a> {
 
     /// Whether the search stopped at its match limit.
     pub(crate) fn is_truncated(&self) -> bool {
-        self.app.search_is_truncated()
+        self.app.search_progress().is_some_and(|progress| progress.is_truncated)
     }
 
     /// What `found` points to in the search's scope, if its source is still available.

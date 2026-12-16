@@ -7,7 +7,7 @@ use jujuba_keymap::ListKind;
 
 #[cfg(test)]
 use crate::app::ListItem;
-use crate::app::{App, PanelList, SearchQuery};
+use crate::app::{App, PanelList, SearchProgress, SearchQuery};
 
 /// What list the list panel currently represents, as plain domain data.
 pub struct ListModel<'a> {
@@ -24,9 +24,8 @@ pub struct ListModel<'a> {
     /// The query of the last search, in the search list.
     pub query: Option<&'a SearchQuery>,
 
-    /// The position and total number of matches in the search list, or `searching…` while a search takes a while.
-    /// A `+` after the total means the search reached its limit.
-    pub search_place: Option<String>,
+    /// The progress of the last search, in the search list.
+    pub search_progress: Option<SearchProgress<'a>>,
 }
 
 impl<'a> ListModel<'a> {
@@ -40,7 +39,7 @@ impl<'a> ListModel<'a> {
             head: list.head,
             is_open: list.selected.is_some(),
             query: app.search_query().filter(|_| is_search),
-            search_place: app.search_place(list.head).filter(|_| is_search),
+            search_progress: app.search_progress().filter(|_| is_search),
             list,
         }
     }

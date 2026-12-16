@@ -496,6 +496,24 @@ impl TestApp {
         }
     }
 
+    /// The matches found by the open search prompt's preview, if a preview search is active.
+    pub fn preview_matches(&self) -> Option<&[crate::app::SearchMatch]> {
+        let state = self.state();
+
+        match state.search_prompt()?.status(state.now().instant) {
+            crate::app::PreviewStatus::Search { progress, .. } => Some(progress.matches),
+            crate::app::PreviewStatus::Idle | crate::app::PreviewStatus::Invalid(_) => None,
+        }
+    }
+
+    /// The formatted place label for the search list header (`"searching…"` or `"head/total+"`), if applicable.
+    pub fn search_place(&self) -> Option<String> {
+        let list = self.list();
+
+        list.search_progress
+            .and_then(|progress| crate::view::lists::search_place(progress, list.head))
+    }
+
     pub(crate) fn menu_rows(&self, menu: jujuba_keymap::Menu) -> Vec<jujuba_keymap::MenuRow> {
         let state = self.state();
 
