@@ -3,11 +3,11 @@ use std::{
     panic::{self, AssertUnwindSafe},
 };
 
-use diff::{FileDiff, RowKind};
 use itertools::Itertools as _;
-use model::Side;
-use repo::{ChangedFile, CopyKind, Parent, Stack};
-use review::{Anchor, CommentTarget, Location, TextVersion};
+use jujuba_diff::{FileDiff, RowKind};
+use jujuba_model::Side;
+use jujuba_repo::{ChangedFile, CopyKind, Parent, Stack};
+use jujuba_review::{Anchor, CommentTarget, Location, TextVersion};
 use tokio::sync::oneshot;
 
 use super::Diffs;

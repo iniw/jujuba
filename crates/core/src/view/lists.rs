@@ -5,15 +5,15 @@
 use std::{borrow::Cow, collections::HashMap, iter, ops::Range};
 
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::{ChangeId, RepoPath};
+use jujuba_keymap::ListKind;
+use jujuba_model::{ChangeId, RepoPath};
+use jujuba_review::{Comment, CommentTarget};
 use ratatui::{
     Frame,
     buffer::Buffer,
     layout::Rect,
     style::{Color, Modifier, Style},
 };
-use review::{Comment, CommentTarget};
 use unicode_width::UnicodeWidthStr as _;
 
 use crate::{

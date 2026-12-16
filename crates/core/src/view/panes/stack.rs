@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use review::Progress;
+use jujuba_review::Progress;
 
 use crate::{
     app::{App, DocumentKey, HighlightedRevset, MatchText, NodeRef, Pane, Pulse, StackLineRef, StackPaneLines},

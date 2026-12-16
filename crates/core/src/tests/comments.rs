@@ -2,9 +2,9 @@ use std::assert_matches;
 
 use indoc::formatdoc;
 use itertools::Itertools as _;
-use keymap::{Key, ListKind};
-use model::RepoPath;
-use repo_fixture::TestRepo;
+use jujuba_keymap::{Key, ListKind};
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 

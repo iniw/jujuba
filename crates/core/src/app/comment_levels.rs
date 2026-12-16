@@ -26,10 +26,10 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use keymap::Action;
-use model::{HunkId, RepoPath};
-use outline::{Level, Node, Part};
-use review::{Comment, CommentId, CommentTarget, TextLevel};
+use jujuba_keymap::Action;
+use jujuba_model::{HunkId, RepoPath};
+use jujuba_outline::{Level, Node, Part};
+use jujuba_review::{Comment, CommentId, CommentTarget, TextLevel};
 
 use crate::{
     app::{
@@ -469,7 +469,7 @@ fn text_extent<'d>(
             let anchor = target.anchor()?;
             let first_line = anchor.lines().split_terminator('\n').next()?;
             let start = anchor.range().start.byte;
-            let first_token = diff::words(first_line)
+            let first_token = jujuba_diff::words(first_line)
                 .position(|word| word.contains(&start))
                 .and_then(|token| first.child(token))
                 .or_else(|| first.children().next());

@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 /// A repository with two commits on `trunk()`, the newer of which is the working-copy commit.
 pub(super) fn stack() -> TestRepo {

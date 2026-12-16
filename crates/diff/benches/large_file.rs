@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use diff::FileDiff;
 use divan::{AllocProfiler, Bencher};
+use jujuba_diff::FileDiff;
 use strum::VariantArray;
 
 #[global_allocator]

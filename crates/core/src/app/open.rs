@@ -8,12 +8,12 @@ use std::{
     sync::Arc,
 };
 
-use diff::{FileDiff, RowKind};
 use itertools::Itertools as _;
-use model::{LineNumber, Side, TextPosition};
-use outline::{Key, Level, Within};
+use jujuba_diff::{FileDiff, RowKind};
+use jujuba_model::{LineNumber, Side, TextPosition};
+use jujuba_outline::{Key, Level, Within};
+use jujuba_repo::FileKind;
 use ratatui_textarea::CursorMove;
-use repo::FileKind;
 
 use crate::{
     TextEditRequest,

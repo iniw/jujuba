@@ -1,8 +1,8 @@
 use std::{assert_matches, fs};
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
-use model::{LineNumber, TextPosition};
-use repo_fixture::TestRepo;
+use jujuba_model::{LineNumber, TextPosition};
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 

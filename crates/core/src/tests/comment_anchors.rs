@@ -2,9 +2,9 @@ use std::assert_matches;
 
 use indoc::indoc;
 use itertools::Itertools as _;
-use model::{LineNumber, TextPosition};
-use repo_fixture::TestRepo;
-use review::CommentTarget;
+use jujuba_model::{LineNumber, TextPosition};
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::CommentTarget;
 use rstest::rstest;
 use tempfile::TempDir;
 

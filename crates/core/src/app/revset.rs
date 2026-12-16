@@ -5,7 +5,7 @@ use std::{
     time::Instant,
 };
 
-use syntax::{Kind, Language, Tree};
+use jujuba_syntax::{Kind, Language, Tree};
 
 /// A revset of jj, split into the pieces of its syntax, by whose kinds the view colours it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

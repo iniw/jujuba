@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{Range, test_support::load};
 

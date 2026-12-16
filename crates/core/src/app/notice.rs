@@ -3,8 +3,8 @@
 
 use std::{fmt, time::Duration};
 
-use keymap::Key;
-use model::{DiffMode, RepoPath};
+use jujuba_keymap::Key;
+use jujuba_model::{DiffMode, RepoPath};
 
 use crate::app::text::plural;
 use crate::app::{

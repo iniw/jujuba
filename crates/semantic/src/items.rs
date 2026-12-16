@@ -11,7 +11,7 @@ use std::iter;
 use std::ops::Range;
 
 use itertools::Either;
-use syntax::{Language, Node};
+use jujuba_syntax::{Language, Node};
 use xxhash_rust::xxh3::{Xxh3Default, xxh3_64_with_seed};
 
 use crate::{Budget, Failure, FallbackReason};
@@ -491,8 +491,8 @@ impl<'tree, I: Iterator<Item = Node<'tree>>> EntryReader<'_, 'tree, I> {
     }
 }
 
-/// Whether `c` is whitespace between tokens in the grammars of the `syntax` crate: a space, a tab, a line break, a
-/// vertical tab or a form feed. Other whitespace, such as a no-break space, is text whose changes the semantic mode
+/// Whether `c` is whitespace between tokens in the grammars of the `jujuba-syntax` crate: a space, a tab, a line break,
+/// a vertical tab or a form feed. Other whitespace, such as a no-break space, is text whose changes the semantic mode
 /// highlights.
 pub(crate) fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{b}' | '\u{c}')
@@ -503,16 +503,16 @@ pub(crate) fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
-/// The byte ranges of the words of `text` without the [spaces](is_space) between them: the [`diff::words`], with other
+/// The byte ranges of the words of `text` without the [spaces](is_space) between them: the [`jujuba_diff::words`], with other
 /// whitespace, such as a no-break space, kept as words of its own.
 pub(crate) fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    diff::words(text).flat_map(move |word| {
+    jujuba_diff::words(text).flat_map(move |word| {
         let word_text = &text[word.clone()];
         if !word_text.starts_with(char::is_whitespace) {
             return Either::Left(iter::once(word));
         }
 
-        // `diff::words` joins all whitespace into one word, so the whitespace that isn't a space is split out of it.
+        // `jujuba_diff::words` joins all whitespace into one word, so the whitespace that isn't a space is split out of it.
         Either::Right(
             word_text
                 .split(is_space)

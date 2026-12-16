@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use indoc::{formatdoc, indoc};
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
+use jujuba_model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use rstest::rstest;
 
 use crate::{

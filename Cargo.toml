@@ -8,17 +8,17 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-diff = { path = "crates/diff" }
 jujuba-core = { path = "crates/core" }
-keymap = { path = "crates/keymap" }
-model = { path = "crates/model" }
-outline = { path = "crates/outline" }
-repo = { path = "crates/repo" }
-repo-fixture = { path = "crates/repo-fixture" }
-review = { path = "crates/review" }
-semantic = { path = "crates/semantic" }
-store = { path = "crates/store" }
-syntax = { path = "crates/syntax" }
+jujuba-diff = { path = "crates/diff" }
+jujuba-keymap = { path = "crates/keymap" }
+jujuba-model = { path = "crates/model" }
+jujuba-outline = { path = "crates/outline" }
+jujuba-repo = { path = "crates/repo" }
+jujuba-repo-fixture = { path = "crates/repo-fixture" }
+jujuba-review = { path = "crates/review" }
+jujuba-semantic = { path = "crates/semantic" }
+jujuba-store = { path = "crates/store" }
+jujuba-syntax = { path = "crates/syntax" }
 
 arboard = "3"
 clap = { version = "4", features = ["derive"] }
@@ -148,7 +148,7 @@ opt-level = 2
 
 # A development build of the app diffs files all the time, and the diffs are several times slower without
 # optimizations.
-[profile.dev.package.diff]
+[profile.dev.package.jujuba-diff]
 opt-level = 2
 
 # Under debug assertions, jj-lib's snapshot of the working copy checks its result by walking the whole tree, which took
@@ -158,7 +158,7 @@ debug-assertions = false
 
 # Like the diffs, the semantic diff runs all the time in a development build of the app, and its search is many times
 # slower without optimizations.
-[profile.dev.package.semantic]
+[profile.dev.package.jujuba-semantic]
 opt-level = 2
 
 # The cc crate gives the C objects of every grammar the same names, such as `e3b1d530bc9cf22b-parser.o`, so the debug

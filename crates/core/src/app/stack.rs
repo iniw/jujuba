@@ -8,10 +8,10 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use model::{ChangeId, CommitId, HunkId, RepoPath};
-use outline::Level;
-use repo::{ChangedFile, FileChange, Parent, Stack};
-use review::DescriptionHash;
+use jujuba_model::{ChangeId, CommitId, HunkId, RepoPath};
+use jujuba_outline::Level;
+use jujuba_repo::{ChangedFile, FileChange, Parent, Stack};
+use jujuba_review::DescriptionHash;
 
 use crate::{
     app::{App, DiffRequest, Effect, Selection, graph::Graph},
@@ -205,7 +205,7 @@ impl App {
                     .as_ref()
                     .and_then(|old| old.details.version.clone())
                     .filter(|_| old_recorded.is_some_and(|old| old.shows_same_version(commit)))
-                    .unwrap_or_else(|| review::ReviewedVersion::new(commit.to_reviewed().encode().into_bytes()));
+                    .unwrap_or_else(|| jujuba_review::ReviewedVersion::new(commit.to_reviewed().encode().into_bytes()));
                 let details = CommitDetails {
                     authored: commit.metadata.authored.as_ref().map(jiff::ZonedDateTime::timestamp),
                     change_id_prefix_len: commit.metadata.change_id_prefix_len,
@@ -298,7 +298,7 @@ impl App {
             .iter()
             .map(|commit| commit.parents.as_slice())
             .collect_vec();
-        let shows_base = stack.range().base != repo::Range::default().base;
+        let shows_base = stack.range().base != jujuba_repo::Range::default().base;
         let base_len = if shows_base { stack.base().len() } else { 0 };
         let graph = Graph::new(&parents, base_len);
         self.generation += 1;
@@ -407,7 +407,7 @@ impl App {
     /// Keeps the full diffs of the files of the commits around the selected commit, fetches those that are missing, and
     /// makes the workers diff the selected commit first.
     pub(super) fn update_full_diffs(&mut self) {
-        let commit_of = |node: outline::Node<'_, model::HunkId>| {
+        let commit_of = |node: jujuba_outline::Node<'_, jujuba_model::HunkId>| {
             node.ancestor(Level::Commit).map(|commit| commit.index_in_parent())
         };
         // The selected commit, also while a version of it shows, so that the stack's document shows its full diffs at
@@ -513,7 +513,7 @@ impl App {
 /// their new ones.
 pub(super) fn file_models(
     old: &[FileModel],
-    files: &[repo::ChangedFile],
+    files: &[jujuba_repo::ChangedFile],
     requests: &mut DiffRequests<'_>,
 ) -> Vec<FileModel> {
     file_models_with_cache(old, iter::empty(), files, requests)
@@ -525,7 +525,7 @@ pub(super) fn file_models(
 pub(super) fn file_models_with_cache<'a>(
     old: &[FileModel],
     cached: impl IntoIterator<Item = &'a FileModel>,
-    files: &[repo::ChangedFile],
+    files: &[jujuba_repo::ChangedFile],
     requests: &mut DiffRequests<'_>,
 ) -> Vec<FileModel> {
     let mut ready: HashMap<&DiffKey, (Arc<DiffShape>, Option<Arc<PreparedDiff>>)> = HashMap::new();
@@ -612,7 +612,7 @@ type Shown<'a> = (Arc<DiffShape>, Option<Arc<PreparedDiff>>, &'a DiffKey);
 /// model has for their versions, and the others show the old model's diffs until `requests` brings their new ones.
 fn commit_model(
     mut old: Option<CommitModel>,
-    commit: &repo::Commit,
+    commit: &jujuba_repo::Commit,
     details: CommitDetails,
     requests: &mut DiffRequests<'_>,
     limits: SizeLimits,
@@ -640,7 +640,7 @@ fn commit_model(
 
 /// Whether `old`, the models of the files of the commit in the previous stack, are of `files`: the same paths, with the
 /// same versions and sources.
-fn has_same_files(old: &[FileModel], files: &[repo::ChangedFile]) -> bool {
+fn has_same_files(old: &[FileModel], files: &[jujuba_repo::ChangedFile]) -> bool {
     old.len() == files.len()
         && old.iter().zip(files).all(|(file, new)| {
             file.path == new.path

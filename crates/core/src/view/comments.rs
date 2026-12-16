@@ -105,7 +105,7 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
         header.push(Field::text(Kind::State, "yanked"));
     }
 
-    header.extend(super::hints(app, keymap::Input::CommentEditor));
+    header.extend(super::hints(app, jujuba_keymap::Input::CommentEditor));
 
     Panel {
         header,
@@ -118,6 +118,6 @@ pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, fram
     }
     .draw(
         frame,
-        super::is_focused(app, keymap::Overlay::Input(keymap::Input::CommentEditor)),
+        super::is_focused(app, jujuba_keymap::Overlay::Input(jujuba_keymap::Input::CommentEditor)),
     );
 }

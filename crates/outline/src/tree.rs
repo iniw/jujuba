@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use model::{ChangeId, LineNumber, RepoPath, Side};
+use jujuba_model::{ChangeId, LineNumber, RepoPath, Side};
 use strum::{EnumCount, IntoEnumIterator};
 
 use crate::Level;
@@ -27,8 +27,8 @@ impl<H> Tree<H> {
     /// Returns a builder for a tree with no commits yet.
     ///
     /// ```
-    /// # use model::{ChangeId, LineNumber, RepoPath, Side};
-    /// # use outline::{LineKey, Tree};
+    /// # use jujuba_model::{ChangeId, LineNumber, RepoPath, Side};
+    /// # use jujuba_outline::{LineKey, Tree};
     /// let line = |side, index| LineKey { side, number: LineNumber::from_index(index) };
     ///
     /// let change = ChangeId::from("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq");
@@ -277,8 +277,8 @@ impl<'b, H> CommitBuilder<'b, H> {
     /// description after a file doesn't compile:
     ///
     /// ```compile_fail
-    /// # use model::{ChangeId, RepoPath};
-    /// # use outline::Tree;
+    /// # use jujuba_model::{ChangeId, RepoPath};
+    /// # use jujuba_outline::Tree;
     /// let change = ChangeId::from("kxqzvrmnlpwtsoyuzzmlntkvpnyrqkwq");
     /// let mut tree = Tree::<u128>::builder();
     /// let mut commit = tree.commit(change.clone());

@@ -1,9 +1,9 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use keymap::ListKind;
-use repo_fixture::TestRepo;
-use review::Progress;
+use jujuba_keymap::ListKind;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::Progress;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};
@@ -177,7 +177,7 @@ async fn the_branch_picker_selects_the_branch_under_review_in_its_place() {
 
 /// Two stacked branches on `trunk()`: `lower` with two commits, and `upper` with two commits on it. The working-copy
 /// commit is a commit of its own on `trunk()`.
-fn stacked_branches() -> (TestRepo, [repo_fixture::Commit; 4]) {
+fn stacked_branches() -> (TestRepo, [jujuba_repo_fixture::Commit; 4]) {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);

@@ -8,8 +8,8 @@ use std::{
 
 use divan::{AllocProfiler, Bencher};
 use itertools::Itertools as _;
+use jujuba_syntax::{Edit, Language, Node, Tree};
 use strum::VariantArray;
-use syntax::{Edit, Language, Node, Tree};
 
 #[global_allocator]
 static ALLOCATOR: AllocProfiler = AllocProfiler::system();

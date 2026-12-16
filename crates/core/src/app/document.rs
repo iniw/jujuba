@@ -6,8 +6,8 @@
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use itertools::Itertools as _;
-use model::HunkId;
-use outline::{Level, Node, Tree};
+use jujuba_model::HunkId;
+use jujuba_outline::{Level, Node, Tree};
 
 use crate::{
     app::{
@@ -293,7 +293,7 @@ impl Document {
 
     /// The rows that the diff pane shows of `entries`, a range of entries of the tree, as
     /// [`window_of`](Self::window_of) gives those of one entry.
-    pub(crate) fn window_of_entries(&self, entries: &outline::Selection) -> Window {
+    pub(crate) fn window_of_entries(&self, entries: &jujuba_outline::Selection) -> Window {
         let mut runs = entries.runs_at(&self.tree, Level::Entry);
         let Some([first, mut last]) = runs.next() else {
             return Window::default();

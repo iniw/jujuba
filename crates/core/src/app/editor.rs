@@ -3,13 +3,13 @@
 use std::{collections::VecDeque, ops::Range};
 
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side, TextPosition};
-use outline::{Key, Level, LineKey, Node, Part};
-use ratatui::style::Style;
-use ratatui_textarea::{CursorMove, TextArea};
-use review::{
+use jujuba_model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side, TextPosition};
+use jujuba_outline::{Key, Level, LineKey, Node, Part};
+use jujuba_review::{
     Anchor, AnchorError, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, TextLevel, TextVersion,
 };
+use ratatui::style::Style;
+use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
     app::{App, CHANGE_ID_LEN, Depth, Document, OverlayState, notice::Warning},
@@ -301,7 +301,11 @@ impl<'t> Ends<'t> {
 
 impl Document {
     /// Anchors a comment to each entry covered by the selection, using only the selected nodes in each entry.
-    fn comment_targets(&self, commits: ChangeRange, selected: &outline::Selection) -> Result<Target, TargetError> {
+    fn comment_targets(
+        &self,
+        commits: ChangeRange,
+        selected: &jujuba_outline::Selection,
+    ) -> Result<Target, TargetError> {
         let tree = &self.tree;
         let mut entries = selected.at(tree, Level::Entry);
         let first_entry = entries.next();
@@ -542,7 +546,7 @@ fn range<'a>(
     last: LineNumber,
     tokens: Option<(usize, usize)>,
 ) -> Range<TextPosition> {
-    let token = |line_number: LineNumber, index: usize| diff::words(line(line_number)).nth(index);
+    let token = |line_number: LineNumber, index: usize| jujuba_diff::words(line(line_number)).nth(index);
 
     match tokens.map(|(start, end)| (token(first, start), token(last, end))) {
         Some((Some(start), Some(end))) => {

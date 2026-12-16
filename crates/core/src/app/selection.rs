@@ -2,7 +2,7 @@
 //! Every pane shows it at its own level (see [`super::panes`]).
 //!
 //! Moving is showing, so no separate step is needed to open an item. What the screen shows depends only on the current
-//! state, never on how the user got there. Built on [`outline::Selection`] (a position and a level), the selection has
+//! state, never on how the user got there. Built on [`jujuba_outline::Selection`] (a position and a level), the selection has
 //! a part for each pane of the tree, each within the part of the pane before it: a range of commits, which the stack
 //! pane selects; the entries and folders that the files pane selects among the range's entries; and the hunks, lines
 //! or tokens that the diff pane selects under those entries. Each pane shows all of what the part before it selects,
@@ -29,10 +29,10 @@
 use std::{borrow::Cow, mem, ops::RangeInclusive};
 
 use itertools::{Either, Itertools as _};
-use model::{ChangeId, HunkId};
-use outline::{Folder, Folds, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within};
-use repo::{EntryId, Parent};
-use review::ChangeRange;
+use jujuba_model::{ChangeId, HunkId};
+use jujuba_outline::{Folder, Folds, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within};
+use jujuba_repo::{EntryId, Parent};
+use jujuba_review::ChangeRange;
 
 use crate::{
     app::{App, Document, DocumentKey, Loading, document::Window, documents::ListedDocument, stack::StackModel},
@@ -118,7 +118,7 @@ impl Selection {
     }
 
     /// The entries that the files pane selects, while the keys are in them or below, once they are found.
-    pub(crate) fn entries(&self) -> Option<&outline::Selection> {
+    pub(crate) fn entries(&self) -> Option<&jujuba_outline::Selection> {
         match (self.depth(), self.inside()?) {
             (Depth::Stack, _) => None,
             (Depth::Files | Depth::Diff, inside) => inside.files.found(),
@@ -127,7 +127,7 @@ impl Selection {
 
     /// The nodes of the part that the keys move inside the range, the entries or the diff pane's nodes, once they
     /// are found. `None` while the keys move the commits.
-    pub(crate) fn nodes(&self) -> Option<&outline::Selection> {
+    pub(crate) fn nodes(&self) -> Option<&jujuba_outline::Selection> {
         let inside = self.inside()?;
 
         match self.depth() {
@@ -139,7 +139,7 @@ impl Selection {
 
     /// The deepest part of the selection that is found: the diff pane's nodes, or else the files pane's entries, also
     /// while the keys move a part above it.
-    pub(crate) fn deepest(&self) -> Option<&outline::Selection> {
+    pub(crate) fn deepest(&self) -> Option<&jujuba_outline::Selection> {
         let inside = self.inside()?;
 
         inside.diff.as_ref().and_then(Nodes::found).or(inside.files.found())
@@ -159,10 +159,10 @@ impl Selection {
     /// part is the entry or the folder that holds `part`, and the diff pane's part is `part` itself when it is below an
     /// entry. The keys move the part of the pane of `part`'s level.
     pub(super) fn of_part(commits: &CommitRange, part: Part<'_, HunkId>) -> Selection {
-        let diff = (part.level() > Level::Entry).then(|| Nodes::Found(outline::Selection::part(part)));
+        let diff = (part.level() > Level::Entry).then(|| Nodes::Found(jujuba_outline::Selection::part(part)));
         let depth = if diff.is_some() { Depth::Diff } else { Depth::Files };
         let inside = Inside {
-            files: Nodes::Found(outline::Selection::part(entry(part))),
+            files: Nodes::Found(jujuba_outline::Selection::part(entry(part))),
             diff,
         };
 
@@ -354,14 +354,14 @@ pub(crate) struct Inside {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Nodes {
     /// The positions and nodes, in the current tree of the range's document.
-    Found(outline::Selection),
+    Found(jujuba_outline::Selection),
 
     /// The nodes by their keys, until the range's document can find them.
     Awaiting(Keys),
 }
 
 impl Nodes {
-    pub(crate) fn found(&self) -> Option<&outline::Selection> {
+    pub(crate) fn found(&self) -> Option<&jujuba_outline::Selection> {
         match self {
             Self::Found(nodes) => Some(nodes),
             Self::Awaiting(_) => None,
@@ -458,7 +458,7 @@ impl App {
     }
 
     /// The tree, current or previous, of any document, that `nodes` were made in.
-    pub(super) fn tree_holding(&self, nodes: &outline::Selection) -> Option<&Tree<HunkId>> {
+    pub(super) fn tree_holding(&self, nodes: &jujuba_outline::Selection) -> Option<&Tree<HunkId>> {
         self.documents()
             .flat_map(Document::trees)
             .find(|tree| nodes.is_in(tree))
@@ -654,7 +654,7 @@ impl App {
     /// selection while the keys move it or the nodes under it, or `None` while the keys move the commits, when
     /// the panes show every entry of the range. The parts below the keys' depth, which the selection keeps for `l` and
     /// `L`, decide where the panes scroll but never what they show, so the diff pane's header and rows both read this.
-    pub(crate) fn selected_entries(&self) -> Option<&outline::Selection> {
+    pub(crate) fn selected_entries(&self) -> Option<&jujuba_outline::Selection> {
         let tree = &self.document().tree;
 
         self.selection.entries().filter(|entries| entries.is_in(tree))
@@ -662,7 +662,7 @@ impl App {
 
     /// The nodes of the selection's part that the keys move, with the tree of the document that the panes show, which
     /// holds them.
-    pub(crate) fn selected_nodes(&self) -> Option<(&outline::Selection, &Tree<HunkId>)> {
+    pub(crate) fn selected_nodes(&self) -> Option<(&jujuba_outline::Selection, &Tree<HunkId>)> {
         let tree = &self.document().tree;
 
         Some((self.selection.nodes().filter(|nodes| nodes.is_in(tree))?, tree))
@@ -687,7 +687,7 @@ impl App {
     }
 
     /// Whether `folder`, a folder of the document that the panes show, is selected by the files pane's part of the
-    /// selection, as [`outline::Selection::selects_folder`] says, or is in its range while the keys move the commits.
+    /// selection, as [`jujuba_outline::Selection::selects_folder`] says, or is in its range while the keys move the commits.
     pub(crate) fn is_folder_selected(&self, folder: Folder<'_, HunkId>) -> bool {
         match self.selection.depth() {
             Depth::Stack => self.is_in_range(folder.first()),
@@ -787,7 +787,7 @@ impl App {
     /// The part of the selection that the keys move, as nodes of the stack's document: the commits of a range from its
     /// anchor to its head, or the entries or nodes inside one commit. `None` while the nodes aren't found yet, or when
     /// they are nodes of another document.
-    pub(super) fn selected_in_stack(&self) -> Option<outline::Selection> {
+    pub(super) fn selected_in_stack(&self) -> Option<jujuba_outline::Selection> {
         match self.selection.depth() {
             Depth::Stack => self.commits_in_stack(self.selection.commits()?),
             Depth::Files | Depth::Diff => {
@@ -823,7 +823,7 @@ impl App {
             let (inside, depth) = match part.level() {
                 Level::Root | Level::Commit => (None, Depth::Stack),
                 Level::Entry => {
-                    let entries = outline::Selection::part(part);
+                    let entries = jujuba_outline::Selection::part(part);
                     let nodes = kept_nodes.filter(|nodes| nodes.is_in(tree) && holds(&entries, nodes, tree));
                     let inside = Inside {
                         files: Nodes::Found(entries),
@@ -839,14 +839,14 @@ impl App {
                         _ => folds
                             .first_row(scope.bound)
                             .zip(folds.last_row(scope.bound))
-                            .map(|(first, last)| outline::Selection::parts(first, last)),
+                            .map(|(first, last)| jujuba_outline::Selection::parts(first, last)),
                     };
                     let Some(entries) = entries else {
                         return false;
                     };
                     let inside = Inside {
                         files: Nodes::Found(entries),
-                        diff: Some(Nodes::Found(outline::Selection::part(part))),
+                        diff: Some(Nodes::Found(jujuba_outline::Selection::part(part))),
                     };
 
                     (Some(inside), Depth::Diff)
@@ -988,7 +988,7 @@ impl App {
                 (found, Cow::Owned(nodes.keys(old)))
             }
             Nodes::Awaiting(Keys::Document(keys)) => {
-                let (found, restored) = outline::Selection::restore(tree, keys);
+                let (found, restored) = jujuba_outline::Selection::restore(tree, keys);
                 if restored.anchor_found && restored.head_found {
                     return Finding::Found(found);
                 }
@@ -996,7 +996,8 @@ impl App {
                 (found, Cow::Borrowed(keys))
             }
             Nodes::Awaiting(Keys::FirstEntry) => {
-                return outline::Selection::first_in(Within::Node(scope.bound)).map_or(Finding::Gone, Finding::Found);
+                return jujuba_outline::Selection::first_in(Within::Node(scope.bound))
+                    .map_or(Finding::Gone, Finding::Found);
             }
         };
 
@@ -1038,7 +1039,7 @@ impl App {
                     Inside {
                         files: Nodes::Found(entries),
                         diff: None,
-                    } => outline::Selection::first_in(Within::Node(scope.bound)).as_ref() == Some(entries),
+                    } => jujuba_outline::Selection::first_in(Within::Node(scope.bound)).as_ref() == Some(entries),
                     _ => false,
                 };
 
@@ -1050,7 +1051,8 @@ impl App {
                         files: Nodes::Found(entries),
                         diff: Some(Nodes::Found(nodes)),
                     } if entries.is_in(tree)
-                        && outline::Selection::first_in(Within::Entries { tree, entries }).as_ref() == Some(nodes) =>
+                        && jujuba_outline::Selection::first_in(Within::Entries { tree, entries }).as_ref()
+                            == Some(nodes) =>
                     {
                         None
                     }
@@ -1080,7 +1082,7 @@ impl App {
         let tree = &scope.document.tree;
         let inside = match (depth, self.selection.inside()) {
             (Depth::Stack, Some(inside)) => Some(inside.clone()),
-            (Depth::Stack, None) => match outline::Selection::first_in(Within::Node(scope.bound)) {
+            (Depth::Stack, None) => match jujuba_outline::Selection::first_in(Within::Node(scope.bound)) {
                 Some(entries) => Some(Inside {
                     files: Nodes::Found(entries),
                     diff: None,
@@ -1100,7 +1102,7 @@ impl App {
                     diff: None,
                 }),
             ) if entries.is_in(tree) => {
-                outline::Selection::first_in(Within::Entries { tree, entries }).map(|nodes| Inside {
+                jujuba_outline::Selection::first_in(Within::Entries { tree, entries }).map(|nodes| Inside {
                     files: Nodes::Found(entries.clone()),
                     diff: Some(Nodes::Found(nodes)),
                 })
@@ -1129,7 +1131,7 @@ impl App {
     /// level.
     fn move_part<R>(
         &mut self,
-        movement: impl FnOnce(&mut outline::Selection, Within<'_, '_, HunkId>, &Folds) -> R,
+        movement: impl FnOnce(&mut jujuba_outline::Selection, Within<'_, '_, HunkId>, &Folds) -> R,
     ) -> Option<R> {
         let Selection::Commits(CommitsSelection {
             commits,
@@ -1214,11 +1216,11 @@ impl App {
     }
 
     /// The commits of `commits` as nodes of the stack's document, from its anchor to its head.
-    fn commits_in_stack(&self, commits: &CommitRange) -> Option<outline::Selection> {
+    fn commits_in_stack(&self, commits: &CommitRange) -> Option<jujuba_outline::Selection> {
         let stack = self.stack.as_ref()?;
         let commit = |index: usize| self.stack_document.tree.root().child(index);
 
-        Some(outline::Selection::between(
+        Some(jujuba_outline::Selection::between(
             commit(commits.anchor_index(stack))?,
             commit(commits.head_index(stack))?,
         ))
@@ -1234,7 +1236,7 @@ impl App {
 /// What [`App::find_nodes`] found of a part of a selection.
 enum Finding {
     /// The nodes, in the current tree of the part's document.
-    Found(outline::Selection),
+    Found(jujuba_outline::Selection),
 
     /// Nothing yet: the nodes are below a file whose diff the document doesn't have yet, so they wait as these keys.
     Later(Keys),
@@ -1301,6 +1303,6 @@ fn entry(part: Part<'_, HunkId>) -> Part<'_, HunkId> {
 
 /// Whether `nodes`, the diff pane's nodes, are under `entries`, the files pane's, both of `tree`: whether their ends
 /// are.
-fn holds(entries: &outline::Selection, nodes: &outline::Selection, tree: &Tree<HunkId>) -> bool {
+fn holds(entries: &jujuba_outline::Selection, nodes: &jujuba_outline::Selection, tree: &Tree<HunkId>) -> bool {
     entries.is_in(tree) && nodes.is_in(tree) && entries.covers(nodes.anchor(tree)) && entries.covers(nodes.head(tree))
 }

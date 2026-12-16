@@ -1,11 +1,11 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::RepoPath;
+use jujuba_keymap::ListKind;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::{CommentTarget, Progress};
 use ratatui::layout::Position;
-use repo_fixture::TestRepo;
-use review::{CommentTarget, Progress};
 use rstest::rstest;
 
 use super::{TestApp, support::*};

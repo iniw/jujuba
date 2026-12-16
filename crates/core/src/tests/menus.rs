@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use keymap::{Menu, Mode};
+use jujuba_keymap::{Menu, Mode};
 use rstest::rstest;
 
 use super::{TestApp, support::*};

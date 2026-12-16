@@ -25,8 +25,8 @@
 //!                 view::panes + view::draw + ViewState
 //! ```
 //!
-//! First, jj is the source of truth; jujuba only reads it (see [`repo`]). Review data (marks, reviewed versions and
-//! comments) lives in memory in [`review`] and on disk in [`store`]. It belongs to individual commits by their change
+//! First, jj is the source of truth; jujuba only reads it (see [`jujuba_repo`]). Review data (marks, reviewed versions and
+//! comments) lives in memory in [`jujuba_review`] and on disk in [`jujuba_store`]. It belongs to individual commits by their change
 //! ID or to groups of changes (`ChangeGroup` for combined hunk marks, `ChangeRange` for comments), is modified only by
 //! user actions, and is never pruned, because jj operations can restore abandoned commits.
 //! Everything else tied to the repository (diffs, review progress, comment placement, outdated status) is derived
@@ -37,10 +37,10 @@
 //! See [`app`] for the full model.
 //!
 //! Second, navigation and display revolve around one selection and one interaction grammar. A single
-//! [`app::Selection`], built on [`outline::Selection`] as a position and a level, drives every pane at its own level.
+//! [`app::Selection`], built on [`jujuba_outline::Selection`] as a position and a level, drives every pane at its own level.
 //! Lists ([`app::PanelList`]), search ([`app::SearchResults`]) and the mouse all move that same selection. Moving is
 //! showing, so no separate step is needed to open an item. What the screen shows depends only on the current state,
-//! never on how the user got there. Keys are defined in [`keymap`] and checked against [`App::applies`]. The keymap
+//! never on how the user got there. Keys are defined in [`jujuba_keymap`] and checked against [`App::applies`]. The keymap
 //! prefers one consistent rule across every level or pane over special-case shortcuts that save a keystroke. It also
 //! aims for reversibility: an action followed by its opposite returns to the prior state, modulo scroll offset or a
 //! boundary no-op.
@@ -68,9 +68,9 @@
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
 use crossterm::event::{Event as TerminalEvent, MouseEventKind};
-use model::TextPosition;
+use jujuba_model::TextPosition;
+use jujuba_review::CommentId;
 use ratatui::{Terminal, backend::Backend};
-use review::CommentId;
 
 use crate::{
     app::{App, Effect},
@@ -308,7 +308,7 @@ pub struct Options {
     pub review_range: ReviewRange,
 
     /// Where jj's configuration comes from.
-    pub jj_config: repo::Config,
+    pub jj_config: jujuba_repo::Config,
 
     /// The file sizes above which the diffs leave out the details that would cost too much.
     pub limits: SizeLimits,
@@ -329,11 +329,11 @@ pub enum ReviewRange {
     /// The commits of the range from `base` to `head`, which default to `trunk()` and the tips of the working-copy
     /// commit's branch.
     Range {
-        base: Option<repo::Revset>,
-        head: Option<repo::Revset>,
+        base: Option<jujuba_repo::Revset>,
+        head: Option<jujuba_repo::Revset>,
     },
 
-    /// The branch of the local bookmark with this name, as [`repo::Range::branch`] names it.
+    /// The branch of the local bookmark with this name, as [`jujuba_repo::Range::branch`] names it.
     Branch(String),
 }
 

@@ -2,10 +2,10 @@
 
 use std::{fmt::Write as _, ops::Range};
 
-use diff::RowKind;
 use itertools::Itertools as _;
-use model::{ChangeId, RepoPath, Side};
-use review::{Comment, CommentTarget};
+use jujuba_diff::RowKind;
+use jujuba_model::{ChangeId, RepoPath, Side};
+use jujuba_review::{Comment, CommentTarget};
 
 use crate::{
     app::{App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchMatch, models::SearchTarget},
@@ -308,7 +308,7 @@ pub(crate) fn diff_match_place_and_text<'a>(path: &RepoPath, row: Option<(RowKin
 
 #[cfg(test)]
 mod tests {
-    use model::LineNumber;
+    use jujuba_model::LineNumber;
 
     use super::*;
 

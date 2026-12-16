@@ -25,8 +25,9 @@
 //! columns rather than scanning whole lines.
 
 use itertools::Itertools as _;
-use keymap::{Action, Input, Menu, MenuRow, Overlay, Table};
-use model::RepoPath;
+use jujuba_keymap::{Action, Input, Menu, MenuRow, Overlay, Table};
+use jujuba_model::RepoPath;
+use jujuba_repo::RangeEnd;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -34,7 +35,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Paragraph, Wrap},
 };
-use repo::RangeEnd;
 use unicode_width::UnicodeWidthStr as _;
 
 use self::{
@@ -155,7 +155,7 @@ pub(crate) fn display_title(first_line: &str, placeholder: Style) -> (&str, Styl
 
 /// The title of `commit` as [`display_title`] gives it, with the placeholder of a commit that isn't known to be empty,
 /// or `root()` for the root commit, as `jj log` shows it.
-fn commit_title(commit: &repo::CommitMetadata) -> (&str, Style) {
+fn commit_title(commit: &jujuba_repo::CommitMetadata) -> (&str, Style) {
     if commit.is_root {
         return ("root()", theme::ROOT);
     }
@@ -168,7 +168,7 @@ fn commit_title(commit: &repo::CommitMetadata) -> (&str, Style) {
 
 /// The colours and styles of the view.
 pub mod theme {
-    use keymap::{Mode, Overlay};
+    use jujuba_keymap::{Mode, Overlay};
     use ratatui::style::{Color, Modifier, Style};
 
     use crate::app::Notice;
@@ -256,7 +256,7 @@ pub mod theme {
 
     /// The style of a count of reviewed hunks: green when complete, yellow when partly reviewed, and `base` when
     /// nothing is reviewed or the count is unknown.
-    pub(super) fn progress(progress: review::Progress, base: Style) -> Style {
+    pub(super) fn progress(progress: jujuba_review::Progress, base: Style) -> Style {
         if progress.is_complete() {
             REVIEWED
         } else if progress.is_known() && progress.reviewed() > 0 {
@@ -304,8 +304,8 @@ pub mod theme {
 
     /// The style of text that the syntax highlighting gives `kind`, which only sets the foreground and modifiers, so
     /// that the diff's highlights stay visible as backgrounds.
-    pub fn syntax(kind: syntax::Kind) -> Style {
-        use syntax::Kind;
+    pub fn syntax(kind: jujuba_syntax::Kind) -> Style {
+        use jujuba_syntax::Kind;
 
         let color = |color| Style::new().fg(color);
 

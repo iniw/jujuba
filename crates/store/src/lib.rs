@@ -25,8 +25,8 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, LineNumber, RepoPath, TextPosition};
-use review::{
+use jujuba_model::{ChangeId, CommitId, LineNumber, RepoPath, TextPosition};
+use jujuba_review::{
     Anchor, AnchorError, Body, ChangeGroup, ChangeMarks, ChangeRange, CombinedMarks, Comment, CommentId, CommentTarget,
     CommentTargets, DescriptionHash, FileMarks, InvalidCommentId, ReviewedVersion, TextLevel, TextVersion,
 };
@@ -151,7 +151,7 @@ impl Store {
     }
 
     /// The marks of `changes`, and the versions of them that the user last reviewed, for the app to load into its
-    /// [`review::Marks`].
+    /// [`jujuba_review::Marks`].
     ///
     /// The read may miss the writes that are still queued, so the app must not change the marks of `changes` before it
     /// has loaded them.
@@ -392,16 +392,16 @@ pub struct StoredMarks {
 /// A change to the database, which [`Store::write`] queues.
 #[derive(Debug)]
 pub enum Write {
-    /// Set `marks` if `set`, and else remove them, as [`review::Marks::insert`] and [`review::Marks::remove`] do in
+    /// Set `marks` if `set`, and else remove them, as [`jujuba_review::Marks::insert`] and [`jujuba_review::Marks::remove`] do in
     /// memory.
     Marks { marks: Vec<ChangeMarks>, set: bool },
 
-    /// Set combined `marks` if `set`, and else remove them, as [`review::Marks::insert_combined`] and
-    /// [`review::Marks::remove_combined`] do in memory.
+    /// Set combined `marks` if `set`, and else remove them, as [`jujuba_review::Marks::insert_combined`] and
+    /// [`jujuba_review::Marks::remove_combined`] do in memory.
     CombinedMarks { marks: Vec<CombinedMarks>, set: bool },
 
     /// Make `version` the version of `change` that the user last reviewed, or forget that version when `version` is
-    /// `None`, as [`review::Marks::set_reviewed_version`] does in memory.
+    /// `None`, as [`jujuba_review::Marks::set_reviewed_version`] does in memory.
     ReviewedVersion {
         change: ChangeId,
         version: Option<ReviewedVersion>,

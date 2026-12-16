@@ -1,7 +1,7 @@
 use std::assert_matches;
 
-use keymap::{Key, ListKind};
-use model::RepoPath;
+use jujuba_keymap::{Key, ListKind};
+use jujuba_model::RepoPath;
 
 use super::{TestApp, support::*};
 use crate::{Focused, Info, Notice, OpenInEditorError, Pane, Unavailability, Warning, models::PathStep};

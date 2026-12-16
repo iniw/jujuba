@@ -15,9 +15,9 @@
 use std::{borrow::Cow, path::PathBuf, time::Duration};
 
 use itertools::Itertools as _;
+use jujuba_repo::{Branch, CommitMetadata, RangeEnd, ResolveError, Revset, Stack, WorkspaceSummary, WorkspacesError};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use ratatui_textarea::TextArea;
-use repo::{Branch, CommitMetadata, RangeEnd, ResolveError, Revset, Stack, WorkspaceSummary, WorkspacesError};
 
 use crate::app::{App, Effect, ErrorChain, HighlightedRevset, OverlayState, fuzzy_pattern, notice::Warning};
 
@@ -30,16 +30,16 @@ pub(crate) enum PickerState {
 
 impl PickerState {
     /// What the picker picks.
-    pub(crate) fn kind(&self) -> keymap::Picker {
+    pub(crate) fn kind(&self) -> jujuba_keymap::Picker {
         match self {
-            Self::Workspace(_) => keymap::Picker::Workspace,
-            Self::Branch(_) => keymap::Picker::Branch,
+            Self::Workspace(_) => jujuba_keymap::Picker::Workspace,
+            Self::Branch(_) => jujuba_keymap::Picker::Branch,
             Self::Range(RangePicker {
                 end: RangeEnd::Base, ..
-            }) => keymap::Picker::Base,
+            }) => jujuba_keymap::Picker::Base,
             Self::Range(RangePicker {
                 end: RangeEnd::Head, ..
-            }) => keymap::Picker::Head,
+            }) => jujuba_keymap::Picker::Head,
         }
     }
 

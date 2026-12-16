@@ -21,7 +21,7 @@
 //! # How the harness runs
 //!
 //! [`TestApp::launch`] starts the real app, with its runtime and workers, on ratatui's [`TestBackend`], on a repository
-//! that the test built, for example with `repo-fixture`. The test sends keys, and the methods that send them wait until
+//! that the test built, for example with `jujuba-repo-fixture`. The test sends keys, and the methods that send them wait until
 //! the app is idle: until no work that the app asked for is still running, the app handled every result, and no timer
 //! that the app waits for is pending. Like the binary, the harness handles each result with the results that wait
 //! behind it, does what they ask of the host through the same worklist, and draws a frame whenever the app's state
@@ -54,8 +54,8 @@ use crossterm::event::{
 };
 use futures::FutureExt as _;
 use itertools::Itertools as _;
+use jujuba_review::Progress;
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
-use review::Progress;
 use tempfile::TempDir;
 
 mod comment_anchors;
@@ -128,7 +128,7 @@ impl TestApp {
         Options {
             path: path.to_owned(),
             review_range: ReviewRange::Range { base: None, head: None },
-            jj_config: repo::Config::from_environment().with_user_config([]),
+            jj_config: jujuba_repo::Config::from_environment().with_user_config([]),
             limits: SizeLimits::default(),
             truecolor: false,
             state_dir: state_dir.to_owned(),
@@ -496,7 +496,7 @@ impl TestApp {
         }
     }
 
-    pub(crate) fn menu_rows(&self, menu: keymap::Menu) -> Vec<keymap::MenuRow> {
+    pub(crate) fn menu_rows(&self, menu: jujuba_keymap::Menu) -> Vec<jujuba_keymap::MenuRow> {
         let state = self.state();
 
         state
@@ -568,8 +568,8 @@ impl TestApp {
     }
 
     /// The comments that the store holds for the app with the state directory `state_dir`.
-    pub async fn saved_comments(state_dir: &Path) -> Vec<review::Comment> {
-        let store = store::Store::open(&Self::saved_database(state_dir), 1000)
+    pub async fn saved_comments(state_dir: &Path) -> Vec<jujuba_review::Comment> {
+        let store = jujuba_store::Store::open(&Self::saved_database(state_dir), 1000)
             .await
             .expect("the store opens");
         let comments = store.comments().await.expect("the store reads");
@@ -651,7 +651,7 @@ impl TestApp {
     pub(crate) fn selected_line_text(&self) -> Option<&str> {
         let state = self.state();
         let line = state.head_node();
-        if line.level() != outline::Level::Line {
+        if line.level() != jujuba_outline::Level::Line {
             return None;
         }
         let hunk = line.parent()?;
@@ -671,7 +671,7 @@ impl TestApp {
 
     /// All loaded diff rows of the entries currently shown by the diff pane (both file diffs and description
     /// interdiffs), in document order.
-    pub(crate) fn diff_rows(&self) -> Vec<diff::Row<'_>> {
+    pub(crate) fn diff_rows(&self) -> Vec<jujuba_diff::Row<'_>> {
         let state = self.state();
         let document = state.document();
         match state.document_loading() {
@@ -682,7 +682,7 @@ impl TestApp {
 
         let selected = state.selected_entries();
         let mut rows = Vec::new();
-        let commits = match state.head_node().ancestor(outline::Level::Commit) {
+        let commits = match state.head_node().ancestor(jujuba_outline::Level::Commit) {
             Some(commit) => itertools::Either::Left(std::iter::once(commit)),
             None => itertools::Either::Right(document.tree.root().children()),
         };
@@ -908,7 +908,7 @@ impl TestApp {
             Some(crate::app::Loading::Listing { .. }) if !document.has_entries() => return false,
             _ => {}
         }
-        let Some(commit) = state.head_node().ancestor(outline::Level::Commit) else {
+        let Some(commit) = state.head_node().ancestor(jujuba_outline::Level::Commit) else {
             return false;
         };
         let Some(model) = document.commits.get(commit.index_in_parent()) else {

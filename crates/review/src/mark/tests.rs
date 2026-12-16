@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use model::{ChangeId, HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 use rstest::rstest;
 
 use crate::{

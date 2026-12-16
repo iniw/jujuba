@@ -14,7 +14,7 @@ use std::{
 };
 
 use futures::future::BoxFuture;
-use repo::{
+use jujuba_repo::{
     BackendError, ChangedPaths, Config, ConfigId, LiveStack, LoadError, Notification, OpenError, Range, TrackedCopies,
     WatchError, Watcher, Workspace,
 };

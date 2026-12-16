@@ -2,12 +2,12 @@
 //! under the pointer, and the wheel does what `j` and `k` do.
 //!
 //! Like keyboard navigation and lists, mouse actions move the one [`Selection`](super::Selection) directly (see
-//! [`super::selection`]) and reuse the same [`Action`] rules from [`keymap`], so clicking and dragging produce the
+//! [`super::selection`]) and reuse the same [`Action`] rules from [`jujuba_keymap`], so clicking and dragging produce the
 //! same state as reaching that node with keys.
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use keymap::Action;
-use outline::{Part, PartId};
+use jujuba_keymap::Action;
+use jujuba_outline::{Part, PartId};
 use ratatui::layout::Position;
 
 use crate::app::{App, Depth, FilesPaneLines, Item, OverlayState, Pane, Row};

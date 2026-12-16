@@ -2,7 +2,7 @@ use std::{cmp::Reverse, collections::HashMap};
 
 use derive_more::{AsRef, Display, Into};
 use itertools::Itertools;
-use model::{ChangeId, CommitId, RepoPath, Side};
+use jujuba_model::{ChangeId, CommitId, RepoPath, Side};
 use uuid::{Uuid, Version};
 
 use crate::Anchor;

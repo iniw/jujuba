@@ -7,14 +7,14 @@ use std::{
     sync::LazyLock,
 };
 
-use diff::{LineEnding, RowHighlight, RowKind};
 use humansize::{BINARY, FormatSizeOptions, format_size};
 use itertools::Itertools as _;
-use model::{DiffMode, HunkId, LineNumber, RepoPath, Side};
-use outline::{Level, Node, Part};
-use repo::{CopyKind, EntryId};
-use review::{CommentTarget, Progress};
-use syntax::Span;
+use jujuba_diff::{LineEnding, RowHighlight, RowKind};
+use jujuba_model::{DiffMode, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{Level, Node, Part};
+use jujuba_repo::{CopyKind, EntryId};
+use jujuba_review::{CommentTarget, Progress};
+use jujuba_syntax::Span;
 
 use crate::{
     app::{
@@ -905,7 +905,7 @@ pub struct DiffText<'a> {
 impl<'a> DiffText<'a> {
     /// What a diff mode with the highlights `highlights` highlights as changed within `row`. Without highlights, a changed
     /// line is changed as a whole.
-    fn changed_in(row: diff::Row<'a>, highlights: Option<&'a diff::Highlights>) -> RowHighlight<'a> {
+    fn changed_in(row: jujuba_diff::Row<'a>, highlights: Option<&'a jujuba_diff::Highlights>) -> RowHighlight<'a> {
         match highlights {
             _ if matches!(row.kind, RowKind::Context { .. }) => RowHighlight::Ranges(&[]),
             Some(highlights) => highlights.row(&row),

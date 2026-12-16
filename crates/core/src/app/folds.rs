@@ -1,5 +1,5 @@
 //! The files of the stack's commits that jj folded other changes into, as `jj squash` does, whose hunks count as
-//! reviewed while the user reviewed each step that the fold made them from, as [`review::CarriedFile`] describes.
+//! reviewed while the user reviewed each step that the fold made them from, as [`jujuba_review::CarriedFile`] describes.
 //!
 //! The carried files are derived again for each version of such a commit, and never stored: the marks stay on the
 //! changes that the user made them on, so `jj undo` of the fold brings back each change with its own marks.
@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId};
-use repo::ReviewedCommit;
-use review::CarriedFile;
+use jujuba_model::{ChangeId, CommitId};
+use jujuba_repo::ReviewedCommit;
+use jujuba_review::CarriedFile;
 
 use crate::app::{App, Effect};
 
@@ -136,7 +136,7 @@ pub(crate) struct FoldKey {
 /// A request to find the carried files of commits of `stack`.
 #[derive(Debug)]
 pub(crate) struct FoldsRequest {
-    pub(crate) stack: repo::Stack,
+    pub(crate) stack: jujuba_repo::Stack,
     pub(crate) folds: Vec<FoldRequest>,
 }
 
@@ -156,5 +156,5 @@ pub(crate) struct FoldRequest {
 pub struct FoundFold {
     pub(crate) change: ChangeId,
     pub(crate) key: FoldKey,
-    pub(crate) result: Result<Vec<CarriedFile>, repo::FoldError>,
+    pub(crate) result: Result<Vec<CarriedFile>, jujuba_repo::FoldError>,
 }

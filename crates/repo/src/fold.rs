@@ -18,7 +18,7 @@ use jj_lib::{
     op_store::OpStoreError,
     repo::{ReadonlyRepo, Repo as _},
 };
-use model::{ChangeId, RepoPath};
+use jujuba_model::{ChangeId, RepoPath};
 
 use crate::{
     FileChange, FileVersion, Stack, convert,

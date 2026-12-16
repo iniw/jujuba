@@ -1,5 +1,5 @@
 [package]
-name = "keymap"
+name = "jujuba-keymap"
 version.workspace = true
 edition.workspace = true
 description = "jujuba's modes and keymaps: which action each key means in each mode."

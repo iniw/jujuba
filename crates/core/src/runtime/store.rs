@@ -4,8 +4,8 @@
 
 use std::path::PathBuf;
 
-use model::ChangeId;
-use store::Store;
+use jujuba_model::ChangeId;
+use jujuba_store::Store;
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
@@ -91,5 +91,5 @@ pub(super) enum StoreCommand {
     /// Read the marks of these changes.
     LoadChanges(Vec<ChangeId>),
 
-    Write(store::Write),
+    Write(jujuba_store::Write),
 }

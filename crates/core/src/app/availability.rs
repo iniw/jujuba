@@ -1,14 +1,14 @@
 //! Which [`Action`]s apply in the app's state, which decides what each key means, and why the others don't.
 //!
-//! Together with [`keymap`], this keeps key lookup, menu entries and input hints driven by one set of rules rather than
+//! Together with [`jujuba_keymap`], this keeps key lookup, menu entries and input hints driven by one set of rules rather than
 //! per-pane special cases.
 
-use keymap::{Action, Menu};
+use jujuba_keymap::{Action, Menu};
 
 use crate::app::App;
 
 impl App {
-    /// Whether `action` applies in the app's state: used by [`keymap::ModeStack::press`], input hints, and menus.
+    /// Whether `action` applies in the app's state: used by [`jujuba_keymap::ModeStack::press`], input hints, and menus.
     pub(crate) fn applies(&self, action: Action) -> bool {
         match action {
             // `enter` opens items when a list is focused and falls back to `OpenFolder` in the panes.

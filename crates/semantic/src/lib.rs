@@ -15,9 +15,9 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use diff::{FileDiff, Highlights, RowHighlight, RowKind};
-use model::HunkId;
-use syntax::{Language, Tree};
+use jujuba_diff::{FileDiff, Highlights, RowHighlight, RowKind};
+use jujuba_model::HunkId;
+use jujuba_syntax::{Language, Tree};
 
 use crate::items::{Entry, Item, Items, entry_reader, is_space};
 use crate::scope::{Changes, RegionKind, Scope};
@@ -508,7 +508,7 @@ impl SideCursor<'_> {
     /// Replaces `ranges` with the changed ranges within `row`, relative to the start of its text, without the spaces
     /// at their ends. A token that spans several rows, such as a block comment, is highlighted in each of them,
     /// without the indentation of its lines.
-    fn ranges_within(&mut self, row: &diff::Row, ranges: &mut Vec<Range<usize>>) {
+    fn ranges_within(&mut self, row: &jujuba_diff::Row, ranges: &mut Vec<Range<usize>>) {
         let bytes = row.byte_range();
 
         while self.changed.first().is_some_and(|range| range.end <= bytes.start) {

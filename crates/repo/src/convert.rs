@@ -1,8 +1,8 @@
-//! Conversions of jj's change IDs, commit IDs and paths into those of `model`, and back. They can't fail, because
-//! `model` checks the rules that jj's values already follow.
+//! Conversions of jj's change IDs, commit IDs and paths into those of `jujuba-model`, and back. They can't fail,
+//! because `jujuba-model` checks the rules that jj's values already follow.
 
 use jj_lib::{backend, object_id::ObjectId as _, repo_path::RepoPath as JjRepoPath};
-use model::{ChangeId, CommitId, RepoPath};
+use jujuba_model::{ChangeId, CommitId, RepoPath};
 
 /// Returns the ID of a change that jj read from the repository.
 ///

@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt};
 
 use itertools::Itertools;
-use model::{ChangeId, Side};
+use jujuba_model::{ChangeId, Side};
 
 use crate::{Anchor, Comment, CommentTarget, in_review_order};
 

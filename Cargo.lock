@@ -863,22 +863,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "diff"
-version = "0.1.0"
-dependencies = [
- "divan",
- "gix-imara-diff 0.3.4",
- "itertools 0.15.0",
- "memchr",
- "model",
- "rstest",
- "strum",
- "thiserror 2.0.21",
- "unicode-segmentation",
- "xxhash-rust",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3084,9 +3068,9 @@ dependencies = [
  "futures",
  "itertools 0.15.0",
  "jujuba-core",
- "model",
+ "jujuba-model",
+ "jujuba-repo",
  "ratatui",
- "repo",
  "rstest",
  "rustix",
  "shlex",
@@ -3103,7 +3087,6 @@ version = "0.1.0"
 dependencies = [
  "crossterm",
  "derive_more",
- "diff",
  "divan",
  "futures",
  "hashbrown 0.17.2",
@@ -3112,11 +3095,18 @@ dependencies = [
  "insta",
  "itertools 0.15.0",
  "jiff 1.1.1",
- "keymap",
+ "jujuba-diff",
+ "jujuba-keymap",
+ "jujuba-model",
+ "jujuba-outline",
+ "jujuba-repo",
+ "jujuba-repo-fixture",
+ "jujuba-review",
+ "jujuba-semantic",
+ "jujuba-store",
+ "jujuba-syntax",
  "memchr",
- "model",
  "nucleo-matcher",
- "outline",
  "postcard",
  "proptest",
  "quick_cache",
@@ -3125,20 +3115,214 @@ dependencies = [
  "rayon",
  "regex",
  "regex-syntax",
- "repo",
- "repo-fixture",
- "review",
  "rstest",
- "semantic",
  "sqlx",
- "store",
  "strum",
- "syntax",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "unicode-segmentation",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "jujuba-diff"
+version = "0.1.0"
+dependencies = [
+ "divan",
+ "gix-imara-diff 0.3.4",
+ "itertools 0.15.0",
+ "jujuba-model",
+ "memchr",
+ "rstest",
+ "strum",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "jujuba-keymap"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+ "itertools 0.15.0",
+ "rstest",
+ "strum",
+]
+
+[[package]]
+name = "jujuba-model"
+version = "0.1.0"
+dependencies = [
+ "derive_more",
+ "rstest",
+ "strum",
+]
+
+[[package]]
+name = "jujuba-outline"
+version = "0.1.0"
+dependencies = [
+ "divan",
+ "itertools 0.15.0",
+ "jujuba-model",
+ "rstest",
+ "strum",
+]
+
+[[package]]
+name = "jujuba-repo"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "derive_more",
+ "divan",
+ "futures",
+ "gix",
+ "itertools 0.15.0",
+ "jiff 1.1.1",
+ "jj-cli",
+ "jj-frontend",
+ "jj-lib",
+ "jujuba-model",
+ "jujuba-repo-fixture",
+ "notify-debouncer-mini",
+ "pollster",
+ "postcard",
+ "rand 0.10.4",
+ "rand_chacha",
+ "rayon",
+ "rstest",
+ "serde",
+ "strum",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "jujuba-repo-fixture"
+version = "0.1.0"
+dependencies = [
+ "itertools 0.15.0",
+ "jj-lib",
+ "jujuba-model",
+ "pollster",
+ "tempfile",
+]
+
+[[package]]
+name = "jujuba-review"
+version = "0.1.0"
+dependencies = [
+ "derive_more",
+ "foldhash 0.2.0",
+ "indoc",
+ "itertools 0.15.0",
+ "jujuba-model",
+ "proptest",
+ "rstest",
+ "strum",
+ "thiserror 2.0.21",
+ "uuid",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "jujuba-semantic"
+version = "0.1.0"
+dependencies = [
+ "derive_more",
+ "divan",
+ "gix-imara-diff 0.3.4",
+ "itertools 0.15.0",
+ "jujuba-diff",
+ "jujuba-model",
+ "jujuba-syntax",
+ "proptest",
+ "rstest",
+ "rustc-hash",
+ "strum",
+ "thiserror 2.0.21",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "jujuba-store"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "itertools 0.15.0",
+ "jujuba-model",
+ "jujuba-review",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "jujuba-syntax"
+version = "0.1.0"
+dependencies = [
+ "dekobon-tree-sitter-groovy",
+ "divan",
+ "gix-imara-diff 0.3.4",
+ "indoc",
+ "itertools 0.15.0",
+ "konomanoasa-tree-sitter-gitignore",
+ "proptest",
+ "ropey",
+ "rstest",
+ "strum",
+ "thiserror 2.0.21",
+ "tree-house",
+ "tree-house-bindings",
+ "tree-sitter-bash",
+ "tree-sitter-batch",
+ "tree-sitter-c",
+ "tree-sitter-containerfile",
+ "tree-sitter-cpp",
+ "tree-sitter-css",
+ "tree-sitter-diff",
+ "tree-sitter-gitattributes",
+ "tree-sitter-go",
+ "tree-sitter-go-template",
+ "tree-sitter-gomod",
+ "tree-sitter-gosum",
+ "tree-sitter-gowork",
+ "tree-sitter-hcl",
+ "tree-sitter-html",
+ "tree-sitter-ini",
+ "tree-sitter-java",
+ "tree-sitter-javascript",
+ "tree-sitter-jinja2",
+ "tree-sitter-jjrevset",
+ "tree-sitter-json",
+ "tree-sitter-json5-orchard",
+ "tree-sitter-kotlin",
+ "tree-sitter-make",
+ "tree-sitter-md",
+ "tree-sitter-mermaid",
+ "tree-sitter-nix",
+ "tree-sitter-powershell",
+ "tree-sitter-properties",
+ "tree-sitter-proto",
+ "tree-sitter-python",
+ "tree-sitter-requirements",
+ "tree-sitter-ruby",
+ "tree-sitter-rust",
+ "tree-sitter-scss-modern",
+ "tree-sitter-sequel",
+ "tree-sitter-starlark",
+ "tree-sitter-toml-ng",
+ "tree-sitter-typescript",
+ "tree-sitter-xml",
+ "tree-sitter-yaml",
 ]
 
 [[package]]
@@ -3150,16 +3334,6 @@ dependencies = [
  "hashbrown 0.17.2",
  "portable-atomic",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "keymap"
-version = "0.1.0"
-dependencies = [
- "crossterm",
- "itertools 0.15.0",
- "rstest",
- "strum",
 ]
 
 [[package]]
@@ -3468,15 +3642,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "model"
-version = "0.1.0"
-dependencies = [
- "derive_more",
- "rstest",
- "strum",
-]
-
-[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3762,17 +3927,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7bb71e1b3fa6ca1c61f383464aaf2bb0e2f8e772a1f01d486832464de363b951"
 dependencies = [
  "num-traits",
-]
-
-[[package]]
-name = "outline"
-version = "0.1.0"
-dependencies = [
- "divan",
- "itertools 0.15.0",
- "model",
- "rstest",
- "strum",
 ]
 
 [[package]]
@@ -4442,64 +4596,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
 
 [[package]]
-name = "repo"
-version = "0.1.0"
-dependencies = [
- "clap",
- "derive_more",
- "divan",
- "futures",
- "gix",
- "itertools 0.15.0",
- "jiff 1.1.1",
- "jj-cli",
- "jj-frontend",
- "jj-lib",
- "model",
- "notify-debouncer-mini",
- "pollster",
- "postcard",
- "rand 0.10.4",
- "rand_chacha",
- "rayon",
- "repo-fixture",
- "rstest",
- "serde",
- "strum",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "repo-fixture"
-version = "0.1.0"
-dependencies = [
- "itertools 0.15.0",
- "jj-lib",
- "model",
- "pollster",
- "tempfile",
-]
-
-[[package]]
-name = "review"
-version = "0.1.0"
-dependencies = [
- "derive_more",
- "foldhash 0.2.0",
- "indoc",
- "itertools 0.15.0",
- "model",
- "proptest",
- "rstest",
- "strum",
- "thiserror 2.0.21",
- "uuid",
- "xxhash-rust",
-]
-
-[[package]]
 name = "roff"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4686,25 +4782,6 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
-name = "semantic"
-version = "0.1.0"
-dependencies = [
- "derive_more",
- "diff",
- "divan",
- "gix-imara-diff 0.3.4",
- "itertools 0.15.0",
- "model",
- "proptest",
- "rstest",
- "rustc-hash",
- "strum",
- "syntax",
- "thiserror 2.0.21",
- "xxhash-rust",
-]
 
 [[package]]
 name = "semver"
@@ -5108,23 +5185,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
-name = "store"
-version = "0.1.0"
-dependencies = [
- "futures",
- "itertools 0.15.0",
- "model",
- "review",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5210,66 +5270,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "syntax"
-version = "0.1.0"
-dependencies = [
- "dekobon-tree-sitter-groovy",
- "divan",
- "gix-imara-diff 0.3.4",
- "indoc",
- "itertools 0.15.0",
- "konomanoasa-tree-sitter-gitignore",
- "proptest",
- "ropey",
- "rstest",
- "strum",
- "thiserror 2.0.21",
- "tree-house",
- "tree-house-bindings",
- "tree-sitter-bash",
- "tree-sitter-batch",
- "tree-sitter-c",
- "tree-sitter-containerfile",
- "tree-sitter-cpp",
- "tree-sitter-css",
- "tree-sitter-diff",
- "tree-sitter-gitattributes",
- "tree-sitter-go",
- "tree-sitter-go-template",
- "tree-sitter-gomod",
- "tree-sitter-gosum",
- "tree-sitter-gowork",
- "tree-sitter-hcl",
- "tree-sitter-html",
- "tree-sitter-ini",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-jinja2",
- "tree-sitter-jjrevset",
- "tree-sitter-json",
- "tree-sitter-json5-orchard",
- "tree-sitter-kotlin",
- "tree-sitter-make",
- "tree-sitter-md",
- "tree-sitter-mermaid",
- "tree-sitter-nix",
- "tree-sitter-powershell",
- "tree-sitter-properties",
- "tree-sitter-proto",
- "tree-sitter-python",
- "tree-sitter-requirements",
- "tree-sitter-ruby",
- "tree-sitter-rust",
- "tree-sitter-scss-modern",
- "tree-sitter-sequel",
- "tree-sitter-starlark",
- "tree-sitter-toml-ng",
- "tree-sitter-typescript",
- "tree-sitter-xml",
- "tree-sitter-yaml",
 ]
 
 [[package]]

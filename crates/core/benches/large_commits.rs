@@ -17,8 +17,8 @@ use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
 use divan::Bencher;
 use itertools::Itertools as _;
 use jujuba_core::Event;
-use repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
-use repo_fixture::{Commit, TestRepo};
+use jujuba_repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
+use jujuba_repo_fixture::{Commit, TestRepo};
 
 use crate::harness::BenchApp;
 

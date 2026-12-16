@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use itertools::Itertools as _;
-use model::{ChangeId, HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 
 use super::{MarkSets, PrehashedState};
 

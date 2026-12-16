@@ -8,10 +8,10 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _, MinMaxResult};
-use keymap::ListKind;
-use model::{ChangeId, DiffMode, HunkId, RepoPath};
-use outline::{Key, Level, Node, Part, Tree, Within};
-use review::{
+use jujuba_keymap::ListKind;
+use jujuba_model::{ChangeId, DiffMode, HunkId, RepoPath};
+use jujuba_outline::{Key, Level, Node, Part, Tree, Within};
+use jujuba_review::{
     ChangeMarks, ChangeMarksBuilder, CombinedFileMarks, CombinedFileSelection, CommentId, CommentTarget, FileMarks,
     Marks, ReviewedInChange, ReviewedVersion,
 };
@@ -34,7 +34,12 @@ impl App {
     /// Whether the hunk `hunk` of the file at `path` of the commit of `change` is reviewed. The hunk of a version of
     /// the commit counts as reviewed when the commit has a mark for the same lines of the same file, since marks belong
     /// to content.
-    pub(crate) fn is_hunk_reviewed(&self, change: &ChangeId, path: &model::RepoPath, hunk: model::HunkId) -> bool {
+    pub(crate) fn is_hunk_reviewed(
+        &self,
+        change: &ChangeId,
+        path: &jujuba_model::RepoPath,
+        hunk: jujuba_model::HunkId,
+    ) -> bool {
         self.marks
             .of(change)
             .is_some_and(|reviewed| reviewed.is_hunk_reviewed(path, hunk))
@@ -104,7 +109,7 @@ impl App {
         }
     }
 
-    pub(super) fn review_loaded(&mut self, result: Result<StoredReview, store::Error>) {
+    pub(super) fn review_loaded(&mut self, result: Result<StoredReview, jujuba_store::Error>) {
         match result {
             Ok(review) => {
                 self.named_changes = Arc::new(
@@ -134,7 +139,7 @@ impl App {
         self.update_coverage();
     }
 
-    pub(super) fn changes_loaded(&mut self, result: Result<ChangesReview, store::Error>) {
+    pub(super) fn changes_loaded(&mut self, result: Result<ChangesReview, jujuba_store::Error>) {
         match result {
             Ok(review) => {
                 self.marks.load(
@@ -212,7 +217,7 @@ impl App {
     pub(super) fn rewrites_found(
         &mut self,
         generation: u64,
-        result: Result<Vec<(ChangeId, ChangeId)>, repo::RewritesError>,
+        result: Result<Vec<(ChangeId, ChangeId)>, jujuba_repo::RewritesError>,
     ) {
         // A newer stack asked again.
         if generation != self.generation {
@@ -930,7 +935,7 @@ impl App {
                                     // for this file, it is incomplete, so `all_complete` is already known to be false.
                                     let known_incomplete = progress
                                         .and_then(|progress| progress.entry(file_index))
-                                        .is_some_and(review::Progress::is_known);
+                                        .is_some_and(jujuba_review::Progress::is_known);
 
                                     let all_complete = if known_incomplete {
                                         false

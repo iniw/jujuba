@@ -1,6 +1,6 @@
 use std::{fs, sync::Arc};
 
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{
     Config, Range, Revset, WorkingCopyFiles, Workspace,

@@ -18,11 +18,11 @@ use std::{
     },
 };
 
-use diff::{Highlights, RowKind};
-use model::{DiffMode, HunkId, RepoPath};
-use outline::{Level, Node};
-use semantic::{FallbackReason, SemanticHighlights};
-use syntax::{Language, Span, Tree};
+use jujuba_diff::{Highlights, RowKind};
+use jujuba_model::{DiffMode, HunkId, RepoPath};
+use jujuba_outline::{Level, Node};
+use jujuba_semantic::{FallbackReason, SemanticHighlights};
+use jujuba_syntax::{Language, Span, Tree};
 
 use crate::{
     app::{

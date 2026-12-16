@@ -6,7 +6,7 @@ use std::{path::PathBuf, time::Duration};
 
 use clap::Parser;
 use itertools::Itertools as _;
-use repo::{ChangedPaths, Config, Notification, Parent, Range, Revset, Stack, WorkingCopyFiles, Workspace};
+use jujuba_repo::{ChangedPaths, Config, Notification, Parent, Range, Revset, Stack, WorkingCopyFiles, Workspace};
 use tokio::time::{Instant, timeout_at};
 
 #[derive(Parser)]
@@ -97,7 +97,7 @@ async fn main() {
 }
 
 fn print_stack(stack: &Stack) {
-    let short = |change_id: &model::ChangeId| change_id.as_ref()[..8].to_owned();
+    let short = |change_id: &jujuba_model::ChangeId| change_id.as_ref()[..8].to_owned();
 
     for (index, commit) in stack.commits().iter().enumerate() {
         let parents = commit

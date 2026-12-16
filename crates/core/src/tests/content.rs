@@ -1,11 +1,11 @@
 use std::assert_matches;
 
-use diff::{RowHighlight, RowKind};
 use indoc::indoc;
 use itertools::Itertools as _;
-use model::RepoPath;
-use repo_fixture::TestRepo;
-use review::Progress;
+use jujuba_diff::{RowHighlight, RowKind};
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::Progress;
 use tempfile::TempDir;
 
 use super::{TestApp, support::*};

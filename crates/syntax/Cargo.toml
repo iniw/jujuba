@@ -1,5 +1,5 @@
 [package]
-name = "syntax"
+name = "jujuba-syntax"
 version.workspace = true
 edition.workspace = true
 description = "Parses and highlights files with tree-sitter grammars."

@@ -18,7 +18,7 @@ use jj_lib::{
     op_walk,
     repo::{ReadonlyRepo, Repo as _},
 };
-use model::{ChangeId, CommitId, RepoPath};
+use jujuba_model::{ChangeId, CommitId, RepoPath};
 
 use crate::{Stack, convert, copies::tree_copies, workspace::on_blocking_thread};
 

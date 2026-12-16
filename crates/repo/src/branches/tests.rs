@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use repo_fixture::{Commit, TestRepo};
+use jujuba_repo_fixture::{Commit, TestRepo};
 use rstest::rstest;
 
 use crate::{

@@ -5,9 +5,9 @@
 
 use std::{borrow::Cow, fmt::Debug};
 
-use model::ChangeId;
+use jujuba_model::ChangeId;
+use jujuba_review::{Comment, CommentId};
 use ratatui::layout::Rect;
-use review::{Comment, CommentId};
 
 pub use self::{
     diff::{

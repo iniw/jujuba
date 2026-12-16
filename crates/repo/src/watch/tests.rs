@@ -5,8 +5,8 @@ use std::{
     time::Duration,
 };
 
-use model::RepoPath;
-use repo_fixture::TestRepo;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 
 use super::WatchedPaths;
 use crate::{ChangedPaths, Notification, Watcher, test_support::open};

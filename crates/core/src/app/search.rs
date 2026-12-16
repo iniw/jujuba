@@ -27,14 +27,14 @@ use std::{
 
 use crossterm::event::{KeyCode, KeyEvent};
 use itertools::Either;
-use keymap::ListKind;
-use model::{HunkId, RepoPath};
+use jujuba_keymap::ListKind;
+use jujuba_model::{HunkId, RepoPath};
+use jujuba_outline::{Folds, Level, Node, Part, SelectionKeys, Step};
+use jujuba_repo::EntryId;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
-use outline::{Folds, Level, Node, Part, SelectionKeys, Step};
 use ratatui_textarea::TextArea;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::ast::{self, Ast};
-use repo::EntryId;
 
 use crate::{
     app::{
@@ -1321,7 +1321,7 @@ impl App {
             SearchScope::Diff { entries, .. } => {
                 let restored = entries
                     .as_ref()
-                    .map(|keys| outline::Selection::restore(&document.tree, keys).0);
+                    .map(|keys| jujuba_outline::Selection::restore(&document.tree, keys).0);
                 let entries = match &restored {
                     Some(entries) => Either::Left(
                         entries

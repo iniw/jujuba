@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use gix_imara_diff::{Algorithm, Diff, InternedInput, Interner, Token};
 use itertools::{Either, Itertools};
-use model::{LineNumber, TextChange, TextPosition};
+use jujuba_model::{LineNumber, TextChange, TextPosition};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use crate::{RowHighlightData, split_line_ending};

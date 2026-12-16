@@ -42,7 +42,7 @@ impl Words {
 
     /// How similar the comments or strings at `old_index` in `old` and `new_index` in `new` are, as the percentage of
     /// the bytes of their words that the other one has too, without spaces, if they resemble each other as the word
-    /// mode decides it for lines (see [`diff::resembles`]).
+    /// mode decides it for lines (see [`jujuba_diff::resembles`]).
     pub(crate) fn similarity(
         &mut self,
         old: &Items,
@@ -64,14 +64,14 @@ impl Words {
         budget.spend(old_words.len() + new_words.len())?;
 
         let (old_words, new_words) = (&self.sorted_words[old_words], &self.sorted_words[new_words]);
-        let shared = diff::shared_len(old_words, new_words, |(_, len)| len as usize);
+        let shared = jujuba_diff::shared_len(old_words, new_words, |(_, len)| len as usize);
         let total = old_words
             .iter()
             .chain(new_words)
             .map(|&(_, len)| len as usize)
             .sum::<usize>();
         // The shared words occur in both atoms, so they make up `2 * shared` of the `total` bytes.
-        let similarity = (total > 0 && diff::resembles(shared, total)).then(|| (200 * shared / total) as u32);
+        let similarity = (total > 0 && jujuba_diff::resembles(shared, total)).then(|| (200 * shared / total) as u32);
         self.similarities.insert((old_index, new_index), similarity);
 
         Ok(similarity)

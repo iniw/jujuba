@@ -13,8 +13,8 @@ use divan::Bencher;
 use indoc::formatdoc;
 use itertools::Itertools as _;
 use jujuba_core::Event;
-use repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
-use repo_fixture::TestRepo;
+use jujuba_repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
+use jujuba_repo_fixture::TestRepo;
 
 use crate::harness::BenchApp;
 

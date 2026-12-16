@@ -2,7 +2,7 @@
 //! highlights, and the progress of the rows of the stack and files panes. While they don't, the screen keeps showing
 //! the panes of the last frame that drew them complete, as [`view::Hold`](crate::view::Hold) describes.
 
-use outline::Part;
+use jujuba_outline::Part;
 
 use crate::{
     app::{App, FilesLineRef, FilesPaneLines, Loading, Pane, StackLineRef},

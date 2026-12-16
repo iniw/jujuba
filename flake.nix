@@ -31,7 +31,7 @@
               # The reference that the tests of the semantic diff compare its output with.
               difftastic
 
-              # Prepares the query data that lets the `store` crate build without a database.
+              # Prepares the query data that lets the `jujuba-store` crate build without a database.
               sqlx-cli
             ];
 

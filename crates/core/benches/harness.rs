@@ -61,7 +61,7 @@ impl BenchApp {
         Options {
             path: path.to_owned(),
             review_range: ReviewRange::Range { base: None, head: None },
-            jj_config: repo::Config::from_environment().with_user_config([]),
+            jj_config: jujuba_repo::Config::from_environment().with_user_config([]),
             limits: SizeLimits::default(),
             truecolor: false,
             state_dir: state_dir.to_owned(),

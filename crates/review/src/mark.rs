@@ -6,7 +6,7 @@ use std::{
 };
 
 use derive_more::{Add, AsRef, From, Into, Sub, Sum};
-use model::{ChangeId, HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 use xxhash_rust::xxh3::{Xxh3, xxh3_64_with_seed, xxh3_128};
 
 use carry::{Carried, CarriedFiles};

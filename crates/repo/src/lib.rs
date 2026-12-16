@@ -12,7 +12,7 @@
 //! blocking work.
 
 pub use jj_lib::backend::BackendError;
-pub use model::CommitId;
+pub use jujuba_model::CommitId;
 
 pub use crate::{
     branches::Branch,
@@ -65,7 +65,7 @@ fn _assert_futures_are_send(
     workspace: &Workspace,
     live: &mut LiveStack,
     stack: &Stack,
-    path: &model::RepoPath,
+    path: &jujuba_model::RepoPath,
     version: &FileVersion,
     entry: &EvolutionEntry,
 ) {

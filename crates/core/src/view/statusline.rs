@@ -9,8 +9,8 @@
 //! Where the line doesn't fit, the path is cut first, then the notice, and the stack drops its bottom modes last, as
 //! the priorities of the fields' kinds decide.
 
-use keymap::Mode;
-use model::Side;
+use jujuba_keymap::Mode;
+use jujuba_model::Side;
 use ratatui::{Frame, layout::Rect, style::Style};
 
 use crate::{

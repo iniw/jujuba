@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use itertools::Itertools;
-use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
+use jujuba_model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
 use rstest::rstest;
 use uuid::Uuid;
 

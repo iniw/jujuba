@@ -1,12 +1,12 @@
 use std::assert_matches;
 
-use diff::RowKind;
 use indoc::indoc;
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::RepoPath;
-use repo_fixture::TestRepo;
-use review::Progress;
+use jujuba_diff::RowKind;
+use jujuba_keymap::ListKind;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 

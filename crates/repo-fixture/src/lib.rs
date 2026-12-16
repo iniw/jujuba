@@ -40,7 +40,7 @@ use jj_lib::{
     working_copy::SnapshotOptions,
     workspace::{DefaultWorkspaceLoaderFactory, Workspace, WorkspaceLoaderFactory as _},
 };
-use model::ChangeId;
+use jujuba_model::ChangeId;
 use tempfile::TempDir;
 
 /// A colocated jj repository in a temporary directory, which the test builds commit by commit.

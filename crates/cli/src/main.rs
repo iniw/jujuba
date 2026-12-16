@@ -35,7 +35,7 @@ async fn run(cli: Cli) -> Result<(), Error> {
                 head: cli.head.map(Into::into),
             },
         },
-        jj_config: repo::Config::from_environment(),
+        jj_config: jujuba_repo::Config::from_environment(),
         limits: SizeLimits::default(),
         truecolor: env::var("COLORTERM").is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit")),
         state_dir: directories.state_dir().unwrap_or_else(|| directories.data_dir()),

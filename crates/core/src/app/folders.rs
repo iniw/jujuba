@@ -2,7 +2,7 @@
 //! the files pane always shows the selection's row.
 
 use itertools::Itertools as _;
-use outline::Part;
+use jujuba_outline::Part;
 
 use crate::app::{App, Depth};
 
@@ -72,7 +72,7 @@ impl App {
 
     /// Returns what `found` finds in the head of the files pane's part of the selection, in the document of the
     /// selection's range.
-    fn with_head_part<R>(&self, found: impl FnOnce(Part<'_, model::HunkId>) -> Option<R>) -> Option<R> {
+    fn with_head_part<R>(&self, found: impl FnOnce(Part<'_, jujuba_model::HunkId>) -> Option<R>) -> Option<R> {
         let nodes = self.selection.entries()?;
         let scope = self.scope(&self.selection)?;
         let tree = &scope.document.tree;

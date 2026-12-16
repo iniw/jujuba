@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use model::{ChangeId, HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 
 use crate::app::{App, Effect, marks::MarkCount, notice::Info};
 

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use derive_more::{AsRef, From};
 use itertools::Itertools;
-use model::{LineNumber, TextChange, TextPosition};
+use jujuba_model::{LineNumber, TextChange, TextPosition};
 
 #[cfg(test)]
 mod tests;

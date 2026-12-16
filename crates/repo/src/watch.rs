@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use model::RepoPath;
+use jujuba_model::RepoPath;
 use notify_debouncer_mini::{
     DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
     notify::{self, EventKindMask, RecommendedWatcher, RecursiveMode},

@@ -5,12 +5,12 @@ use std::fmt::Write as _;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use diff::FileDiff;
 use divan::{AllocProfiler, Bencher};
 use itertools::Itertools;
-use semantic::Limits;
+use jujuba_diff::FileDiff;
+use jujuba_semantic::Limits;
+use jujuba_syntax::{Edit, Language, Tree};
 use strum::VariantArray;
-use syntax::{Edit, Language, Tree};
 
 #[global_allocator]
 static ALLOCATOR: AllocProfiler = AllocProfiler::system();
@@ -224,7 +224,7 @@ fn semantic_highlights(bencher: Bencher, input: &Input) {
         .reparse(new.into(), &edits, far_deadline(), &not_cancelled)
         .unwrap();
     let highlights = || {
-        semantic::highlights(
+        jujuba_semantic::highlights(
             &diff,
             &old_tree,
             &new_tree,

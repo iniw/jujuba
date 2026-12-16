@@ -15,9 +15,9 @@ use std::{
 };
 
 use itertools::Itertools as _;
+use jujuba_semantic::{Limits, SemanticHighlights, Unavailable};
+use jujuba_syntax::{Edit, Language, ParseError, Tree};
 use quick_cache::{Weighter, sync::Cache};
-use semantic::{Limits, SemanticHighlights, Unavailable};
-use syntax::{Edit, Language, ParseError, Tree};
 
 use crate::{
     app::{ChunkSpans, Event, FileTrees, HighlightRequest, NoSemantic, ParseRequest, PlainReason, SemanticRequest},
@@ -194,7 +194,7 @@ impl Parser {
         // A panic on a rayon thread would abort the process, so a diff that makes the semantic diff panic only shows
         // the word mode's highlights.
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
-            semantic::highlights(
+            jujuba_semantic::highlights(
                 &text.diff,
                 &request.old,
                 &request.new,

@@ -4,7 +4,7 @@
 //!
 //! Every change of what is under review is a method of [`Reviewing`].
 
-use repo::{LoadError, Range, RangeEnd, Revset};
+use jujuba_repo::{LoadError, Range, RangeEnd, Revset};
 
 use crate::app::{App, Effect};
 

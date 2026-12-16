@@ -1,11 +1,11 @@
 use std::assert_matches;
 
-use diff::RowKind;
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::{LineNumber, RepoPath, Side};
+use jujuba_diff::RowKind;
+use jujuba_keymap::ListKind;
+use jujuba_model::{LineNumber, RepoPath, Side};
+use jujuba_repo_fixture::TestRepo;
 use ratatui::style::Style;
-use repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TestApp, support::*};

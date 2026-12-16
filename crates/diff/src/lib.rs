@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gix_imara_diff::{Algorithm, Diff, InternedInput};
 use itertools::Itertools;
-use model::{HunkId, LineNumber, TextChange, TextPosition};
+use jujuba_model::{HunkId, LineNumber, TextChange, TextPosition};
 use xxhash_rust::xxh3::Xxh3Default;
 
 use crate::word::{MAX_DIFFED_WORDS_PER_FILE, WordDiffer, word_changes};

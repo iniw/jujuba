@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use itertools::Itertools;
-use model::{HunkId, LineNumber, TextChange, TextPosition};
+use jujuba_model::{HunkId, LineNumber, TextChange, TextPosition};
 use rstest::rstest;
 use xxhash_rust::xxh3::xxh3_128;
 

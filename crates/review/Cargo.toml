@@ -1,5 +1,5 @@
 [package]
-name = "review"
+name = "jujuba-review"
 version.workspace = true
 edition.workspace = true
 description = "The review of a stack in jujuba, held in memory."
@@ -9,7 +9,7 @@ publish.workspace = true
 derive_more = { workspace = true, features = ["add", "sum"] }
 foldhash.workspace = true
 itertools.workspace = true
-model.workspace = true
+jujuba-model.workspace = true
 strum.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

@@ -6,9 +6,9 @@
 
 use std::{collections::HashMap, iter, ops::Range};
 
-use diff::RowKind;
-use model::{ChangeId, LineNumber, Side};
-use review::CommentTarget;
+use jujuba_diff::RowKind;
+use jujuba_model::{ChangeId, LineNumber, Side};
+use jujuba_review::CommentTarget;
 
 use crate::{
     app::comments::{Comments, TargetId},
@@ -592,8 +592,8 @@ impl CommitModel {
 
 #[cfg(test)]
 mod tests {
-    use model::{CommitId, RepoPath, TextPosition};
-    use review::{Anchor, Body, ChangeRange, Comment, CommentId, CommentTargets, TextLevel, TextVersion};
+    use jujuba_model::{CommitId, RepoPath, TextPosition};
+    use jujuba_review::{Anchor, Body, ChangeRange, Comment, CommentId, CommentTargets, TextLevel, TextVersion};
 
     use super::*;
     use crate::{

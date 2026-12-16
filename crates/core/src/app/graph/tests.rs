@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use repo::Parent::{self, Base, Elided, Stack};
+use jujuba_repo::Parent::{self, Base, Elided, Stack};
 use rstest::rstest;
 
 use crate::app::graph::Graph;

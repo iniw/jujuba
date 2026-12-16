@@ -4,8 +4,8 @@
 
 use std::ops::Range;
 
+use jujuba_review::Progress;
 use ratatui::{Frame, layout::Rect, style::Style};
-use review::Progress;
 
 use crate::{
     app::{App, GRAPH_COMMIT, GRAPH_ELIDED, HighlightedRevset, Pulse},

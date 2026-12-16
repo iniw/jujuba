@@ -1,7 +1,7 @@
 //! The comments: where they show, their order, and yanking and deleting the comments of the selection.
 //!
-//! In keeping with the review model of [`super`], [`store`] keeps each comment as the user wrote it without ever
-//! pruning it. Where that [`review::Comment`] appears in the current stack is derived fresh from jj's current state
+//! In keeping with the review model of [`super`], [`jujuba_store`] keeps each comment as the user wrote it without ever
+//! pruning it. Where that [`jujuba_review::Comment`] appears in the current stack is derived fresh from jj's current state
 //! rather than from past snapshots. A comment therefore follows the agent's rewrites, including rewrites made while the
 //! app was closed, and reappears when its commits come back (such as after visiting another branch or running
 //! `jj undo`):
@@ -26,10 +26,10 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side};
-use outline::{EntryKey, Level, LineKey, Node, OwnedKey, Part, SelectionKeys, Step};
-use repo::{ContentId, FileVersion, Parent};
-use review::{
+use jujuba_model::{ChangeId, CommitId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{EntryKey, Level, LineKey, Node, OwnedKey, Part, SelectionKeys, Step};
+use jujuba_repo::{ContentId, FileVersion, Parent};
+use jujuba_review::{
     Anchor, Body, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, Location, Markdown, TextVersion,
     in_review_order,
 };
@@ -401,7 +401,7 @@ impl Comments {
         self.update(id, true, |comment| comment.yanked = yanked);
     }
 
-    pub(super) fn set_body(&mut self, id: CommentId, body: review::Body) {
+    pub(super) fn set_body(&mut self, id: CommentId, body: jujuba_review::Body) {
         self.update(id, false, |comment| comment.body.clone_from(&body));
     }
 
@@ -723,7 +723,11 @@ impl App {
 
     /// Keeps the files that a worker found moved between the commits of `commits`, or reports why it couldn't look,
     /// after which the comments stay on their paths.
-    pub(super) fn moved_files_found(&mut self, commits: CommitPair, result: Result<MovedFiles, repo::BackendError>) {
+    pub(super) fn moved_files_found(
+        &mut self,
+        commits: CommitPair,
+        result: Result<MovedFiles, jujuba_repo::BackendError>,
+    ) {
         let moved = result.unwrap_or_else(|error| {
             self.report(&error);
 
@@ -1525,5 +1529,5 @@ pub(super) fn last_token(anchor: &Anchor) -> Option<usize> {
     let last_byte = end.byte.checked_sub(1).filter(|_| !anchor.is_whole_lines())?;
     let last_line = anchor.lines().split_terminator('\n').next_back()?;
 
-    diff::words(last_line).position(|word| word.contains(&last_byte))
+    jujuba_diff::words(last_line).position(|word| word.contains(&last_byte))
 }

@@ -8,8 +8,8 @@
 use std::collections::HashSet;
 
 use divan::Bencher;
-use model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
-use outline::{
+use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{
     Folds, Key, Level, LineKey, Movement, Node, OwnedKey, Selection, SelectionKeys, Tree, TreeBuilder, Within,
 };
 

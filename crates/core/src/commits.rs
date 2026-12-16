@@ -12,11 +12,11 @@ use std::{
     },
 };
 
-use diff::RowKind;
-use model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
-use outline::{Level, LineKey, Node, TreeBuilder};
-use repo::{CopySource, FileVersion};
-use review::DescriptionHash;
+use jujuba_diff::RowKind;
+use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{Level, LineKey, Node, TreeBuilder};
+use jujuba_repo::{CopySource, FileVersion};
+use jujuba_review::DescriptionHash;
 
 use crate::content::{DescriptionDiff, DiffShape, PreparedDiff, ShapeBody, SizeLimits};
 
@@ -290,7 +290,7 @@ impl CommitModel {
 
     /// The version of this commit that a mark records, or `None` if it has no version or currently shows an outdated
     /// diff from an earlier stack.
-    pub(crate) fn current_version(&self) -> Option<&review::ReviewedVersion> {
+    pub(crate) fn current_version(&self) -> Option<&jujuba_review::ReviewedVersion> {
         let version = self.details.version.as_ref()?;
         let shows_outdated = self
             .files()
@@ -559,9 +559,9 @@ pub(crate) struct CommitDetails {
     pub(crate) is_working_copy: bool,
 
     /// The version of the commit that a mark records as the one that the user reviewed: the trees and the description
-    /// that the stack shows, as [`repo::ReviewedCommit::encode`] encodes them. The documents of a range of several
+    /// that the stack shows, as [`jujuba_repo::ReviewedCommit::encode`] encodes them. The documents of a range of several
     /// commits and of a version of a commit have none.
-    pub(crate) version: Option<review::ReviewedVersion>,
+    pub(crate) version: Option<jujuba_review::ReviewedVersion>,
 }
 
 /// A file that a commit changes.
@@ -673,7 +673,7 @@ impl DiffState {
 #[derive(Debug, thiserror::Error)]
 pub enum DiffError {
     #[error("Failed to read the file")]
-    Read(#[from] repo::ReadError),
+    Read(#[from] jujuba_repo::ReadError),
 
     #[error("The diff failed")]
     Panicked,
@@ -688,8 +688,8 @@ pub(crate) enum CombinedMarkKey {
 
     /// All other combined files (multiple touching commits, divergent copies sharing one `ChangeId`, cancelled-out
     /// files, or a cross-commit copy/rename whose combined diff key differs from the single commit's) read and write
-    /// combined marks under this canonical [`ChangeGroup`](review::ChangeGroup).
-    Group(review::ChangeGroup),
+    /// combined marks under this canonical [`ChangeGroup`](jujuba_review::ChangeGroup).
+    Group(jujuba_review::ChangeGroup),
 }
 
 /// What a combined diff keeps of one of its files besides the file's model: the files of the selected

@@ -3,8 +3,8 @@
 //! Keeping [`crate::app::App::update`] synchronous and constant-time depends on moving all I/O and CPU-heavy work out
 //! of the event loop. [`Runtime`] owns the background tasks and worker pools that do that work:
 //!
-//! - The `jj` actor reads stacks, file contents, evolution and copy tracking through [`repo`].
-//! - The `store` task serialises SQLite writes through [`store`] without blocking the UI.
+//! - The `jj` actor reads stacks, file contents, evolution and copy tracking through [`jujuba_repo`].
+//! - The `store` task serialises SQLite writes through [`jujuba_store`] without blocking the UI.
 //! - The `diffs` worker computes line diffs, word diffs and hunk traces on rayon threads.
 //! - The `syntax` worker parses syntax trees, computes semantic diffs and highlights visible row chunks.
 //! - The `query` worker runs fuzzy and regex search over commit descriptions, file paths and diff lines.
@@ -28,8 +28,8 @@ use std::{
 
 use futures::future;
 use itertools::Itertools as _;
-use model::RepoPath;
-use review::{CarriedFile, CoveredGroup, CoveredTarget};
+use jujuba_model::RepoPath;
+use jujuba_review::{CarriedFile, CoveredGroup, CoveredTarget};
 use tokio::{
     sync::{Notify, mpsc},
     task::{JoinHandle, JoinSet},
@@ -88,7 +88,12 @@ pub(crate) struct Runtime {
 impl Runtime {
     /// Returns a runtime that opens the workspace at `path` with jj's `config`, and diffs within `limits`. It must be
     /// created inside a Tokio runtime, on which it spawns its tasks.
-    pub(crate) fn new(path: PathBuf, config: repo::Config, limits: SizeLimits, clock: Clock) -> (Self, Shutdown) {
+    pub(crate) fn new(
+        path: PathBuf,
+        config: jujuba_repo::Config,
+        limits: SizeLimits,
+        clock: Clock,
+    ) -> (Self, Shutdown) {
         let (events, receiver) = mpsc::unbounded_channel();
         let outbox = Outbox {
             events,
@@ -581,7 +586,7 @@ async fn find_coverage(CoverageRequest { stack, items }: CoverageRequest, diffs:
             let covered = match entry {
                 Some(entry) => {
                     let combined_hunks = match entry.kind {
-                        CombinedEntryKind::NoNetChange => Some(vec![review::no_net_change_hunk()]),
+                        CombinedEntryKind::NoNetChange => Some(vec![jujuba_review::no_net_change_hunk()]),
                         CombinedEntryKind::Net(index) => {
                             let diff_key = DiffKey::of(&net_files[index].change);
                             diffs.hunk_ids(&path, &diff_key, first).await.ok()
@@ -638,18 +643,18 @@ async fn find_coverage(CoverageRequest { stack, items }: CoverageRequest, diffs:
 /// hunks of their diffs from `diffs`, or `None` if a step's diff failed. A step whose own steps' diffs failed has no
 /// steps.
 async fn fold_steps(
-    steps: Vec<repo::FoldStep>,
+    steps: Vec<jujuba_repo::FoldStep>,
     path: &RepoPath,
     commit: usize,
     diffs: &Diffs,
-) -> Option<Vec<review::FoldStep>> {
+) -> Option<Vec<jujuba_review::FoldStep>> {
     let mut review_steps = Vec::with_capacity(steps.len());
     for step in steps {
         let hunks = diffs.hunk_ids(path, &DiffKey::of(&step.change), commit).await.ok()?;
         let steps = Box::pin(fold_steps(step.steps, path, commit, diffs))
             .await
             .unwrap_or_default();
-        review_steps.push(review::FoldStep {
+        review_steps.push(jujuba_review::FoldStep {
             change: step.change_id,
             hunks,
             steps,

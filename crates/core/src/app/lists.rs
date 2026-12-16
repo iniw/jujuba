@@ -6,7 +6,7 @@
 //! selection, without a key to go there. The items between the cursor's anchor and its head are the list's selected
 //! items, which `r`, `cy` and `cd` act on. An item's selection depends on the item alone, so returning to a list
 //! selects the same node it did before, preserving history independence. Selection actions such as review marks,
-//! comments, versions, settings, search and `$EDITOR` work the same way in panes and lists (see [`keymap`]). Only
+//! comments, versions, settings, search and `$EDITOR` work the same way in panes and lists (see [`jujuba_keymap`]). Only
 //! pane-level navigation (`h`, `l`, `H`, `L`) is limited to the panes.
 //!
 //! A list can open over another one, and "the open list" in the app means the innermost one, which the keys move.
@@ -29,10 +29,10 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use keymap::{Action, ListKind};
-use model::{ChangeId, HunkId, RepoPath};
-use outline::{EntryKey, Key, Level, Moved, Movement, Node, Part, Tree};
-use review::CommentId;
+use jujuba_keymap::{Action, ListKind};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
+use jujuba_outline::{EntryKey, Key, Level, Moved, Movement, Node, Part, Tree};
+use jujuba_review::CommentId;
 use strum::{EnumCount as _, IntoEnumIterator as _};
 
 use crate::{
@@ -95,7 +95,7 @@ impl Unreviewed {
         &mut self,
         tree: &Tree<HunkId>,
         commits: &[CommitModel],
-        marks: &review::Marks,
+        marks: &jujuba_review::Marks,
         progress: &ReviewProgress,
         marks_changed: &HashSet<ChangeId>,
     ) {

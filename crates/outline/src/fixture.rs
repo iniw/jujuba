@@ -1,7 +1,7 @@
 //! Stacks for the tests, written as constants, and helpers that find and describe their nodes by their keys.
 
 use itertools::Itertools;
-use model::{ChangeId, LineNumber, RepoPath, Side};
+use jujuba_model::{ChangeId, LineNumber, RepoPath, Side};
 use strum::IntoEnumIterator;
 
 use crate::{

@@ -14,7 +14,7 @@ use jj_lib::{
     merge::{Merge, SameChange},
     object_id::ObjectId as _,
 };
-use model::RepoPath;
+use jujuba_model::RepoPath;
 use serde::{Deserialize, Serialize};
 
 use crate::{Workspace, convert, workspace::on_blocking_thread};

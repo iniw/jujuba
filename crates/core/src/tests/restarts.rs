@@ -1,9 +1,9 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use keymap::ListKind;
-use repo_fixture::TestRepo;
-use review::Progress;
+use jujuba_keymap::ListKind;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 

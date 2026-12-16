@@ -3,9 +3,9 @@
 
 use std::ops::Range;
 
-use model::{HunkId, RepoPath};
-use outline::{FileLayout, Folder, Node, Part};
-use review::Progress;
+use jujuba_model::{HunkId, RepoPath};
+use jujuba_outline::{FileLayout, Folder, Node, Part};
+use jujuba_review::Progress;
 
 use crate::{
     app::{App, CommitProgress, FilesLineRef, FilesPaneLines, MatchText, NodeRef, Pane, Pulse},

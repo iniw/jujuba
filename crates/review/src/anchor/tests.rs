@@ -1,7 +1,7 @@
 use std::{assert_matches, ops::Range};
 
 use itertools::Itertools;
-use model::{LineNumber, TextChange, TextPosition};
+use jujuba_model::{LineNumber, TextChange, TextPosition};
 use proptest::prelude::*;
 use rstest::rstest;
 

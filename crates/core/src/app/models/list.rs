@@ -3,7 +3,7 @@
 #[cfg(test)]
 use std::ops::Range;
 
-use keymap::ListKind;
+use jujuba_keymap::ListKind;
 
 #[cfg(test)]
 use crate::app::ListItem;

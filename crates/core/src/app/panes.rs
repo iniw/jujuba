@@ -6,14 +6,14 @@ use std::{borrow::Cow, ops::Range};
 
 use hashbrown::HashMap;
 use itertools::{Either, Itertools as _};
-use keymap::{Alignment, VerticalDirection};
-use model::{HunkId, Side};
-use outline::{Folds, Key, Level, LineKey, Node, NodeId, Part, PartId, Tree};
+use jujuba_keymap::{Alignment, VerticalDirection};
+use jujuba_model::{HunkId, Side};
+use jujuba_outline::{Folds, Key, Level, LineKey, Node, NodeId, Part, PartId, Tree};
+use jujuba_review::CommentId;
 use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
     widgets::Block,
 };
-use review::CommentId;
 
 use crate::{
     app::{App, CommentedRow, DocumentKey, Pane, Selection, TargetId, document::Window, selection::Scope},
@@ -404,7 +404,7 @@ pub(crate) struct FilesPaneCache {
 /// selected entries that they were found for.
 struct FilesPaneEnds {
     row: PartId,
-    entries: Option<outline::Selection>,
+    entries: Option<jujuba_outline::Selection>,
     position: Option<usize>,
     selected: Range<usize>,
 }
@@ -428,7 +428,7 @@ impl FileRows {
         commit_index: usize,
         folds: &Folds,
         row: Part<'_, HunkId>,
-        entries: Option<&outline::Selection>,
+        entries: Option<&jujuba_outline::Selection>,
     ) -> (Option<usize>, Range<usize>) {
         let entry_order = |node: Node<'_, HunkId>| {
             let parent = node.parent().expect("an entry belongs to a commit");

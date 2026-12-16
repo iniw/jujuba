@@ -2,8 +2,8 @@ use std::{assert_matches, ops::Range, path::Path};
 
 use futures::future::try_join_all;
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
-use review::{
+use jujuba_model::{ChangeId, CommitId, LineNumber, RepoPath, Side, TextPosition};
+use jujuba_review::{
     Anchor, Body, ChangeGroup, ChangeMarks, ChangeRange, CombinedMarks, Comment, CommentId, CommentTarget,
     CommentTargets, DescriptionHash, FileMarks, Marks, ReviewedVersion, TextLevel, TextVersion,
 };

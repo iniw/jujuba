@@ -1,10 +1,10 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::{LineNumber, RepoPath};
-use repo_fixture::TestRepo;
-use review::{CommentTarget, Progress};
+use jujuba_keymap::ListKind;
+use jujuba_model::{LineNumber, RepoPath};
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::{CommentTarget, Progress};
 use rstest::rstest;
 use tempfile::TempDir;
 

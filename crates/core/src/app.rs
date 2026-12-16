@@ -13,7 +13,7 @@
 //! Everything [`App`] holds falls into three layers, with dependencies flowing strictly downward:
 //!
 //! ```text
-//!     jj repository (read-only, via `repo`)  +  user review data (`review` / `store`, never pruned)
+//!     jj repository (read-only, via `jujuba-repo`)  +  user review data (`jujuba-review` / `jujuba-store`, never pruned)
 //!                                                   │
 //!                                                   ▼
 //!             derived state (diffs, `ReviewProgress`, `CommentPlacements`, `Layout`)
@@ -22,10 +22,10 @@
 //!                    best-effort cursors (`Selection`, `Scrolls`, `PanelList`)
 //! ```
 //!
-//! The repository is read-only (see [`repo`]). Review data (marks, reviewed versions and comments) belongs to
+//! The repository is read-only (see [`jujuba_repo`]). Review data (marks, reviewed versions and comments) belongs to
 //! individual commits or groups of changes (`ChangeGroup` for combined hunk marks, `ChangeRange` for comments). It is
 //! modified only by explicit user actions through [`undo::Review`], and it is never pruned when commits leave the stack
-//! or are abandoned (see [`store`]).
+//! or are abandoned (see [`jujuba_store`]).
 //!
 //! Everything else tied to the repository is derived from jj's current state together with that stored review data,
 //! never from past snapshots or prior selection:
@@ -67,13 +67,13 @@ use std::{
 };
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
-use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
-use model::{ChangeId, CommitId, DiffMode, RepoPath};
-use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
+use jujuba_keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
+use jujuba_model::{ChangeId, CommitId, DiffMode, RepoPath};
+use jujuba_outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
+use jujuba_repo::{LoadError, OpenError, RangeEnd, Stack};
+use jujuba_review::{Anchor, CommentId, Location, Marks, TextVersion};
 use ratatui::layout::{Position, Rect, Size};
 use ratatui_textarea::TextArea;
-use repo::{LoadError, OpenError, RangeEnd, Stack};
-use review::{Anchor, CommentId, Location, Marks, TextVersion};
 
 use crate::{
     ReviewRange, TextEditRequest,
@@ -425,7 +425,7 @@ impl App {
             unreviewed: lists::Unreviewed::default(),
             view_options: ViewOptions {
                 split: SplitMode::Auto,
-                folds: outline::Folds::default(),
+                folds: jujuba_outline::Folds::default(),
                 diff_mode: DiffMode::default(),
             },
             scrolls: Scrolls::default(),
@@ -840,7 +840,7 @@ impl App {
 
     /// The open modes, from the tree at the bottom to the innermost mode, which receives the keys.
     #[cfg(test)]
-    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = keymap::Mode> + '_ {
+    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = jujuba_keymap::Mode> + '_ {
         self.modes.iter()
     }
 
@@ -851,7 +851,7 @@ impl App {
 
     /// The progress of the review of the whole stack.
     #[cfg(test)]
-    pub fn review_progress(&self) -> review::Progress {
+    pub fn review_progress(&self) -> jujuba_review::Progress {
         self.progress.stack()
     }
 
@@ -907,7 +907,7 @@ impl App {
     }
 
     /// The base commits that the stack pane shows below the review range.
-    pub(crate) fn shown_base(&self) -> &[repo::CommitMetadata] {
+    pub(crate) fn shown_base(&self) -> &[jujuba_repo::CommitMetadata] {
         self.stack
             .as_ref()
             .filter(|stack| stack.shows_base)
@@ -966,7 +966,7 @@ impl App {
             && (key.code == KeyCode::Esc
                 || self
                     .modes
-                    .action(keymap::Key::from(key), self.is_extending(), |action| {
+                    .action(jujuba_keymap::Key::from(key), self.is_extending(), |action| {
                         self.applies(action)
                     })
                     == Some(Action::Quit));
@@ -1020,7 +1020,7 @@ impl App {
 
         let action = self
             .modes
-            .action(keymap::Key::from(key), self.is_extending(), |action| {
+            .action(jujuba_keymap::Key::from(key), self.is_extending(), |action| {
                 self.applies(action)
             });
 
@@ -1096,7 +1096,7 @@ impl App {
         &self,
         model: &CommitModel,
         first: usize,
-        nodes: impl IntoIterator<Item = Node<'t, model::HunkId>>,
+        nodes: impl IntoIterator<Item = Node<'t, jujuba_model::HunkId>>,
     ) -> bool {
         let mut seen_entries = HashSet::new();
 
@@ -1387,9 +1387,12 @@ impl App {
                 Depth::Stack => "stack",
                 Depth::Files => "files",
                 Depth::Diff => match parent.map(|parent| (parent.key(), parent.parent().map(Node::key))) {
-                    Some((outline::Key::Hunk(_), Some(outline::Key::Entry(EntryKey::Description(_))))) => "description",
-                    Some((outline::Key::Hunk(_), _)) => "hunk",
-                    Some((outline::Key::Line(_) | outline::Key::Token(_), _)) => "line",
+                    Some((
+                        jujuba_outline::Key::Hunk(_),
+                        Some(jujuba_outline::Key::Entry(EntryKey::Description(_))),
+                    )) => "description",
+                    Some((jujuba_outline::Key::Hunk(_), _)) => "hunk",
+                    Some((jujuba_outline::Key::Line(_) | jujuba_outline::Key::Token(_), _)) => "line",
                     _ => "diff",
                 },
             };
@@ -1529,7 +1532,7 @@ impl Now {
 #[derive(Debug)]
 pub(crate) enum Effect {
     /// Review the commits of this range: load its stack, and keep it up to date.
-    Review(repo::Range),
+    Review(jujuba_repo::Range),
 
     /// Send [`Event::Wake`] after this long, so that the app does what waits for the time, such as saying that a search is
     /// still running. The app isn't idle until the timer fires.
@@ -1580,7 +1583,7 @@ pub(crate) enum Effect {
     /// Review `range` in the workspace at `path` instead.
     Switch {
         path: PathBuf,
-        range: repo::Range,
+        range: jujuba_repo::Range,
     },
 
     Highlight(Box<HighlightRequest>),
@@ -1594,7 +1597,7 @@ pub(crate) enum Effect {
     /// Read the marks of these changes.
     LoadChanges(Vec<ChangeId>),
 
-    Write(store::Write),
+    Write(jujuba_store::Write),
 
     /// Put this text on the clipboard.
     Yank(String),
@@ -1707,7 +1710,7 @@ pub enum Event {
     StackLoaded(Box<Result<Stack, LoadFailure>>),
 
     /// The watcher of the workspace failed, so the app may miss changes until the next reload.
-    WatchFailed(repo::WatchError),
+    WatchFailed(jujuba_repo::WatchError),
 
     /// Workers prepared the diffs of two versions of files, by their versions, or failed to, or the cache had them.
     /// The runtime sends the diffs that the cache has for one request together, and joins those of a burst, so that
@@ -1734,7 +1737,7 @@ pub enum Event {
     SemanticDiffed {
         key: FileKey,
         id: u64,
-        result: Result<Arc<semantic::SemanticHighlights>, NoSemantic>,
+        result: Result<Arc<jujuba_semantic::SemanticHighlights>, NoSemantic>,
     },
 
     /// A worker highlighted the rows of a chunk.
@@ -1753,38 +1756,38 @@ pub enum Event {
     Switched(Result<WorkspaceInfo, OpenError>),
 
     /// A worker listed the workspaces of the repository, or failed to.
-    WorkspacesListed(Box<Result<Vec<repo::WorkspaceSummary>, repo::WorkspacesError>>),
+    WorkspacesListed(Box<Result<Vec<jujuba_repo::WorkspaceSummary>, jujuba_repo::WorkspacesError>>),
 
     /// A worker listed the branches of the local bookmarks, or failed to.
-    BranchesListed(Box<Result<Vec<repo::Branch>, repo::ResolveError>>),
+    BranchesListed(Box<Result<Vec<jujuba_repo::Branch>, jujuba_repo::ResolveError>>),
 
     /// A worker listed the files of the document of the request `id`, or failed to.
     FilesListed {
         id: u64,
-        result: Result<ListedFiles, repo::BackendError>,
+        result: Result<ListedFiles, jujuba_repo::BackendError>,
     },
 
     /// A worker listed the evolution entries of a commit for the request `id`, or failed to.
     EvolutionListed {
         id: u64,
-        result: Result<repo::ListedEvolution, repo::EvolutionError>,
+        result: Result<jujuba_repo::ListedEvolution, jujuba_repo::EvolutionError>,
     },
 
     /// A worker resolved the revset of the request `id` for a picker of the range, or failed to.
     Resolved {
         id: u64,
         purpose: Resolving,
-        result: Result<Vec<repo::CommitMetadata>, repo::ResolveError>,
+        result: Result<Vec<jujuba_repo::CommitMetadata>, jujuba_repo::ResolveError>,
     },
 
     /// The store opened and read the review of the repository, or failed to.
-    ReviewLoaded(Box<Result<StoredReview, store::Error>>),
+    ReviewLoaded(Box<Result<StoredReview, jujuba_store::Error>>),
 
     /// The store read the marks of the changes that the app asked for.
-    ChangesLoaded(Box<Result<ChangesReview, store::Error>>),
+    ChangesLoaded(Box<Result<ChangesReview, jujuba_store::Error>>),
 
     /// The store failed to apply a write.
-    StoreFailed(store::Error),
+    StoreFailed(jujuba_store::Error),
 
     /// The locations of comment targets in the diff at the selected review head.
     CommentHeadChecked {
@@ -1802,14 +1805,14 @@ pub enum Event {
     /// of a commit that it went into, or failed to.
     RewritesFound {
         generation: u64,
-        result: Result<Vec<(ChangeId, ChangeId)>, repo::RewritesError>,
+        result: Result<Vec<(ChangeId, ChangeId)>, jujuba_repo::RewritesError>,
     },
 
     /// A worker found the files that moved between the commits of `commits`, as their paths in the two commits, or
     /// failed to.
     MovedFilesFound {
         commits: CommitPair,
-        result: Result<Vec<(RepoPath, RepoPath)>, repo::BackendError>,
+        result: Result<Vec<(RepoPath, RepoPath)>, jujuba_repo::BackendError>,
     },
 
     /// A worker found the carried files of commits of the stack that jj folded other changes into, or failed to.
@@ -1832,7 +1835,7 @@ pub enum Event {
     Yanked(Result<(), YankError>),
 
     /// A worker found the file and line that `o` opens, or why the selection can't open.
-    OpenChecked(Result<(PathBuf, model::LineNumber), OpenInEditorError>),
+    OpenChecked(Result<(PathBuf, jujuba_model::LineNumber), OpenInEditorError>),
 
     /// A task of the runtime panicked, with this message, so the work that it did stopped.
     TaskPanicked(String),
@@ -1845,7 +1848,7 @@ pub struct WorkspaceInfo {
     pub name: String,
 
     /// The config ID of the repository, which all workspaces of the repository share.
-    pub config_id: repo::ConfigId,
+    pub config_id: jujuba_repo::ConfigId,
 }
 
 /// A load of a stack that failed, and the range that the jj task still reviews: that of the stack before, or none if no
@@ -1853,26 +1856,26 @@ pub struct WorkspaceInfo {
 #[derive(Debug)]
 pub struct LoadFailure {
     pub error: LoadError,
-    pub still_under_review: Option<repo::Range>,
+    pub still_under_review: Option<jujuba_repo::Range>,
 }
 
 /// The review that the store holds for the whole repository.
 #[derive(Debug)]
 pub struct StoredReview {
-    pub comments: Vec<review::Comment>,
+    pub comments: Vec<jujuba_review::Comment>,
 
     /// The changes that have marks.
     pub marked: Vec<ChangeId>,
 
     /// The combined hunk marks of groups of one or more changes.
-    pub combined_marks: Vec<review::CombinedMarks>,
+    pub combined_marks: Vec<jujuba_review::CombinedMarks>,
 }
 
 /// The review that the store holds for some changes.
 #[derive(Debug)]
 pub struct ChangesReview {
     pub changes: Vec<ChangeId>,
-    pub marks: store::StoredMarks,
+    pub marks: jujuba_store::StoredMarks,
 }
 
 /// Why the external editor failed.
@@ -1950,7 +1953,7 @@ impl OverlayState {
     }
 }
 
-impl keymap::TextInput for OverlayState {
+impl jujuba_keymap::TextInput for OverlayState {
     fn kind(&self) -> Input {
         match self {
             Self::Editor(_) => Input::CommentEditor,
@@ -1968,7 +1971,7 @@ pub struct ViewOptions {
 
     /// Which folders the files pane shows as rows, which of them are closed, and whether it shows a tree of
     /// directories rather than a flat list of paths.
-    pub folds: outline::Folds,
+    pub folds: jujuba_outline::Folds,
 
     /// What the diff pane highlights within the changed lines of every file.
     pub diff_mode: DiffMode,

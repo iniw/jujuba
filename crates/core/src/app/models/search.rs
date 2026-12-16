@@ -1,7 +1,7 @@
 //! The last search.
 
-use diff::RowKind;
-use model::RepoPath;
+use jujuba_diff::RowKind;
+use jujuba_model::RepoPath;
 
 #[cfg(test)]
 use crate::app::SearchQuery;

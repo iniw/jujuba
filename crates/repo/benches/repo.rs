@@ -1,6 +1,6 @@
 //! Benchmarks of the work that the app does on every notification and every review step: loading the stack, loading
 //! it again after an operation, snapshotting the working copy after a save, diffing a range of commits, listing the
-//! evolution of a change and reading a large file. The repositories come from repo-fixture.
+//! evolution of a change and reading a large file. The repositories come from `jujuba-repo-fixture`.
 //!
 //! The allocation columns only count the allocations of the benchmark's thread. Most of the work runs on tokio's
 //! threads for blocking work and on the snapshot threads, so they show little of it.
@@ -11,9 +11,9 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::RepoPath;
-use repo::{ChangedPaths, Config, Contents, LiveStack, Notification, Range, Revset, Workspace};
-use repo_fixture::TestRepo;
+use jujuba_model::RepoPath;
+use jujuba_repo::{ChangedPaths, Config, Contents, LiveStack, Notification, Range, Revset, Workspace};
+use jujuba_repo_fixture::TestRepo;
 use tokio::runtime::Runtime;
 
 #[global_allocator]

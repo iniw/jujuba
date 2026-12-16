@@ -1,7 +1,7 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use repo::{Contents, FileKind};
+use jujuba_repo::{Contents, FileKind};
 use rstest::rstest;
 
 use crate::content::{ContentId, ContentKind, FileContent, PreparedDiff, ShapeBody, SizeLimits, Version, WholeReason};
@@ -10,7 +10,7 @@ const FILE: FileKind = FileKind::File { executable: false };
 
 /// The content `bytes`, as a worker reads it within `limits`, with the content ID of a file whose jj ID is `bytes`.
 pub(crate) fn content_of(bytes: &[u8], limits: SizeLimits) -> FileContent {
-    // The repo crate stores the version of a file that isn't executable as the first variant of an enum, with the
+    // The `jujuba-repo` crate stores the version of a file that isn't executable as the first variant of an enum, with the
     // file's ID, which postcard writes as this tuple.
     let stored = postcard::to_allocvec(&(0_u32, bytes, false)).expect("the tuple serializes");
     let id = ContentId::from_bytes(stored).expect("the bytes are the content ID of a file");
@@ -116,10 +116,10 @@ fn the_shape_has_the_kinds_and_line_numbers_of_the_rows() {
     let (ShapeBody::Text(shape), Some(text)) = (&diff.shape.body, &diff.text) else {
         panic!("a text diff has text hunks");
     };
-    let numbers = |kind: diff::RowKind| match kind {
-        diff::RowKind::Context { old, new } => (Some(old.get()), Some(new.get())),
-        diff::RowKind::Removed { old } => (Some(old.get()), None),
-        diff::RowKind::Added { new } => (None, Some(new.get())),
+    let numbers = |kind: jujuba_diff::RowKind| match kind {
+        jujuba_diff::RowKind::Context { old, new } => (Some(old.get()), Some(new.get())),
+        jujuba_diff::RowKind::Removed { old } => (Some(old.get()), None),
+        jujuba_diff::RowKind::Added { new } => (None, Some(new.get())),
     };
 
     for (shape_hunk, hunk) in shape.hunks.iter().zip(text.diff.hunks()) {
@@ -149,7 +149,10 @@ fn a_row_ending_with_crlf_says_so_where_its_pair_ends_otherwise() {
     // The removed `b` and the added `a` end with CRLF where their pairs don't, and `c` is the same line on both sides.
     assert_matches!(
         says_crlf[..],
-        [(diff::RowKind::Removed { .. }, "b"), (diff::RowKind::Added { .. }, "a")]
+        [
+            (jujuba_diff::RowKind::Removed { .. }, "b"),
+            (jujuba_diff::RowKind::Added { .. }, "a")
+        ]
     );
 }
 

@@ -6,10 +6,10 @@ use std::{
 
 use indoc::formatdoc;
 use itertools::Itertools as _;
-use model::RepoPath;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
+use jujuba_review::Progress;
 use ratatui::style::{Color, Style};
-use repo_fixture::TestRepo;
-use review::Progress;
 use rstest::rstest;
 
 use super::{TestApp, support::*};
@@ -140,7 +140,8 @@ fn misdrawn_rows(app: &mut TestApp, old: Option<&str>, new: &str) -> Vec<String>
     let parse = |text: &str| {
         let deadline = Instant::now() + Duration::from_secs(10);
 
-        syntax::Tree::parse(syntax::Language::Rust, text.into(), deadline, &not_cancelled).expect("the text parses")
+        jujuba_syntax::Tree::parse(jujuba_syntax::Language::Rust, text.into(), deadline, &not_cancelled)
+            .expect("the text parses")
     };
     let (old_tree, new_tree) = (old.map(parse), parse(new));
 
@@ -376,7 +377,7 @@ async fn the_notice_of_a_rewritten_description_survives_the_next_reload() {
 
     // The test holds back the rewrites that the app asks for, until the stack with the file arrived.
     let is_rewrites = |event: &Event| matches!(event, Event::RewritesFound { .. });
-    let loaded = |event: &Event, matches: fn(&repo::Commit) -> bool| {
+    let loaded = |event: &Event, matches: fn(&jujuba_repo::Commit) -> bool| {
         let Event::StackLoaded(loaded) = event else {
             return false;
         };

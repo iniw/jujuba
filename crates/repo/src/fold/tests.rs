@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use itertools::Itertools as _;
-use model::ChangeId;
-use repo_fixture::{Commit, TestRepo};
+use jujuba_model::ChangeId;
+use jujuba_repo_fixture::{Commit, TestRepo};
 use rstest::rstest;
 
 use crate::{

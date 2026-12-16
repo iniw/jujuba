@@ -78,8 +78,9 @@ impl PartialOrd for RepoPath {
     }
 }
 
-/// The ID of a hunk, which the `diff` crate computes from the hunk's content, so that a hunk keeps its ID when the
-/// lines around it change. Review marks store it, so the `diff` crate documents exactly which bytes it hashes.
+/// The ID of a hunk, which the `jujuba-diff` crate computes from the hunk's content, so that a hunk keeps its ID when
+/// the lines around it change. Review marks store it, so the `jujuba-diff` crate documents exactly which bytes it
+/// hashes.
 pub type HunkId = u128;
 
 /// The number of a line in a file, starting at 1.
@@ -152,8 +153,8 @@ impl TextPosition {
 }
 
 /// A change of an old text into a new text: the new text has the text between the positions `new` where the old text
-/// has the text between the positions `old`. The `diff` crate computes these changes, and review comments follow them
-/// to the new position of their text.
+/// has the text between the positions `old`. The `jujuba-diff` crate computes these changes, and review comments follow
+/// them to the new position of their text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextChange {
     /// The removed text, or, when the change removes none, an empty range at the old position where the added text

@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use model::RepoPath;
+use jujuba_model::RepoPath;
 
 use crate::{Folder, Level, Node, NodeId, Tree};
 

@@ -1,5 +1,5 @@
 use itertools::Itertools;
-use model::{LineNumber, Side};
+use jujuba_model::{LineNumber, Side};
 use rstest::rstest;
 
 use crate::{

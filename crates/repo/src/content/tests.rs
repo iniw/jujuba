@@ -1,10 +1,10 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use model::RepoPath;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 use rand::{RngExt as _, SeedableRng as _};
 use rand_chacha::ChaCha20Rng;
-use repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{

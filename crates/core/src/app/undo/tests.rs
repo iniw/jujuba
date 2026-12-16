@@ -1,13 +1,13 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use model::{ChangeId, CommitId, RepoPath};
-use proptest::prelude::*;
-use review::{
+use jujuba_model::{ChangeId, CommitId, RepoPath};
+use jujuba_review::{
     Body, ChangeMarks, ChangeRange, Comment, CommentId, CommentTarget, CommentTargets, DescriptionHash, FileMarks,
     Marks, ReviewedVersion,
 };
-use store::{Store, Write};
+use jujuba_store::{Store, Write};
+use proptest::prelude::*;
 use tempfile::TempDir;
 
 use crate::app::{

@@ -6,7 +6,7 @@
 //! together, from the merge of their parents outside the range to the merge of their heads, plus any files whose
 //! changes cancel out across the range. It has no descriptions, since each description belongs to its own commit, whose
 //! document shows it. In both the files and diff panes, `r` marks hunks and files directly on the single commit when
-//! only one commit matches the combined diff, or in combined hunk marks keyed by the file's [`review::ChangeGroup`]
+//! only one commit matches the combined diff, or in combined hunk marks keyed by the file's [`jujuba_review::ChangeGroup`]
 //! (covering the constituent commits once every combined hunk is reviewed). `cc` writes a comment on the range: on a
 //! file as a whole, or on text of the versions that the combined diff shows. A file shows the progress of its combined
 //! hunks.
@@ -28,8 +28,8 @@ use std::{
 };
 
 use itertools::{Either, Itertools as _};
-use model::{ChangeId, RepoPath};
-use repo::{BackendError, ChangedFile, CopyKind, EntryId, EvolutionEntry, FileChange, Parent, Stack};
+use jujuba_model::{ChangeId, RepoPath};
+use jujuba_repo::{BackendError, ChangedFile, CopyKind, EntryId, EvolutionEntry, FileChange, Parent, Stack};
 
 use crate::{
     app::{
@@ -184,7 +184,7 @@ pub struct ListedInterdiff {
 
 impl ListedInterdiff {
     /// What `interdiff` changed, with the diff of its description within `limits`.
-    pub(crate) fn new(interdiff: repo::Interdiff, limits: SizeLimits) -> Self {
+    pub(crate) fn new(interdiff: jujuba_repo::Interdiff, limits: SizeLimits) -> Self {
         Self {
             description_lines: DescriptionLines::change(&interdiff.old_description, &interdiff.description, limits),
             description: interdiff.description,
@@ -215,7 +215,7 @@ pub(crate) enum FilesSource {
     Entry(Box<EvolutionEntry>),
 
     /// The interdiff that the evolution listing already computed for the entry.
-    Interdiff(repo::Interdiff),
+    Interdiff(jujuba_repo::Interdiff),
 }
 
 /// A request to trace the commits that changed each hunk of a file of a range of several commits, through the diffs of
@@ -791,7 +791,7 @@ pub(crate) enum CombinedEntryKind {
 /// Walks the commit parent DAG from `stack_commits` rather than a linear index cutoff so diamond merges, renames
 /// followed by deletion, rename-away + recreate, cross-commit copies, and overwritten paths are all traced accurately.
 pub(crate) fn trace_combined_files(
-    stack_commits: &[Arc<repo::Commit>],
+    stack_commits: &[Arc<jujuba_repo::Commit>],
     range: RangeInclusive<usize>,
     net_files: &[ChangedFile],
 ) -> Vec<CombinedEntry> {
@@ -799,7 +799,7 @@ pub(crate) fn trace_combined_files(
 }
 
 struct CombinedTracer<'a> {
-    commits: &'a [Arc<repo::Commit>],
+    commits: &'a [Arc<jujuba_repo::Commit>],
     first: usize,
     last: usize,
     net_files: &'a [ChangedFile],
@@ -827,7 +827,11 @@ struct CombinedTracer<'a> {
 }
 
 impl<'a> CombinedTracer<'a> {
-    fn new(stack_commits: &'a [Arc<repo::Commit>], range: RangeInclusive<usize>, net_files: &'a [ChangedFile]) -> Self {
+    fn new(
+        stack_commits: &'a [Arc<jujuba_repo::Commit>],
+        range: RangeInclusive<usize>,
+        net_files: &'a [ChangedFile],
+    ) -> Self {
         let (first, last) = (*range.start(), *range.end());
         let commits = &stack_commits[first..=last];
         let len = commits.len();
@@ -1139,7 +1143,7 @@ impl<'a> CombinedTracer<'a> {
             }
         }
 
-        review::ChangeGroup::new(changes).map(CombinedMarkKey::Group)
+        jujuba_review::ChangeGroup::new(changes).map(CombinedMarkKey::Group)
     }
 
     fn trace_net_file(&mut self, net_file: &'a ChangedFile) -> Vec<CommitFile> {

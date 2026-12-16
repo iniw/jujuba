@@ -1,5 +1,5 @@
 [package]
-name = "repo"
+name = "jujuba-repo"
 version.workspace = true
 edition.workspace = true
 description = "Reads the stack of commits under review from a jj repository, and watches the repository for changes."
@@ -14,7 +14,7 @@ jiff.workspace = true
 jj-cli.workspace = true
 jj-frontend.workspace = true
 jj-lib.workspace = true
-model.workspace = true
+jujuba-model.workspace = true
 notify-debouncer-mini.workspace = true
 pollster.workspace = true
 postcard.workspace = true
@@ -29,7 +29,7 @@ tokio.workspace = true
 [dev-dependencies]
 clap.workspace = true
 divan.workspace = true
-repo-fixture.workspace = true
+jujuba-repo-fixture.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

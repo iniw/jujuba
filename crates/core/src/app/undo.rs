@@ -3,11 +3,11 @@
 //! Review data is modified only by explicit user actions (see the review model in [`super`]). Every such action goes
 //! through [`Review`]: `r` marks or unmarks (deleting yanked comments under what it marks), `cd` deletes, a yank
 //! marks comments as sent, and saving the comment editor adds, edits or reopens a comment. Each method of `Review`
-//! makes one change, writes it to [`store`], and returns it as a [`ReviewEdit`], a value that records exactly what
+//! makes one change, writes it to [`jujuba_store`], and returns it as a [`ReviewEdit`], a value that records exactly what
 //! changed: the marks that were missing and are set now, but not those that were set already; the comments that it
 //! deleted, whole, with their IDs, targets, anchors, bodies and yanked states; the body before and after an edit. The
 //! action then records its changes with [`App::record`], together with the place where the user took it and the
-//! summary of what it did. `u` and `U` uphold [`keymap`]'s reversibility rule for review mutations.
+//! summary of what it did. `u` and `U` uphold [`jujuba_keymap`]'s reversibility rule for review mutations.
 //!
 //! `u` pops the last action and applies the inverse of each of its changes, the last one first, through the same
 //! methods of `Review`, so the store gets the same writes as for an action, in order, and a quit halfway leaves the
@@ -30,9 +30,9 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use itertools::Itertools as _;
-use keymap::{Action, ListKind};
-use model::ChangeId;
-use review::{
+use jujuba_keymap::{Action, ListKind};
+use jujuba_model::ChangeId;
+use jujuba_review::{
     Body, ChangeMarks, ChangeMarksBuilder, CombinedFileSelection, CombinedMarks, CombinedUnmarking, Comment, CommentId,
     Marks, ReviewedVersion, Unmarking,
 };
@@ -221,7 +221,7 @@ pub(crate) struct UndoRedoOutcome {
 pub(crate) struct Review<'a> {
     marks: &'a mut Marks,
     comments: &'a mut Comments,
-    writes: Vec<store::Write>,
+    writes: Vec<jujuba_store::Write>,
     combined_keys_changed: bool,
 }
 
@@ -241,7 +241,7 @@ impl<'a> Review<'a> {
     }
 
     /// The writes that make the changes in the store, in the order of the changes.
-    pub(crate) fn into_writes(self) -> Vec<store::Write> {
+    pub(crate) fn into_writes(self) -> Vec<jujuba_store::Write> {
         self.writes
     }
 
@@ -447,7 +447,7 @@ impl<'a> Review<'a> {
             ReviewEdit::Marked(marks) => {
                 self.marks.insert(marks);
 
-                store::Write::Marks {
+                jujuba_store::Write::Marks {
                     marks: marks.clone(),
                     set: true,
                 }
@@ -455,7 +455,7 @@ impl<'a> Review<'a> {
             ReviewEdit::Unmarked(marks) => {
                 self.marks.remove(marks);
 
-                store::Write::Marks {
+                jujuba_store::Write::Marks {
                     marks: marks.clone(),
                     set: false,
                 }
@@ -463,7 +463,7 @@ impl<'a> Review<'a> {
             ReviewEdit::CombinedMarked(marks) => {
                 self.combined_keys_changed |= self.marks.insert_combined(marks);
 
-                store::Write::CombinedMarks {
+                jujuba_store::Write::CombinedMarks {
                     marks: marks.clone(),
                     set: true,
                 }
@@ -471,7 +471,7 @@ impl<'a> Review<'a> {
             ReviewEdit::CombinedUnmarked(marks) => {
                 self.combined_keys_changed |= self.marks.remove_combined(marks);
 
-                store::Write::CombinedMarks {
+                jujuba_store::Write::CombinedMarks {
                     marks: marks.clone(),
                     set: false,
                 }
@@ -479,7 +479,7 @@ impl<'a> Review<'a> {
             ReviewEdit::ReviewedVersion { change, after, .. } => {
                 self.marks.set_reviewed_version(change, after.clone());
 
-                store::Write::ReviewedVersion {
+                jujuba_store::Write::ReviewedVersion {
                     change: change.clone(),
                     version: after.clone(),
                 }
@@ -489,13 +489,13 @@ impl<'a> Review<'a> {
                     self.comments.insert(comment.clone());
                 }
 
-                store::Write::InsertComments(comments.clone())
+                jujuba_store::Write::InsertComments(comments.clone())
             }
             ReviewEdit::Deleted(comments) => {
                 let ids = comments.iter().map(|comment| comment.id).collect_vec();
                 self.comments.remove(&ids);
 
-                store::Write::DeleteComments(ids)
+                jujuba_store::Write::DeleteComments(ids)
             }
             ReviewEdit::Yanked(ids) | ReviewEdit::Reopened(ids) => {
                 let yanked = matches!(edit, ReviewEdit::Yanked(_));
@@ -504,7 +504,7 @@ impl<'a> Review<'a> {
                     self.comments.set_yanked(id, yanked);
                 }
 
-                store::Write::SetCommentsYanked {
+                jujuba_store::Write::SetCommentsYanked {
                     ids: ids.clone(),
                     yanked,
                 }
@@ -512,7 +512,7 @@ impl<'a> Review<'a> {
             ReviewEdit::Edited { id, after, .. } => {
                 self.comments.set_body(*id, after.clone());
 
-                store::Write::EditComment {
+                jujuba_store::Write::EditComment {
                     id: *id,
                     body: after.clone(),
                 }
@@ -558,10 +558,10 @@ impl App {
     }
 
     /// Gives `writes`, the writes of changes of the review, to the store.
-    pub(super) fn write_review(&mut self, writes: Vec<store::Write>) {
+    pub(super) fn write_review(&mut self, writes: Vec<jujuba_store::Write>) {
         for write in writes {
             match &write {
-                store::Write::Marks { marks, set } => {
+                jujuba_store::Write::Marks { marks, set } => {
                     let changes = marks.iter().map(|change_marks| &change_marks.change);
                     self.marks_changed_in(changes.clone().cloned());
 
@@ -570,7 +570,7 @@ impl App {
                         Arc::make_mut(&mut self.named_changes).extend(changes.cloned());
                     }
                 }
-                store::Write::CombinedMarks { marks, set } => {
+                jujuba_store::Write::CombinedMarks { marks, set } => {
                     self.combined_marks_revision = Revision::next();
 
                     // Include both `group.changes()` (so unmarking/undoing the last mark of a squashed group still
@@ -597,7 +597,7 @@ impl App {
                         Arc::make_mut(&mut self.named_changes).extend(changes);
                     }
                 }
-                store::Write::InsertComments(comments) => {
+                jujuba_store::Write::InsertComments(comments) => {
                     let changes = comments.iter().flat_map(|comment| comment.commits.changes());
                     Arc::make_mut(&mut self.named_changes).extend(changes.cloned());
                 }

@@ -2,9 +2,9 @@ use std::{assert_matches, time::Instant};
 
 use crossterm::event::{Event as TerminalEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use itertools::Itertools as _;
-use keymap::{Menu, Mode, Overlay};
-use model::RepoPath;
-use repo_fixture::TestRepo;
+use jujuba_keymap::{Menu, Mode, Overlay};
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TIMEOUT, TestApp, split_keys, support::*};
@@ -103,7 +103,7 @@ async fn a_range_whose_files_failed_to_list_shows_the_error() {
         unreachable!("`hold_events` returns the listing");
     };
 
-    let error = repo::BackendError::Other("the object is missing".into());
+    let error = jujuba_repo::BackendError::Other("the object is missing".into());
     app.handle(Event::FilesListed { id, result: Err(error) });
     app.settle().await;
 
@@ -358,11 +358,11 @@ async fn a_listing_that_the_app_already_took_draws_no_frame() {
 
     app.session.handle(Event::FilesListed {
         id: files,
-        result: Err(repo::BackendError::Other("late".into())),
+        result: Err(jujuba_repo::BackendError::Other("late".into())),
     });
     app.session.handle(Event::EvolutionListed {
         id: evolution,
-        result: Ok(repo::ListedEvolution::default()),
+        result: Ok(jujuba_repo::ListedEvolution::default()),
     });
 
     assert!(!app.session.needs_redraw(), "{}", app.screen());
@@ -506,7 +506,7 @@ async fn a_click_on_a_pane_that_keeps_an_earlier_frame_does_nothing() {
 impl TestApp {
     /// Records the screen in `frames` if any row of a Rust file draws `fn ` without its keyword colour.
     fn record_frame_without_syntax(&mut self, frames: &mut Vec<String>) {
-        let keyword = crate::view::theme::syntax(syntax::Kind::Keyword).fg;
+        let keyword = crate::view::theme::syntax(jujuba_syntax::Kind::Keyword).fg;
         let cells = self.cells();
         let plain = cells.iter().any(|row| {
             row.windows(3).any(|cells| {

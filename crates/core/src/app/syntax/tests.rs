@@ -1,7 +1,7 @@
-use model::RepoPath;
-use repo::FileKind;
+use jujuba_model::RepoPath;
+use jujuba_repo::FileKind;
+use jujuba_syntax::Language;
 use rstest::rstest;
-use syntax::Language;
 
 use crate::content::{PreparedDiff, SizeLimits, Version, tests::content_of};
 

@@ -1,9 +1,9 @@
 use std::{collections::HashMap, sync::Arc};
 
 use itertools::Itertools;
-use model::{ChangeId, HunkId, RepoPath, Side};
-use outline::{EntryKey, Key, Level, Tree};
-use repo::FileKind;
+use jujuba_model::{ChangeId, HunkId, RepoPath, Side};
+use jujuba_outline::{EntryKey, Key, Level, Tree};
+use jujuba_repo::FileKind;
 use rstest::rstest;
 
 use crate::{
@@ -56,7 +56,7 @@ fn build(commits: &[CommitModel]) -> Tree<HunkId> {
 /// The keys of the lines of each entry of the only commit, by hunk, as text, such as `-2` for the second line of the
 /// old side.
 fn entries(tree: &Tree<HunkId>) -> Vec<(String, Vec<Vec<String>>)> {
-    let line = |node: outline::Node<'_, HunkId>| match node.key() {
+    let line = |node: jujuba_outline::Node<'_, HunkId>| match node.key() {
         Key::Line(line) if line.side == Side::Old => format!("-{}", line.number),
         Key::Line(line) => format!("{}", line.number),
         key => panic!("{key:?} isn't a line"),

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use model::{ChangeId, HunkId, RepoPath};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 
 use super::{ChangeMarks, FileMarks, PrehashedState, extend_hunks};
 

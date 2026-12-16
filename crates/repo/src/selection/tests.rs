@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{
     ChangedPaths, FileKind, Notification, Range, Revset, Stack,
@@ -8,7 +8,11 @@ use crate::{
 };
 
 /// Returns the indices in `stack` from `first` to `last`, which must come in this order.
-fn indices(stack: &Stack, first: &repo_fixture::Commit, last: &repo_fixture::Commit) -> RangeInclusive<usize> {
+fn indices(
+    stack: &Stack,
+    first: &jujuba_repo_fixture::Commit,
+    last: &jujuba_repo_fixture::Commit,
+) -> RangeInclusive<usize> {
     let (first, last) = (index_of(stack, first), index_of(stack, last));
     assert!(first <= last, "{first} comes before {last}");
 

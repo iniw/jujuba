@@ -12,11 +12,11 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use diff::{FileDiff, Highlights, LineEnding, RowKind};
 use itertools::Itertools as _;
-use model::{HunkId, LineNumber};
-pub(crate) use repo::ContentId;
-use repo::{Contents, FileKind};
+use jujuba_diff::{FileDiff, Highlights, LineEnding, RowKind};
+use jujuba_model::{HunkId, LineNumber};
+pub(crate) use jujuba_repo::ContentId;
+use jujuba_repo::{Contents, FileKind};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -46,7 +46,7 @@ impl SizeLimits {
     /// that it has none.
     pub(crate) fn token_count(self, line: &str) -> Option<u32> {
         (line.len() <= self.tokenized_line)
-            .then(|| u32::try_from(diff::words(line).count()).expect("a short line has few words"))
+            .then(|| u32::try_from(jujuba_diff::words(line).count()).expect("a short line has few words"))
     }
 }
 
@@ -194,7 +194,7 @@ impl PreparedDiff {
             reason,
             old_size: old.map(|old| old.content.size()),
             new_size: new.map(|new| new.content.size()),
-            hunk: review::whole_file_hunk(
+            hunk: jujuba_review::whole_file_hunk(
                 old.map(Version::identity).as_deref(),
                 new.map(Version::identity).as_deref(),
             ),
@@ -354,7 +354,7 @@ impl DescriptionDiff {
     }
 
     /// The rows of the diff's one hunk.
-    pub(crate) fn hunk(&self) -> diff::Hunk<'_> {
+    pub(crate) fn hunk(&self) -> jujuba_diff::Hunk<'_> {
         self.text.diff.hunk(0).expect("a description's diff has its one hunk")
     }
 
@@ -390,7 +390,7 @@ impl DiffShape {
                         reason: WholeReason::NoNetChange,
                         old_size: None,
                         new_size: None,
-                        hunk: review::no_net_change_hunk(),
+                        hunk: jujuba_review::no_net_change_hunk(),
                     },
                     mode_change: None,
                 })
@@ -538,7 +538,7 @@ impl FileModeChange {
     }
 
     pub(crate) fn id(self) -> HunkId {
-        review::file_mode_hunk(self.executable)
+        jujuba_review::file_mode_hunk(self.executable)
     }
 }
 

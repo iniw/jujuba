@@ -1,6 +1,6 @@
 //! The comments, as they show in the current stack.
 
-use review::Comment;
+use jujuba_review::Comment;
 
 use crate::app::App;
 

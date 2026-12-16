@@ -1,5 +1,5 @@
 [package]
-name = "model"
+name = "jujuba-model"
 version.workspace = true
 edition.workspace = true
 description = "The identifiers and values that jujuba's crates share, independent of jj."

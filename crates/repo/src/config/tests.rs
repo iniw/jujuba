@@ -1,9 +1,9 @@
 use std::fs;
 
 use jj_lib::secure_config::SecureConfig;
+use jujuba_repo_fixture::TestRepo;
 use rand::SeedableRng as _;
 use rand_chacha::ChaCha20Rng;
-use repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 

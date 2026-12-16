@@ -1,7 +1,7 @@
 //! The one selection, as the panes and the statusline show it.
 
-use model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
-use outline::{EntryKey, Key, Level, Part};
+use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{EntryKey, Key, Level, Part};
 
 use crate::app::{App, EvolutionPlace, Focused};
 

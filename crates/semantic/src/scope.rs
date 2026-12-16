@@ -20,9 +20,9 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use diff::FileDiff;
 use itertools::Itertools;
-use syntax::{Node, Tree};
+use jujuba_diff::FileDiff;
+use jujuba_syntax::{Node, Tree};
 
 use crate::items::{AtomKind, Entry, entry_reader, is_blank, is_space};
 use crate::search::Side;

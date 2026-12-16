@@ -19,7 +19,7 @@ use jj_lib::{
     repo_path::RepoPathBuf,
     working_copy,
 };
-use model::RepoPath;
+use jujuba_model::RepoPath;
 
 use crate::{convert, workspace::Workspace};
 

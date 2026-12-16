@@ -10,7 +10,7 @@
 
 use divan::Bencher;
 use jujuba_core::{Options, SizeLimits};
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 use tempfile::TempDir;
 
 use crate::harness::BenchApp;

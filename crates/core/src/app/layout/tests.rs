@@ -1,8 +1,8 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use model::{ChangeId, HunkId};
-use outline::{Level, Node, Tree};
+use jujuba_model::{ChangeId, HunkId};
+use jujuba_outline::{Level, Node, Tree};
 use rstest::rstest;
 
 use crate::{

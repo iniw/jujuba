@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use itertools::Itertools as _;
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{ChangedFile, ChangedPaths, Config, Contents, LiveStack, Notification, Range, Revset, Stack, Workspace};
 
@@ -27,7 +27,7 @@ pub(crate) async fn open_live(path: &Path, range: Range) -> LiveStack {
 pub(crate) fn paths_changed(paths: &[&str]) -> Notification {
     Notification {
         repository_changed: false,
-        paths: ChangedPaths::Paths(paths.iter().map(|&path| model::RepoPath::new(path)).collect()),
+        paths: ChangedPaths::Paths(paths.iter().map(|&path| jujuba_model::RepoPath::new(path)).collect()),
     }
 }
 
@@ -53,7 +53,7 @@ pub(crate) async fn load(path: &Path, range: Range) -> Stack {
 }
 
 /// Returns the revset of `commits`.
-pub(crate) fn revset(commits: &[&repo_fixture::Commit]) -> Revset {
+pub(crate) fn revset(commits: &[&jujuba_repo_fixture::Commit]) -> Revset {
     Revset::from(commits.iter().map(|commit| commit.change_id().to_string()).join(" | "))
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn change_ids(stack: &Stack) -> Vec<String> {
 }
 
 /// Returns the index of `commit` in `stack`.
-pub(crate) fn index_of(stack: &Stack, commit: &repo_fixture::Commit) -> usize {
+pub(crate) fn index_of(stack: &Stack, commit: &jujuba_repo_fixture::Commit) -> usize {
     stack
         .commits()
         .iter()
@@ -130,11 +130,11 @@ pub(crate) async fn contents(
 /// ```
 pub(crate) struct Merges {
     pub(crate) repo: TestRepo,
-    pub(crate) left: repo_fixture::Commit,
-    pub(crate) right: repo_fixture::Commit,
-    pub(crate) merge: repo_fixture::Commit,
-    pub(crate) unresolved: repo_fixture::Commit,
-    pub(crate) top: repo_fixture::Commit,
+    pub(crate) left: jujuba_repo_fixture::Commit,
+    pub(crate) right: jujuba_repo_fixture::Commit,
+    pub(crate) merge: jujuba_repo_fixture::Commit,
+    pub(crate) unresolved: jujuba_repo_fixture::Commit,
+    pub(crate) top: jujuba_repo_fixture::Commit,
 }
 
 impl Merges {

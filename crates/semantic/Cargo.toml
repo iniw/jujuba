@@ -1,5 +1,5 @@
 [package]
-name = "semantic"
+name = "jujuba-semantic"
 version.workspace = true
 edition.workspace = true
 description = "The semantic diff mode: highlights the tokens that changed between the syntax trees of two versions of a file."
@@ -7,12 +7,12 @@ publish.workspace = true
 
 [dependencies]
 derive_more.workspace = true
-diff.workspace = true
 gix-imara-diff.workspace = true
 itertools.workspace = true
-model.workspace = true
+jujuba-diff.workspace = true
+jujuba-model.workspace = true
+jujuba-syntax.workspace = true
 rustc-hash.workspace = true
-syntax.workspace = true
 thiserror.workspace = true
 xxhash-rust.workspace = true
 

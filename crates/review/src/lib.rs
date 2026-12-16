@@ -10,7 +10,7 @@
 //! The crate holds the review in memory and does no I/O. Everything tied to the repository's current state is derived
 //! rather than stored: to ask what is reviewed, the caller passes in the hunks of the current diffs (see [`Marks`]),
 //! and to place comments, the caller passes in the changes from the versions of the texts that they were written on
-//! (see [`Anchor`]). The `store` crate persists the review data.
+//! (see [`Anchor`]). The `jujuba-store` crate persists the review data.
 
 mod anchor;
 mod comment;

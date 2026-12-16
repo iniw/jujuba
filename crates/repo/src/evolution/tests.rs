@@ -1,5 +1,5 @@
 use itertools::Itertools as _;
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{
     Origin, Range, ReviewedCommit, Stack,
@@ -7,7 +7,7 @@ use crate::{
 };
 
 /// Loads the stack whose head is `head`, which isn't the working-copy commit, so that no snapshot gets in the way.
-async fn stack(repo: &TestRepo, head: &repo_fixture::Commit) -> Stack {
+async fn stack(repo: &TestRepo, head: &jujuba_repo_fixture::Commit) -> Stack {
     load(
         repo.root(),
         Range {
@@ -19,7 +19,7 @@ async fn stack(repo: &TestRepo, head: &repo_fixture::Commit) -> Stack {
 }
 
 /// A repository with a trunk that holds `a` and `b`, and a change on it that writes `a`.
-fn repo() -> (TestRepo, repo_fixture::Commit, repo_fixture::Commit) {
+fn repo() -> (TestRepo, jujuba_repo_fixture::Commit, jujuba_repo_fixture::Commit) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[("a", Some("1\n")), ("b", Some("1\n"))]);
     repo.set_trunk(&trunk);

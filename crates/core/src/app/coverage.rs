@@ -1,5 +1,5 @@
 //! Files of individual commits that count as reviewed because the user reviewed every hunk of a combined diff across a
-//! group of changes currently in the stack, as [`review::CoveredGroup`] describes.
+//! group of changes currently in the stack, as [`jujuba_review::CoveredGroup`] describes.
 //!
 //! Like [`super::folds`], coverage is derived fresh from the current stack and stored combined marks, and never stored
 //! itself: if a later commit in the group is abandoned or rewritten, or an intervening commit modifies the file,
@@ -13,9 +13,9 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::{ChangeId, RepoPath};
-use repo::Stack;
-use review::{ChangeGroup, CoveredGroup, CoveredTarget};
+use jujuba_model::{ChangeId, RepoPath};
+use jujuba_repo::Stack;
+use jujuba_review::{ChangeGroup, CoveredGroup, CoveredTarget};
 
 use crate::{
     app::{App, DocumentKey, Effect, Loading, StoreState},

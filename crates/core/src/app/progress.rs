@@ -9,8 +9,8 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::ChangeId;
-use review::{ChangeGroup, Marks, Progress};
+use jujuba_model::ChangeId;
+use jujuba_review::{ChangeGroup, Marks, Progress};
 
 use crate::commits::{CombinedMarkKey, CommitFile, CommitModel, Revision};
 

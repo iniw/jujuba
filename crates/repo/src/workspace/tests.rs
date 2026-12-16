@@ -5,7 +5,7 @@ use jj_lib::{
     ref_name::WorkspaceName,
     settings::UserSettings,
 };
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{Config, OpenError, Workspace, test_support::open};
 

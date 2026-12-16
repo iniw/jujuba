@@ -23,9 +23,9 @@ use std::{
 };
 
 use itertools::Itertools as _;
-use model::ChangeId;
-use repo::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, Origin, ReviewedCommit, Stack};
-use review::ReviewedVersion;
+use jujuba_model::ChangeId;
+use jujuba_repo::{EntryId, EvolutionEntry, EvolutionError, Interdiff, ListedEvolution, Origin, ReviewedCommit, Stack};
+use jujuba_review::ReviewedVersion;
 
 use crate::app::{
     App, CommitRange, DocumentKey, Effect, FilesSource, Selection, Taken, availability::Unavailability, notice::Warning,
@@ -112,7 +112,7 @@ impl Evolution {
 /// A version that the panes go to once a worker lists the evolution of its commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Awaited {
-    /// The newest entry, which [`OlderVersion`](keymap::Action::OlderVersion) shows first.
+    /// The newest entry, which [`OlderVersion`](jujuba_keymap::Action::OlderVersion) shows first.
     Newest,
 
     /// The entry that the change since the review starts from.
@@ -474,7 +474,7 @@ impl App {
         Ok(())
     }
 
-    /// Where [`OlderVersion`](keymap::Action::OlderVersion) goes: from the full commit to the newest entry, which is
+    /// Where [`OlderVersion`](jujuba_keymap::Action::OlderVersion) goes: from the full commit to the newest entry, which is
     /// the change since the review if there is one, and from an entry to the next older one, skipping the newest
     /// version where it duplicates the change since the review. `None` at the oldest entry.
     pub(super) fn older_entry(&self) -> Option<WalkTarget> {
@@ -497,7 +497,7 @@ impl App {
         (older < entries.len()).then_some(WalkTarget::To(Some(older)))
     }
 
-    /// Where [`NewerVersion`](keymap::Action::NewerVersion) goes: from an entry to the next newer one, as
+    /// Where [`NewerVersion`](jujuba_keymap::Action::NewerVersion) goes: from an entry to the next newer one, as
     /// [`older_entry`](Self::older_entry) walks back, and from the newest entry to the full commit. `None` on the
     /// full commit.
     pub(super) fn newer_entry(&self) -> Option<WalkTarget> {
@@ -517,7 +517,7 @@ impl App {
         Some(WalkTarget::To(newer))
     }
 
-    /// Where [`ReviewedVersion`](keymap::Action::ReviewedVersion) goes: to the entry that the change since the review
+    /// Where [`ReviewedVersion`](jujuba_keymap::Action::ReviewedVersion) goes: to the entry that the change since the review
     /// starts from.
     pub(super) fn reviewed_version(&self) -> Option<WalkTarget> {
         let change = one_commit(&self.selection)?;

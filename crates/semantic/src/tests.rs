@@ -4,13 +4,13 @@ use std::fmt::Write as _;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use diff::{FileDiff, Highlights, RowHighlight, RowKind};
 use itertools::Itertools;
+use jujuba_diff::{FileDiff, Highlights, RowHighlight, RowKind};
+use jujuba_syntax::{Edit, Language, ParseError, Tree};
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use rstest::rstest;
-use syntax::{Edit, Language, ParseError, Tree};
 
 use crate::items::{is_space, words};
 use crate::{Fallback, FallbackReason, Limits, SemanticHighlights, Unavailable, highlights};

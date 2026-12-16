@@ -1,8 +1,8 @@
 use std::{assert_matches, fs};
 
 use itertools::Itertools as _;
-use model::RepoPath;
-use repo_fixture::TestRepo;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
 use crate::{
@@ -209,7 +209,7 @@ async fn a_base_with_several_commits_bounds_the_range() {
         [merges.top.change_id().to_string(), merges.merge.change_id().to_string()]
     );
 
-    let base_index = |commit: &repo_fixture::Commit| {
+    let base_index = |commit: &jujuba_repo_fixture::Commit| {
         stack
             .base()
             .iter()
@@ -253,10 +253,10 @@ async fn a_prefix_needs_to_be_unique_only_among_the_commits_that_jj_log_shows() 
     repo.set_trunk(&trunk);
 
     // Commits on the trunk until two of them share the first letter of their change IDs.
-    let mut commits: Vec<repo_fixture::Commit> = Vec::new();
+    let mut commits: Vec<jujuba_repo_fixture::Commit> = Vec::new();
     let (shown, hidden) = loop {
         let commit = repo.commit(&[&trunk], "commit", &[]);
-        let first_letter = |commit: &repo_fixture::Commit| commit.change_id().to_string().chars().next();
+        let first_letter = |commit: &jujuba_repo_fixture::Commit| commit.change_id().to_string().chars().next();
 
         if let Some(twin) = commits
             .iter()
@@ -321,7 +321,10 @@ fn lines(marker: &str) -> String {
 
 /// The files that `commit` changes in the default range of the repository at `repo`: the path of each, where it comes
 /// from, and whether its versions differ.
-async fn copied_files(repo: &TestRepo, commit: &repo_fixture::Commit) -> Vec<(String, Option<CopySource>, bool)> {
+async fn copied_files(
+    repo: &TestRepo,
+    commit: &jujuba_repo_fixture::Commit,
+) -> Vec<(String, Option<CopySource>, bool)> {
     let stack = load(repo.root(), Range::default()).await;
 
     stack.commits()[index_of(&stack, commit)]

@@ -3,8 +3,8 @@
 //! otherwise the node at its top row. Together with [`crate::view::Hold`] and the field layout in [`crate::view`],
 //! this keeps the screen from jumping across live reloads.
 
-use model::HunkId;
-use outline::Step;
+use jujuba_model::HunkId;
+use jujuba_outline::Step;
 
 use crate::app::{App, Pane};
 

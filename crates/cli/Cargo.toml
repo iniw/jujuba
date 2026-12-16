@@ -17,8 +17,8 @@ etcetera.workspace = true
 futures.workspace = true
 itertools.workspace = true
 jujuba-core.workspace = true
+jujuba-repo.workspace = true
 ratatui.workspace = true
-repo.workspace = true
 rustix.workspace = true
 shlex.workspace = true
 tempfile.workspace = true
@@ -28,7 +28,7 @@ unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
-model.workspace = true
+jujuba-model.workspace = true
 rstest.workspace = true
 
 [lints]

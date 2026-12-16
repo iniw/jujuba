@@ -21,7 +21,7 @@ use jj_lib::{
     revset::{ResolvedRevsetExpression, Revset, RevsetEvaluationError},
     view::View,
 };
-use model::{ChangeId, CommitId, RepoPath};
+use jujuba_model::{ChangeId, CommitId, RepoPath};
 use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
 
 use crate::{

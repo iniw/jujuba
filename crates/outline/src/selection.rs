@@ -1,7 +1,7 @@
 use std::{collections::HashSet, hash::Hash, iter, mem, ops::Range};
 
 use itertools::{Either, Itertools};
-use model::{ChangeId, RepoPath};
+use jujuba_model::{ChangeId, RepoPath};
 use strum::IntoEnumIterator;
 
 use crate::{EntryKey, Folder, Folds, Key, Level, LineKey, Node, Part, Tree};

@@ -14,7 +14,7 @@ use jj_lib::{
     repo_path::RepoPathBuf,
     store::Store,
 };
-use model::RepoPath;
+use jujuba_model::RepoPath;
 
 use crate::workspace::on_blocking_thread;
 

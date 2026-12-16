@@ -5,9 +5,9 @@ use std::{
     sync::Arc,
 };
 
-use model::{CommitId, RepoPath, Side};
-use repo::{ChangedFile, Stack};
-use review::{Anchor, Comment, CommentId, CommentTarget, CommentTargets, MarkdownTarget};
+use jujuba_model::{CommitId, RepoPath, Side};
+use jujuba_repo::{ChangedFile, Stack};
+use jujuba_review::{Anchor, Comment, CommentId, CommentTarget, CommentTargets, MarkdownTarget};
 use tokio::sync::OnceCell;
 
 use crate::{
@@ -138,7 +138,7 @@ pub(crate) struct HeadTarget {
     pub(crate) path: RepoPath,
     pub(crate) side: Side,
     pub(crate) anchor: Anchor,
-    pub(crate) level: review::TextLevel,
+    pub(crate) level: jujuba_review::TextLevel,
 }
 
 impl App {

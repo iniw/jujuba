@@ -13,8 +13,8 @@
 //!   then its notice, and a stack of modes drops its bottom modes last.
 
 use itertools::Itertools as _;
+use jujuba_review::Progress;
 use ratatui::style::Style;
-use review::Progress;
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 

@@ -5,8 +5,8 @@
 use std::{collections::HashMap, iter, ops::Range};
 
 use itertools::Either;
-use model::{ChangeId, HunkId};
-use outline::{Level, Node};
+use jujuba_model::{ChangeId, HunkId};
+use jujuba_outline::{Level, Node};
 
 use crate::{
     app::{

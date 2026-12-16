@@ -1,7 +1,7 @@
 use std::{fs, os::unix::fs::symlink, path::Path};
 
 use jujuba_core::TextEditRequest;
-use model::{LineNumber, TextPosition};
+use jujuba_model::{LineNumber, TextPosition};
 use rstest::rstest;
 use tempfile::TempDir;
 

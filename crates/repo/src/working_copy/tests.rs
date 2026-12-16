@@ -2,8 +2,8 @@ use std::{assert_matches, fs, path::Path, time::SystemTime};
 
 use futures::FutureExt as _;
 use itertools::Itertools as _;
-use model::RepoPath;
-use repo_fixture::TestRepo;
+use jujuba_model::RepoPath;
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
 use crate::{

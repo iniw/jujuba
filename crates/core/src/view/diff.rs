@@ -5,9 +5,9 @@ use std::{
     ops::Range,
 };
 
-use diff::{RowHighlight, RowKind};
 use itertools::Either;
-use model::{LineNumber, Side};
+use jujuba_diff::{RowHighlight, RowKind};
+use jujuba_model::{LineNumber, Side};
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Style};
 
 use crate::{
@@ -577,7 +577,7 @@ fn selected_bytes<'a>(
     let drawable = &text[..text.floor_char_boundary(columns * text::BYTES_PER_CELL)];
 
     Either::Right(
-        diff::words(drawable)
+        jujuba_diff::words(drawable)
             .enumerate()
             .skip(*selected.start())
             .take_while(|(index, _)| selected.contains(index))

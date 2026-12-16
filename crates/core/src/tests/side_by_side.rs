@@ -1,8 +1,8 @@
 use indoc::indoc;
 use itertools::Itertools as _;
-use keymap::ListKind;
-use model::{LineNumber, RepoPath, Side};
-use repo_fixture::TestRepo;
+use jujuba_keymap::ListKind;
+use jujuba_model::{LineNumber, RepoPath, Side};
+use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
 use super::{TestApp, support::*};

@@ -1,7 +1,7 @@
 use std::assert_matches;
 
 use itertools::Itertools as _;
-use repo_fixture::TestRepo;
+use jujuba_repo_fixture::TestRepo;
 
 use crate::{
     Range, ResolveError, Revset, RevsetError,
@@ -49,7 +49,7 @@ async fn a_revset_that_fails_to_parse_says_why_in_one_line() {
 
 /// Two branches on `trunk()`, whose commits were written in turns, so that the newest commits of the repository come
 /// from both branches. The working-copy commit is the tip of the first branch.
-fn interleaved_branches() -> (TestRepo, [repo_fixture::Commit; 4]) {
+fn interleaved_branches() -> (TestRepo, [jujuba_repo_fixture::Commit; 4]) {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);

@@ -15,12 +15,12 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
-use diff::FileDiff;
 use itertools::Itertools as _;
-use model::{HunkId, RepoPath, TextChange};
+use jujuba_diff::FileDiff;
+use jujuba_model::{HunkId, RepoPath, TextChange};
+use jujuba_repo::{Contents, FileVersion, Workspace};
+use jujuba_review::{Location, TextVersion};
 use quick_cache::{Weighter, sync::Cache};
-use repo::{Contents, FileVersion, Workspace};
-use review::{Location, TextVersion};
 use tokio::{
     sync::{Notify, Semaphore, oneshot},
     task::JoinSet,

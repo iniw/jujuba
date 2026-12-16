@@ -5,7 +5,7 @@
 use std::iter;
 
 use itertools::Itertools as _;
-use repo::Parent;
+use jujuba_repo::Parent;
 
 #[cfg(test)]
 mod tests;
