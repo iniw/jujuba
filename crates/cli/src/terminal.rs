@@ -2,15 +2,10 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Write as _},
+    io::{self, IsTerminal as _, Write as _},
     mem,
     os::fd::{AsFd as _, OwnedFd},
-    panic,
-    path::Path,
-    sync::{
-        Mutex, Once, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -29,9 +24,9 @@ use rustix::termios::{OptionalActions, Termios};
 ///
 /// In jujuba's mode, stderr goes to a log file, because ratatui only draws the cells that changed since the last frame
 /// and assumes that the screen still shows that frame. Text from anything else, such as AppKit's log of a failed write
-/// to the pasteboard, would stay on the screen, and a line break on the last row would scroll every row of the frame
-/// up. Stdout stays the terminal, because jujuba draws on it, and crossterm writes its queries of the terminal, such
-/// as that of the cursor position, to it.
+/// to the pasteboard or panic output from a thread, goes to the log file instead of staying on the screen or scrolling
+/// rows up. Stdout stays the terminal, because jujuba draws on it, and crossterm writes its queries of the terminal,
+/// such as that of the cursor position, to it.
 pub struct TerminalMode {
     /// The file that stderr goes to in jujuba's mode.
     log: File,
@@ -51,44 +46,29 @@ pub struct TerminalMode {
 
     /// Whether jujuba pushed keyboard flags of the kitty protocol, which it must pop when it restores the terminal.
     keyboard_flags_pushed: bool,
+
+    /// Whether the terminal is currently in jujuba's mode.
+    active: bool,
 }
 
 impl TerminalMode {
-    /// Puts the terminal in jujuba's mode, with stderr going to `log`. Until the terminal is restored, the messages of
-    /// panics are kept rather than printed, because a worker's panic that the app catches would garble the screen.
-    /// [`take_panics`] returns them.
-    pub fn enter(log: File) -> io::Result<Self> {
-        /// The most messages of panics that the app keeps, so that a worker that panics on every file can't fill the
-        /// memory. The app keeps the first ones, because they say what went wrong first.
-        const MAX_PANICS: usize = 10;
-
-        static HOOK: Once = Once::new();
-        HOOK.call_once(|| {
-            let previous = panic::take_hook();
-            panic::set_hook(Box::new(move |info| {
-                if ACTIVE.load(Ordering::SeqCst) {
-                    let thread = std::thread::current();
-                    let message = format!("thread '{}' {info}", thread.name().unwrap_or("<unnamed>"));
-                    let mut panics = PANICS.lock().unwrap_or_else(PoisonError::into_inner);
-
-                    if panics.len() < MAX_PANICS {
-                        panics.push(message);
-                    }
-                } else {
-                    previous(info);
-                }
-            }));
-        });
-
+    /// Puts the terminal in jujuba's mode, redirecting stderr to a log file at `log_path`.
+    pub fn enter(log_path: &Path) -> Result<Self, Error> {
+        let log = open_log(log_path).map_err(|source| Error::Log {
+            path: log_path.to_owned(),
+            source,
+        })?;
         let tty = tty_fd()?;
         let original_termios = rustix::termios::tcgetattr(&tty).ok();
+        let stderr = io::stderr().as_fd().try_clone_to_owned()?;
         let mut mode = Self {
             log,
-            stderr: io::stderr().as_fd().try_clone_to_owned()?,
+            stderr,
             tty,
             original_termios,
             supports_keyboard_enhancement: None,
             keyboard_flags_pushed: false,
+            active: false,
         };
         // When a step fails, dropping the mode undoes the steps before it.
         mode.activate()?;
@@ -98,8 +78,8 @@ impl TerminalMode {
 
     /// Restores the terminal, with stderr going to the stderr that the app started with, unless it is restored
     /// already, so that another program, such as `$EDITOR`, has it until [`resume`](Self::resume).
-    pub fn suspend(&mut self) -> io::Result<()> {
-        if !ACTIVE.swap(false, Ordering::SeqCst) {
+    pub fn suspend(&mut self) -> Result<(), Error> {
+        if !mem::replace(&mut self.active, false) {
             return Ok(());
         }
 
@@ -138,13 +118,13 @@ impl TerminalMode {
         }
 
         match first_error {
-            Some(error) => Err(error),
+            Some(error) => Err(error.into()),
             None => Ok(()),
         }
     }
 
     /// Takes the terminal back after [`suspend`](Self::suspend).
-    pub fn resume(&mut self) -> io::Result<()> {
+    pub fn resume(&mut self) -> Result<(), Error> {
         // Dropping an event stream wakes crossterm's reader so its thread stops polling. If the thread wasn't polling
         // yet, that wake stays pending until the next poll, where it would interrupt terminal queries such as
         // `cursor::position()` when ratatui clears the screen. Drain any buffered events first so the final
@@ -157,9 +137,9 @@ impl TerminalMode {
     }
 
     /// Puts the terminal in jujuba's mode, with stderr going to the log.
-    fn activate(&mut self) -> io::Result<()> {
+    fn activate(&mut self) -> Result<(), Error> {
         terminal::enable_raw_mode()?;
-        ACTIVE.store(true, Ordering::SeqCst);
+        self.active = true;
 
         let mut stdout = io::stdout();
         execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
@@ -183,7 +163,7 @@ impl TerminalMode {
             self.keyboard_flags_pushed = true;
         }
 
-        rustix::stdio::dup2_stderr(&self.log)?;
+        rustix::stdio::dup2_stderr(&self.log).map_err(io::Error::from)?;
 
         Ok(())
     }
@@ -195,12 +175,26 @@ impl Drop for TerminalMode {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Failed to open the log file {}", path.display())]
+    Log {
+        path: PathBuf,
+
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("Failed to set up the terminal")]
+    Terminal(#[from] io::Error),
+}
+
 /// Opens the log file at `path`, which takes what the app and its libraries write to stderr while the terminal is in
 /// jujuba's mode.
 ///
 /// The file is appended to, so that apps that run at the same time keep each other's lines, and it starts over once it
 /// is larger than a mebibyte, so that it can't grow without end.
-pub fn open_log(path: &Path) -> io::Result<File> {
+fn open_log(path: &Path) -> io::Result<File> {
     const MAX_LEN: u64 = 1 << 20;
 
     if let Some(directory) = path.parent() {
@@ -216,25 +210,13 @@ pub fn open_log(path: &Path) -> io::Result<File> {
     Ok(log)
 }
 
-/// The messages of the panics that happened while the terminal was in jujuba's mode.
-pub fn take_panics() -> Vec<String> {
-    std::mem::take(&mut PANICS.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
 /// An owned file descriptor for the controlling terminal: a duplicate of stdin when stdin is a tty, or `/dev/tty`.
 fn tty_fd() -> io::Result<OwnedFd> {
-    let stdin = rustix::stdio::stdin();
+    let stdin = io::stdin();
 
-    if rustix::termios::isatty(stdin) {
-        stdin.try_clone_to_owned()
+    if stdin.is_terminal() {
+        stdin.as_fd().try_clone_to_owned()
     } else {
         Ok(File::options().read(true).write(true).open("/dev/tty")?.into())
     }
 }
-
-/// Whether the terminal is in jujuba's mode, which the panic hook reads.
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-
-/// The messages of the panics that happened while the terminal was in jujuba's mode, which would garble the screen if
-/// they were printed then.
-static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());

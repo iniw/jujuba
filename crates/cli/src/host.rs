@@ -2,7 +2,6 @@
 
 use std::{
     io::{self, Stdout},
-    panic,
     path::PathBuf,
     time::Duration,
 };
@@ -24,9 +23,8 @@ use crate::{
 /// waiting for the review store to flush on every exit path.
 pub async fn run(options: Options) -> Result<(), Error> {
     let log_path = options.state_dir.join("jujuba").join("jujuba.log");
-    let log = terminal::open_log(&log_path).map_err(|source| Error::Log { path: log_path, source })?;
-    let mode = TerminalMode::enter(log).map_err(Error::Terminal)?;
-    let terminal = Terminal::new(CrosstermBackend::new(io::stdout())).map_err(Error::Terminal)?;
+    let mode = TerminalMode::enter(&log_path)?;
+    let terminal = Terminal::new(CrosstermBackend::new(io::stdout())).map_err(terminal::Error::from)?;
     let (session, shutdown) = Session::start(options, terminal);
 
     // The UI runs on a task of its own, so that a panic in it only unwinds that task. The store still applies the
@@ -35,30 +33,21 @@ pub async fn run(options: Options) -> Result<(), Error> {
     let ui = tokio::spawn(TerminalHost::run(session, mode)).await;
     shutdown.wait().await;
 
-    // The panics that happened while the terminal was in jujuba's mode, such as those of workers that the app caught,
-    // are printed now that the terminal is restored.
-    for message in terminal::take_panics() {
-        eprintln!("{message}");
-    }
-
-    match ui {
-        Ok(result) => result,
-        Err(error) => panic::resume_unwind(error.into_panic()),
-    }
+    ui.map_err(|source| Error::Panic { log: log_path, source })?
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Failed to open the log file {}", path.display())]
-    Log {
-        path: PathBuf,
+    #[error(transparent)]
+    Terminal(#[from] terminal::Error),
+
+    #[error("The UI panicked (see {})", log.display())]
+    Panic {
+        log: PathBuf,
 
         #[source]
-        source: io::Error,
+        source: tokio::task::JoinError,
     },
-
-    #[error("Failed to set up the terminal")]
-    Terminal(#[source] io::Error),
 
     #[error("Failed to listen for the termination signals")]
     Signals(#[source] io::Error),
@@ -156,9 +145,9 @@ impl TerminalHost {
         // Drop the stream before suspending so its thread stops reading from the terminal and releases crossterm's
         // reader lock before `EventStream::new()` is called again.
         self.events = None;
-        self.mode.suspend().map_err(Error::Terminal)?;
+        self.mode.suspend()?;
         let output = program.await;
-        self.mode.resume().map_err(Error::Terminal)?;
+        self.mode.resume()?;
         session.terminal_mut().clear().map_err(Error::Draw)?;
         self.events = Some(EventStream::new());
 
