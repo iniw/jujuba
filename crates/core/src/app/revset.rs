@@ -14,7 +14,7 @@ pub struct HighlightedRevset(Vec<(String, Option<Kind>)>);
 impl HighlightedRevset {
     /// `revset` with the kinds of its syntax, from a parse that stops at `deadline`, which a revset of a few words
     /// never reaches. A revset that doesn't parse has no kinds.
-    pub(crate) fn parse(revset: &str, deadline: Instant) -> Self {
+    pub fn parse(revset: &str, deadline: Instant) -> Self {
         let tree = Tree::parse(Language::Revset, Arc::from(revset), deadline, &AtomicBool::new(false));
         let mut pieces = Vec::new();
         let mut end = 0;

@@ -22,7 +22,7 @@ use ratatui_textarea::TextArea;
 use crate::app::{App, Effect, ErrorChain, HighlightedRevset, OverlayState, fuzzy_pattern, notice::Warning};
 
 /// An open picker.
-pub(crate) enum PickerState {
+pub enum PickerState {
     Workspace(Picker<WorkspaceSummary>),
     Branch(Picker<Branch>),
     Range(RangePicker),
@@ -30,7 +30,7 @@ pub(crate) enum PickerState {
 
 impl PickerState {
     /// What the picker picks.
-    pub(crate) fn kind(&self) -> jujuba_keymap::Picker {
+    pub fn kind(&self) -> jujuba_keymap::Picker {
         match self {
             Self::Workspace(_) => jujuba_keymap::Picker::Workspace,
             Self::Branch(_) => jujuba_keymap::Picker::Branch,
@@ -43,7 +43,7 @@ impl PickerState {
         }
     }
 
-    pub(crate) fn query(&self) -> &TextArea<'static> {
+    pub fn query(&self) -> &TextArea<'static> {
         match self {
             Self::Workspace(picker) => &picker.query,
             Self::Branch(picker) => &picker.query,
@@ -52,7 +52,7 @@ impl PickerState {
     }
 
     /// The rows that the picker shows, and the index of the selected one.
-    pub(crate) fn rows(&self) -> (Vec<PickerRow<'_>>, usize) {
+    pub fn rows(&self) -> (Vec<PickerRow<'_>>, usize) {
         match self {
             Self::Workspace(picker) => (picker.rows(PickerRow::Workspace).collect(), picker.selected),
             Self::Branch(picker) => (picker.rows(PickerRow::Branch).collect(), picker.selected),
@@ -78,7 +78,7 @@ impl PickerState {
         }
     }
 
-    pub(super) fn query_mut(&mut self) -> &mut TextArea<'static> {
+    pub fn query_mut(&mut self) -> &mut TextArea<'static> {
         match self {
             Self::Workspace(picker) => &mut picker.query,
             Self::Branch(picker) => &mut picker.query,
@@ -102,8 +102,8 @@ impl PickerState {
 }
 
 /// A text input over entries, which a worker lists, and which the typed text filters.
-pub(crate) struct Picker<T> {
-    pub(crate) query: TextArea<'static>,
+pub struct Picker<T> {
+    pub query: TextArea<'static>,
 
     /// The name of what is under review now, such as the workspace's name or the end's revset, which the picker selects
     /// while the query is empty.
@@ -120,12 +120,12 @@ pub(crate) struct Picker<T> {
 
 impl<T: Filtered> Picker<T> {
     /// The typed text, in one line.
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.query.lines().join(" ")
     }
 
     /// The number of entries that the typed text matches.
-    pub(crate) fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         if self.text().trim().is_empty() {
             self.entries().len()
         } else {
@@ -134,17 +134,17 @@ impl<T: Filtered> Picker<T> {
     }
 
     /// The name of what is under review now.
-    pub(crate) fn current(&self) -> Option<&str> {
+    pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
     }
 
     /// The error of the listing.
-    pub(crate) fn error(&self) -> Option<&str> {
+    pub fn error(&self) -> Option<&str> {
         self.listing.as_ref()?.as_ref().err().map(String::as_str)
     }
 
     /// Whether the worker is still listing the entries.
-    pub(crate) fn is_listing(&self) -> bool {
+    pub fn is_listing(&self) -> bool {
         self.listing.is_none()
     }
 
@@ -205,24 +205,24 @@ impl<T: Filtered> Picker<T> {
 }
 
 /// An open picker of the base or the head of the range.
-pub(crate) struct RangePicker {
-    pub(crate) end: RangeEnd,
+pub struct RangePicker {
+    pub end: RangeEnd,
 
     /// The recent commits and bookmarks, which the typed text filters while it doesn't resolve.
-    pub(crate) picker: Picker<PickerCommit>,
+    pub picker: Picker<PickerCommit>,
 
-    pub(crate) typed: TypedRevset,
+    pub typed: TypedRevset,
 
     /// The spans of the typed text with its syntax highlighted as a revset, which the query and the row of the typed
     /// revset show.
-    pub(crate) query_spans: HighlightedRevset,
+    pub query_spans: HighlightedRevset,
 
     /// The spans of the end's revset with its syntax highlighted, which the first row shows while the query is empty.
-    pub(crate) current_spans: HighlightedRevset,
+    pub current_spans: HighlightedRevset,
 }
 
 /// What the typed text of a picker of the range names as a revset.
-pub(crate) enum TypedRevset {
+pub enum TypedRevset {
     Empty,
 
     /// A worker resolves the typed text for the request `request`. `picks` says that the user pressed `enter`, which
@@ -244,8 +244,8 @@ pub(crate) enum TypedRevset {
 
 /// A commit that a picker of the range lists.
 #[derive(Clone, Debug)]
-pub(crate) struct PickerCommit {
-    pub(crate) commit: CommitMetadata,
+pub struct PickerCommit {
+    pub commit: CommitMetadata,
 
     /// The change ID, the bookmarks and the title, which the typed text filters.
     label: String,
@@ -267,7 +267,7 @@ impl PickerCommit {
 
 /// A row of an open picker.
 #[derive(Debug)]
-pub(crate) enum PickerRow<'a> {
+pub enum PickerRow<'a> {
     /// What is under review now, by its name, which picking keeps.
     Current(&'a str),
 
@@ -285,11 +285,11 @@ pub(crate) enum PickerRow<'a> {
 
 /// A request to resolve `revset` at the operation of `stack`, for the picker of the range.
 #[derive(Debug)]
-pub(crate) struct ResolveRequest {
-    pub(crate) id: u64,
-    pub(crate) stack: Stack,
-    pub(crate) revset: Revset,
-    pub(crate) purpose: Resolving,
+pub struct ResolveRequest {
+    pub id: u64,
+    pub stack: Stack,
+    pub revset: Revset,
+    pub purpose: Resolving,
 }
 
 /// What a picker resolves a revset for.
@@ -303,7 +303,7 @@ pub enum Resolving {
 }
 
 /// An entry of a picker.
-pub(crate) trait Filtered {
+pub trait Filtered {
     /// The text by which the typed text of a picker filters the entry.
     fn text(&self) -> Cow<'_, str>;
 
@@ -345,7 +345,7 @@ impl Filtered for PickerCommit {
 
 impl App {
     /// Opens the picker of `end` of the range, whose first row is the end's revset.
-    pub(super) fn open_range_picker(&mut self, end: RangeEnd) {
+    pub fn open_range_picker(&mut self, end: RangeEnd) {
         if self.stack.is_none() {
             return self.notify(Warning::StackLoading);
         }
@@ -364,7 +364,7 @@ impl App {
     }
 
     /// Opens the picker of the workspace, and asks a worker for the workspaces of the repository.
-    pub(super) fn open_workspace_picker(&mut self) {
+    pub fn open_workspace_picker(&mut self) {
         let Some(stack) = &self.stack else {
             return self.notify(Warning::StackLoading);
         };
@@ -378,7 +378,7 @@ impl App {
     }
 
     /// Opens the picker of the branch, and asks a worker for the branches of the local bookmarks.
-    pub(super) fn open_branch_picker(&mut self) {
+    pub fn open_branch_picker(&mut self) {
         let Some(stack) = &self.stack else {
             return self.notify(Warning::StackLoading);
         };
@@ -393,12 +393,7 @@ impl App {
 
     /// Takes the commits that a worker resolved for the request `id`, unless the picker closed or the query changed,
     /// and picks the selected row if the user pressed `enter` meanwhile. Returns whether it took them.
-    pub(super) fn resolved(
-        &mut self,
-        id: u64,
-        purpose: Resolving,
-        result: Result<Vec<CommitMetadata>, ResolveError>,
-    ) -> bool {
+    pub fn resolved(&mut self, id: u64, purpose: Resolving, result: Result<Vec<CommitMetadata>, ResolveError>) -> bool {
         let Some(PickerState::Range(range)) = self.picker_mut() else {
             return false;
         };
@@ -437,21 +432,21 @@ impl App {
     }
 
     /// Takes the workspaces that a worker listed, unless the picker closed.
-    pub(super) fn workspaces_listed(&mut self, result: Result<Vec<WorkspaceSummary>, WorkspacesError>) {
+    pub fn workspaces_listed(&mut self, result: Result<Vec<WorkspaceSummary>, WorkspacesError>) {
         if let Some(PickerState::Workspace(picker)) = self.picker_mut() {
             picker.listed(result.map_err(|error| ErrorChain(&error).to_string()));
         }
     }
 
     /// Takes the branches that a worker listed, unless the picker closed.
-    pub(super) fn branches_listed(&mut self, result: Result<Vec<Branch>, ResolveError>) {
+    pub fn branches_listed(&mut self, result: Result<Vec<Branch>, ResolveError>) {
         if let Some(PickerState::Branch(picker)) = self.picker_mut() {
             picker.listed(result.map_err(|error| ErrorChain(&error).to_string()));
         }
     }
 
     /// Moves the selection of the open picker's rows.
-    pub(super) fn move_in_picker(&mut self, forward: bool) {
+    pub fn move_in_picker(&mut self, forward: bool) {
         let Some(picker) = self.picker_mut() else {
             return;
         };
@@ -467,7 +462,7 @@ impl App {
     /// the picker, every list and extend mode, because the tree's selection moves to the picked entry, or to the new
     /// range. Before a worker resolved the typed text of a picker of the range, it waits for the rows that the worker
     /// finds, and keeps the picker open meanwhile.
-    pub(super) fn pick(&mut self) {
+    pub fn pick(&mut self) {
         let Some(picker) = self.picker_mut() else {
             return;
         };
@@ -545,7 +540,7 @@ impl App {
 
     /// Filters the open picker's entries by its query after the user changed it, and resolves the query of a picker
     /// of the range, unless it is empty.
-    pub(super) fn picker_query_changed(&mut self) {
+    pub fn picker_query_changed(&mut self) {
         let id = self.requests.next();
         let deadline = self.now.instant + REVSET_DEADLINE;
 
@@ -591,13 +586,13 @@ impl App {
 }
 
 /// The most commits that a picker lists.
-pub(crate) const MAX_PICKER_COMMITS: usize = 50;
+pub const MAX_PICKER_COMMITS: usize = 50;
 
 /// The most branches that the branch picker lists, which bounds the work of counting their commits.
-pub(crate) const MAX_BRANCHES: usize = 200;
+pub const MAX_BRANCHES: usize = 200;
 
 /// The longest that parsing a revset for its highlights may take, which a revset of a few words never needs.
-pub(super) const REVSET_DEADLINE: Duration = Duration::from_millis(20);
+pub const REVSET_DEADLINE: Duration = Duration::from_millis(20);
 
 /// A row of a picker's list.
 #[derive(Clone, Copy)]

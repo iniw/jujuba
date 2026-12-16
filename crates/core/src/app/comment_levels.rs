@@ -86,7 +86,7 @@ enum Extent<'a> {
 
 /// The comment that the next `cd` deletes, as [`App::comment_to_delete`] found it for a selection and a version of the
 /// comments. Finding it takes time in proportion to the comments in view, so a frame doesn't look for it.
-pub(super) struct NextDeleted {
+pub struct NextDeleted {
     selection: Selection,
 
     /// The revisions of the comments in view and of their order.
@@ -98,7 +98,7 @@ pub(super) struct NextDeleted {
 impl App {
     /// The comment that the next `cd` deletes, which the panes highlight, or `None` where `cd` doesn't apply or in the
     /// comments list (or a search over it), whose own selection shows the comments to delete.
-    pub(crate) fn next_deleted(&self) -> Option<CommentId> {
+    pub fn next_deleted(&self) -> Option<CommentId> {
         if self.is_comments_list() {
             return None;
         }
@@ -112,7 +112,7 @@ impl App {
     /// Finds the comment that the next `cd` deletes again, once the selection or the comments changed. Skips the work
     /// while the comments list (or a search over it) is open or while viewing a historical version, where `next_deleted`
     /// is never highlighted.
-    pub(super) fn find_next_deleted(&mut self) {
+    pub fn find_next_deleted(&mut self) {
         if self.is_comments_list() || self.selection.entry().is_some() {
             return;
         }
@@ -133,7 +133,7 @@ impl App {
 
     /// The comments that `ce` edits and `cy` yanks: those selected in the comments list (or a search over it), or else
     /// those of the selection, as the module describes, in the order of the comments list.
-    pub(super) fn comments_to_act_on(&self) -> impl Iterator<Item = CommentId> + '_ {
+    pub fn comments_to_act_on(&self) -> impl Iterator<Item = CommentId> + '_ {
         match self.selected_comments_in_list() {
             Some(ids) => Either::Left(ids),
             None => Either::Right(self.comments_of_selection()),
@@ -148,7 +148,7 @@ impl App {
     }
 
     /// The comment that `cd` deletes, as the module describes.
-    pub(super) fn comment_to_delete(&self) -> Option<CommentId> {
+    pub fn comment_to_delete(&self) -> Option<CommentId> {
         let here = self.here()?;
         let closest = Step::Down(here.level);
         let mut nearest = None;

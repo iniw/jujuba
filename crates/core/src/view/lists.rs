@@ -34,7 +34,7 @@ use crate::{
 /// list scrolls. The columns of the unreviewed list are measured per commit and per file, and updated only for what
 /// changed, so drawing does not format every item of a list of thousands.
 #[derive(Default)]
-pub(super) struct ListColumns {
+pub struct ListColumns {
     /// The fingerprint of what the rows showed when `columns` was measured.
     content: Option<u64>,
 
@@ -178,13 +178,7 @@ impl CommitRows {
 }
 
 /// Draws the list panel in `area`, and returns the furthest column it can scroll to horizontally.
-pub(super) fn draw_list_panel(
-    app: &App,
-    frame: &mut Frame,
-    area: Rect,
-    column: u16,
-    columns_cache: &mut ListColumns,
-) -> u16 {
+pub fn draw_list_panel(app: &App, frame: &mut Frame, area: Rect, column: u16, columns_cache: &mut ListColumns) -> u16 {
     /// The background of the item that a closed list was left on.
     const REMEMBERED: Style = Style::new().bg(Color::Indexed(235));
 

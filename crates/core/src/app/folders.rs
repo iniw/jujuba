@@ -9,7 +9,7 @@ use crate::app::{App, Depth};
 impl App {
     /// Opens the selected folder in the files pane, if the head of the selection is a folder. The selection stays on
     /// it. Quietly does nothing outside a folder in the files pane.
-    pub(super) fn open_folder(&mut self) {
+    pub fn open_folder(&mut self) {
         if self.list().is_some() || self.selection.depth() != Depth::Files {
             return;
         }
@@ -24,7 +24,7 @@ impl App {
 
     /// Closes the innermost open folder of the files pane that holds the selection's head, which is the head itself
     /// when it is an open folder, and selects it. Quietly does nothing outside a folder in the files pane.
-    pub(super) fn close_folder(&mut self) {
+    pub fn close_folder(&mut self) {
         if self.list().is_some() || self.selection.depth() != Depth::Files {
             return;
         }
@@ -47,7 +47,7 @@ impl App {
 
     /// Opens the closed folders that hold an end of the files pane's part of the selection, so that its rows show,
     /// wherever it landed, as after a list, a search, a click, an undo or a restore.
-    pub(super) fn open_folders_around_selection(&mut self) {
+    pub fn open_folders_around_selection(&mut self) {
         let Some(nodes) = self.selection.inside().and_then(|inside| inside.files.found()) else {
             return;
         };

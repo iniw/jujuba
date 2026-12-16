@@ -35,7 +35,7 @@ use crate::{
 
 /// The syntax trees of the files around the visible rows, and the highlights of the chunks around them.
 #[derive(Default)]
-pub(crate) struct Highlighting {
+pub struct Highlighting {
     /// What the app has of the syntax of each file around the visible rows, with the file's semantic diff and the
     /// highlights of its chunks, so that dropping a file drops all of them.
     files: hashbrown::HashMap<FileKey, FileSyntax>,
@@ -49,7 +49,7 @@ pub(crate) struct Highlighting {
 
     /// Whether something other than a key happened since the app last asked, such as a new diff or a parse, which can
     /// change what the rows around the view need.
-    pub(super) is_stale: bool,
+    pub is_stale: bool,
 }
 
 impl Highlighting {
@@ -60,7 +60,7 @@ impl Highlighting {
 }
 
 /// What the semantic mode of a file shows.
-pub(crate) enum SemanticStatus<'a> {
+pub enum SemanticStatus<'a> {
     Ready(&'a SemanticHighlights),
 
     /// The semantic diff isn't ready yet, so the rows show the word mode's highlights meanwhile.
@@ -111,20 +111,20 @@ pub enum PlainReason {
 /// The syntax trees of the two versions of a file, or `None` for a side where the file doesn't exist.
 #[derive(Debug)]
 pub struct FileTrees {
-    pub(crate) old: Option<Arc<Tree>>,
-    pub(crate) new: Option<Arc<Tree>>,
+    pub old: Option<Arc<Tree>>,
+    pub new: Option<Arc<Tree>>,
 }
 
 /// The versions of a file at a path, which its syntax belongs to. The same versions can be in two languages at two
 /// paths, such as a Rust file and its backup copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FileKey {
-    pub(crate) path: RepoPath,
-    pub(crate) versions: DiffKey,
+    pub path: RepoPath,
+    pub versions: DiffKey,
 }
 
 impl FileKey {
-    pub(crate) fn new(path: &RepoPath, versions: &DiffKey) -> Self {
+    pub fn new(path: &RepoPath, versions: &DiffKey) -> Self {
         Self {
             path: path.clone(),
             versions: versions.clone(),
@@ -135,56 +135,56 @@ impl FileKey {
 /// A chunk of rows of a hunk: the rows from `chunk * CHUNK_ROWS` of the hunk at `hunk` of the diff of `file`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ChunkKey {
-    pub(crate) file: FileKey,
-    pub(crate) hunk: u32,
-    pub(crate) chunk: u32,
+    pub file: FileKey,
+    pub hunk: u32,
+    pub chunk: u32,
 }
 
 /// A [`ChunkKey`] by reference, which finds a chunk without copying the path and the versions of its file, as the
 /// diff pane does for each row that it draws.
-pub(crate) struct ChunkRef<'a> {
-    pub(crate) path: &'a RepoPath,
-    pub(crate) versions: &'a DiffKey,
-    pub(crate) hunk: u32,
-    pub(crate) chunk: u32,
+pub struct ChunkRef<'a> {
+    pub path: &'a RepoPath,
+    pub versions: &'a DiffKey,
+    pub hunk: u32,
+    pub chunk: u32,
 }
 
 /// The highlighted spans of a chunk's text on each side, by their bytes in the side's text, in order.
 #[derive(Debug, Default)]
 pub struct ChunkSpans {
-    pub(crate) old: Vec<Span>,
-    pub(crate) new: Vec<Span>,
+    pub old: Vec<Span>,
+    pub new: Vec<Span>,
 }
 
 /// A request to parse the versions of the file of `key`, whose diff is `diff`, as `language`.
 #[derive(Debug)]
-pub(crate) struct ParseRequest {
-    pub(crate) id: u64,
-    pub(crate) key: FileKey,
-    pub(crate) language: Language,
-    pub(crate) diff: Arc<PreparedDiff>,
-    pub(crate) cancel: Arc<AtomicBool>,
+pub struct ParseRequest {
+    pub id: u64,
+    pub key: FileKey,
+    pub language: Language,
+    pub diff: Arc<PreparedDiff>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 /// A request for the semantic diff of the file whose diff is `diff` and whose versions have the trees `old` and `new`.
 #[derive(Debug)]
-pub(crate) struct SemanticRequest {
-    pub(crate) id: u64,
-    pub(crate) key: FileKey,
-    pub(crate) language: Language,
-    pub(crate) diff: Arc<PreparedDiff>,
-    pub(crate) old: Arc<Tree>,
-    pub(crate) new: Arc<Tree>,
-    pub(crate) cancel: Arc<AtomicBool>,
+pub struct SemanticRequest {
+    pub id: u64,
+    pub key: FileKey,
+    pub language: Language,
+    pub diff: Arc<PreparedDiff>,
+    pub old: Arc<Tree>,
+    pub new: Arc<Tree>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 /// A request to highlight the bytes `old` of the old text and `new` of the new text of a chunk.
 #[derive(Debug)]
-pub(crate) struct HighlightRequest {
-    pub(crate) chunk: ChunkKey,
-    pub(crate) trees: Arc<FileTrees>,
-    pub(crate) old: Range<usize>,
-    pub(crate) new: Range<usize>,
+pub struct HighlightRequest {
+    pub chunk: ChunkKey,
+    pub trees: Arc<FileTrees>,
+    pub old: Range<usize>,
+    pub new: Range<usize>,
 }
 
 impl App {
@@ -192,7 +192,7 @@ impl App {
     /// the semantic mode, and to highlight their chunks there. It drops the trees and highlights of the other files,
     /// except those of the last [`KEPT_FILES`] files that the diff pane showed. "Around" is one pane's height above and
     /// below, so that scrolling finds the next rows highlighted.
-    pub(super) fn request_highlights(&mut self) {
+    pub fn request_highlights(&mut self) {
         let height = self.diff_body_height();
         let asked_for = Some(AskedFor {
             document: self.document_key().clone(),
@@ -328,7 +328,7 @@ impl App {
     /// Whether `document` would draw its rows `rows` complete: each with its text, its syntax, and in the semantic mode
     /// the semantic diff of its file, which the notes on a file's header row depend on. A file whose diff failed shows
     /// its error, which is complete.
-    pub(super) fn draws_complete(&self, document: &Document, rows: impl IntoIterator<Item = u32>) -> bool {
+    pub fn draws_complete(&self, document: &Document, rows: impl IntoIterator<Item = u32>) -> bool {
         // The chunk of the previous row, which most rows share, so that only a row of another chunk is looked up.
         let mut previous: Option<(usize, usize, usize, u32)> = None;
 
@@ -378,7 +378,7 @@ impl App {
 
     /// Takes the trees that a worker parsed for the request `id`, unless the app dropped the request, and returns
     /// whether it took them.
-    pub(super) fn parsed(&mut self, key: FileKey, id: u64, result: Result<Arc<FileTrees>, PlainReason>) -> bool {
+    pub fn parsed(&mut self, key: FileKey, id: u64, result: Result<Arc<FileTrees>, PlainReason>) -> bool {
         let Some(syntax) = self.highlighting.files.get_mut(&key) else {
             return false;
         };
@@ -400,7 +400,7 @@ impl App {
 
     /// Takes the semantic diff that a worker computed for the request `id`, unless the app dropped the request, and
     /// returns whether it took it.
-    pub(super) fn semantic_diffed(
+    pub fn semantic_diffed(
         &mut self,
         key: &FileKey,
         id: u64,
@@ -426,7 +426,7 @@ impl App {
 
     /// What the semantic mode shows of the file at `path` with the versions `key`, or `None` if it isn't in the
     /// semantic mode or nothing is known yet of its syntax, as when it is away from the visible rows.
-    pub(crate) fn semantic_status(&self, path: &RepoPath, key: &DiffKey) -> Option<SemanticStatus<'_>> {
+    pub fn semantic_status(&self, path: &RepoPath, key: &DiffKey) -> Option<SemanticStatus<'_>> {
         if self.diff_mode() != DiffMode::Semantic {
             return None;
         }
@@ -451,12 +451,7 @@ impl App {
 
     /// The highlights within the rows of the file at `path`, whose diff of the versions `key` is `text`, in the diff
     /// mode, or `None` for whole lines.
-    pub(crate) fn row_highlights<'a>(
-        &'a self,
-        path: &RepoPath,
-        key: &DiffKey,
-        text: &'a TextDiff,
-    ) -> Option<&'a Highlights> {
+    pub fn row_highlights<'a>(&'a self, path: &RepoPath, key: &DiffKey, text: &'a TextDiff) -> Option<&'a Highlights> {
         match self.diff_mode() {
             DiffMode::Line => None,
             DiffMode::Word => text.words.as_ref(),
@@ -469,7 +464,7 @@ impl App {
 
     /// Why the semantic mode shows the hunk `hunk` of the file at `path` with the versions `key` with the word mode's
     /// highlights, if it does.
-    pub(crate) fn semantic_fallback(&self, path: &RepoPath, key: &DiffKey, hunk: HunkId) -> Option<FallbackReason> {
+    pub fn semantic_fallback(&self, path: &RepoPath, key: &DiffKey, hunk: HunkId) -> Option<FallbackReason> {
         match self.semantic_status(path, key)? {
             SemanticStatus::Ready(semantic) => semantic
                 .fallbacks
@@ -482,7 +477,7 @@ impl App {
 
     /// Takes the highlights of `chunk`, unless the chunk left the rows around the visible ones meanwhile, and returns
     /// whether it took them.
-    pub(super) fn highlighted(&mut self, chunk: ChunkKey, spans: Arc<ChunkSpans>) -> bool {
+    pub fn highlighted(&mut self, chunk: ChunkKey, spans: Arc<ChunkSpans>) -> bool {
         let Some(FileSyntax::Parsed { chunks, .. }) = self.highlighting.files.get_mut(&chunk.file) else {
             return false;
         };
@@ -495,7 +490,7 @@ impl App {
     }
 
     /// The highlights of `chunk`, once they are ready.
-    pub(crate) fn chunk_spans(&self, chunk: &ChunkRef<'_>) -> Option<&ChunkSpans> {
+    pub fn chunk_spans(&self, chunk: &ChunkRef<'_>) -> Option<&ChunkSpans> {
         let FileSyntax::Parsed { chunks, .. } = self.highlighting.file(chunk.path, chunk.versions)? else {
             return None;
         };
@@ -508,7 +503,7 @@ impl App {
 
     /// Why the file at `path` with the versions `key` shows as plain text, if it is in a language that jujuba
     /// highlights.
-    pub(crate) fn plain_reason(&self, path: &RepoPath, key: &DiffKey) -> Option<PlainReason> {
+    pub fn plain_reason(&self, path: &RepoPath, key: &DiffKey) -> Option<PlainReason> {
         match self.highlighting.file(path, key)? {
             FileSyntax::Plain(reason) => *reason,
             FileSyntax::Parsing { .. } | FileSyntax::Parsed { .. } => None,
@@ -684,7 +679,7 @@ impl App {
 }
 
 /// The number of rows of a hunk that the workers highlight together.
-pub(crate) const CHUNK_ROWS: u32 = 32;
+pub const CHUNK_ROWS: u32 = 32;
 
 /// What the app has of the syntax of a file.
 enum FileSyntax {

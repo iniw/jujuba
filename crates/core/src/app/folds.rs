@@ -17,7 +17,7 @@ impl App {
     /// Asks a worker for the carried files of the commits of the stack that jj rewrote changes of the review into,
     /// unless it found or looks for those of the versions that the stack shows already, and drops the carried files of
     /// the commits that no longer have such changes. It runs once the app knows which changes went into the stack.
-    pub(super) fn find_folds(&mut self) {
+    pub fn find_folds(&mut self) {
         let Some(stack) = &self.stack else {
             return;
         };
@@ -77,7 +77,7 @@ impl App {
 
     /// Makes the hunks of the carried files that a worker found count as reviewed, for the commits whose versions the
     /// app still waits for, or reports why the worker couldn't find them.
-    pub(super) fn folds_found(&mut self, found: Vec<FoundFold>) {
+    pub fn folds_found(&mut self, found: Vec<FoundFold>) {
         for FoundFold { change, key, result } in found {
             let Some(fold) = self.folds.get_mut(&change).filter(|fold| fold.key == key) else {
                 continue;
@@ -103,7 +103,7 @@ impl App {
     /// Whether the app still waits for something that decides what reviews the stack's hunks, until which the progress
     /// may still change: the changes that jj rewrote into the stack's commits, their marks, their carried files, or
     /// active combined-mark coverage.
-    pub(super) fn awaits_review(&self) -> bool {
+    pub fn awaits_review(&self) -> bool {
         self.awaits_rewrites
             || self
                 .rewritten
@@ -116,7 +116,7 @@ impl App {
 
 /// The carried files of a commit of the stack, which the app found or looks for.
 #[derive(Debug)]
-pub(crate) struct Fold {
+pub struct Fold {
     /// The version of the commit that the carried files belong to.
     key: FoldKey,
 
@@ -128,33 +128,33 @@ pub(crate) struct Fold {
 /// steps of the fold, and the trees that the stack shows, which differ from the recorded ones after a snapshot of the
 /// working copy.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FoldKey {
+pub struct FoldKey {
     commit: CommitId,
     version: ReviewedCommit,
 }
 
 /// A request to find the carried files of commits of `stack`.
 #[derive(Debug)]
-pub(crate) struct FoldsRequest {
-    pub(crate) stack: jujuba_repo::Stack,
-    pub(crate) folds: Vec<FoldRequest>,
+pub struct FoldsRequest {
+    pub stack: jujuba_repo::Stack,
+    pub folds: Vec<FoldRequest>,
 }
 
 /// A commit of the stack of a [`FoldsRequest`].
 #[derive(Debug)]
-pub(crate) struct FoldRequest {
-    pub(crate) change: ChangeId,
+pub struct FoldRequest {
+    pub change: ChangeId,
 
     /// The index of the commit in the stack.
-    pub(crate) index: usize,
+    pub index: usize,
 
-    pub(crate) key: FoldKey,
+    pub key: FoldKey,
 }
 
 /// The carried files of a commit of a [`FoldRequest`], or why the worker couldn't find them.
 #[derive(Debug)]
 pub struct FoundFold {
-    pub(crate) change: ChangeId,
-    pub(crate) key: FoldKey,
-    pub(crate) result: Result<Vec<CarriedFile>, jujuba_repo::FoldError>,
+    pub change: ChangeId,
+    pub key: FoldKey,
+    pub result: Result<Vec<CarriedFile>, jujuba_repo::FoldError>,
 }

@@ -48,7 +48,7 @@ use crate::{
 /// The place of each kind of list, and what the list panel shows. The mode stack holds the open lists, each with its
 /// list mode. A list that closes loses its anchor, but its place stays here, so it opens again on the same item.
 #[derive(Default)]
-pub(crate) struct Lists {
+pub struct Lists {
     places: [ListPlace; ListKind::COUNT],
 
     /// The kind of the last list that was open, which the list panel shows while no list is open.
@@ -64,9 +64,9 @@ pub(crate) struct Lists {
 
 /// An open list, which the mode stack holds with its kind. The head of its cursor is the place of its kind in
 /// [`Lists`].
-pub(crate) struct OpenList {
+pub struct OpenList {
     /// Identifies this opening of the list so reopening or nesting a list starts a new extend scope.
-    pub(super) id: u64,
+    pub id: u64,
 
     /// The item at the other end of the cursor from the head.
     anchor: ListPlace,
@@ -75,7 +75,7 @@ pub(crate) struct OpenList {
 /// The descriptions and hunks of the stack's tree that aren't reviewed, in review order, as `r` goes through them. They
 /// are kept for each commit, so that a mark or a new diff finds them again in its commit alone.
 #[derive(Default)]
-pub(crate) struct Unreviewed {
+pub struct Unreviewed {
     /// For each commit of the stack, in the order of the stack, the revision of the commit that its items were found
     /// in, and its items.
     commits: Vec<(Revision, Vec<ReviewTarget>)>,
@@ -91,7 +91,7 @@ pub(crate) struct Unreviewed {
 impl Unreviewed {
     /// Finds the items again in the commits of `tree`, whose models are `commits`, that changed since they were last
     /// found, or whose changes are among `marks_changed`, the changes whose marks changed.
-    pub(super) fn update(
+    pub fn update(
         &mut self,
         tree: &Tree<HunkId>,
         commits: &[CommitModel],
@@ -142,12 +142,12 @@ impl Unreviewed {
     }
 
     /// The number of items.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.starts.last().copied().unwrap_or(0)
     }
 
     /// The item at `index`, in review order, with the index of its commit in the stack.
-    pub(crate) fn get(&self, index: usize) -> Option<(usize, &ReviewTarget)> {
+    pub fn get(&self, index: usize) -> Option<(usize, &ReviewTarget)> {
         let order = self.starts.partition_point(|&start| start <= index).checked_sub(1)?;
         let commit = self.commits.len().checked_sub(order + 1)?;
         let (_, items) = &self.commits[commit];
@@ -156,7 +156,7 @@ impl Unreviewed {
     }
 
     /// The items, in review order, each with the index of its commit in the stack.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (usize, &ReviewTarget)> {
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &ReviewTarget)> {
         (self.commits.iter().enumerate().rev())
             .flat_map(|(commit, (_, items))| items.iter().map(move |item| (commit, item)))
     }
@@ -178,7 +178,7 @@ impl Unreviewed {
 
 /// The items of the list of a kind, as the review has them now.
 #[derive(Clone, Copy)]
-pub(crate) enum ListItems<'a> {
+pub enum ListItems<'a> {
     /// The comments, in the order of [`Comments::order`](super::Comments::order).
     Comments(&'a [CommentId]),
 
@@ -228,7 +228,7 @@ impl<'a> ListItems<'a> {
 
 /// The innermost open list: its items and its cursor.
 #[derive(Clone, Copy)]
-pub(crate) struct ListRef<'a> {
+pub struct ListRef<'a> {
     kind: ListKind,
     items: ListItems<'a>,
     anchor: usize,
@@ -236,17 +236,17 @@ pub(crate) struct ListRef<'a> {
 }
 
 impl<'a> ListRef<'a> {
-    pub(crate) fn kind(&self) -> ListKind {
+    pub fn kind(&self) -> ListKind {
         self.kind
     }
 
     /// The item at the head of the cursor, unless the list is empty.
-    pub(crate) fn head(&self) -> Option<ListItem> {
+    pub fn head(&self) -> Option<ListItem> {
         self.items.get(self.head)
     }
 
     /// The indices of the selected items, which are none in a list without items.
-    pub(crate) fn selected_range(&self) -> Range<usize> {
+    pub fn selected_range(&self) -> Range<usize> {
         let len = self.items.len();
         let (first, last) = (self.anchor.min(self.head), self.anchor.max(self.head));
 
@@ -254,14 +254,14 @@ impl<'a> ListRef<'a> {
     }
 
     /// The selected items, in order.
-    pub(crate) fn selected(&self) -> impl Iterator<Item = ListItem> + use<'a> {
+    pub fn selected(&self) -> impl Iterator<Item = ListItem> + use<'a> {
         let items = self.items;
 
         self.selected_range().filter_map(move |index| items.get(index))
     }
 
     /// The selected comments of the comments list, in order, or none in another list.
-    pub(crate) fn selected_comments(&self) -> &'a [CommentId] {
+    pub fn selected_comments(&self) -> &'a [CommentId] {
         match self.items {
             ListItems::Comments(ids) => &ids[self.selected_range()],
             ListItems::Unreviewed(_) | ListItems::Search(_) => &[],
@@ -292,7 +292,7 @@ pub enum ListItem {
 }
 
 impl ListItem {
-    pub(crate) fn comment(&self) -> Option<CommentId> {
+    pub fn comment(&self) -> Option<CommentId> {
         match self {
             Self::Comment(id) => Some(*id),
             Self::Unreviewed { .. } | Self::Match(_) => None,
@@ -312,7 +312,7 @@ pub enum ReviewTarget {
 
 impl ReviewTarget {
     /// The commit of the target.
-    pub(super) fn change(&self) -> &ChangeId {
+    pub fn change(&self) -> &ChangeId {
         match self {
             Self::Description(change) | Self::Hunk(HunkRef { change, .. }) => change,
         }
@@ -339,15 +339,15 @@ impl ReviewTarget {
 /// Where a list is: the key of the item at its head, and its index, which the list goes to when the item is gone. It
 /// outlasts the list's closing and a reload, and the list opens at it again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ListPlace {
-    pub(crate) item: Option<ItemKey>,
-    pub(crate) index: usize,
+pub struct ListPlace {
+    pub item: Option<ItemKey>,
+    pub index: usize,
 }
 
 /// The key of an item, which finds it among the items of a later tree. A match is kept by its place, because a reload
 /// changes the indices of the nodes that a match names.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ItemKey {
+pub enum ItemKey {
     Comment(CommentId),
     Unreviewed(ReviewTarget),
     Match(MatchPlace),
@@ -355,15 +355,15 @@ pub(crate) enum ItemKey {
 
 /// What the list panel shows: the items of a list, the item that the list is on or was left on, and the selected items
 /// while the list is open.
-pub(crate) struct PanelList<'a> {
-    pub(crate) kind: ListKind,
-    pub(crate) items: ListItems<'a>,
+pub struct PanelList<'a> {
+    pub kind: ListKind,
+    pub items: ListItems<'a>,
 
     /// The index of the head's item, or `None` without items.
-    pub(crate) head: Option<usize>,
+    pub head: Option<usize>,
 
     /// The selected items, or `None` while the list is closed.
-    pub(crate) selected: Option<Range<usize>>,
+    pub selected: Option<Range<usize>>,
 }
 
 /// A hunk, by the keys that find it in a tree.
@@ -376,7 +376,7 @@ pub struct HunkRef {
 
 impl App {
     /// The innermost open list, with its items and its cursor.
-    pub(crate) fn list(&self) -> Option<ListRef<'_>> {
+    pub fn list(&self) -> Option<ListRef<'_>> {
         let (kind, list) = self.modes.list()?;
 
         Some(ListRef {
@@ -388,7 +388,7 @@ impl App {
     }
 
     /// Whether the innermost open list lists comments (either the comments list itself or a search of it).
-    pub(super) fn is_comments_list(&self) -> bool {
+    pub fn is_comments_list(&self) -> bool {
         match self.list().map(|list| list.kind()) {
             Some(ListKind::Comments) => true,
             Some(ListKind::Search) => self.searches_comments(),
@@ -398,7 +398,7 @@ impl App {
 
     /// The selected comments of the comments list (or of a search over it), or `None` when another list or pane has
     /// focus.
-    pub(super) fn selected_comments_in_list(&self) -> Option<impl Iterator<Item = CommentId> + '_> {
+    pub fn selected_comments_in_list(&self) -> Option<impl Iterator<Item = CommentId> + '_> {
         let list = self.list()?;
         match list.kind() {
             ListKind::Comments => Some(Either::Left(list.selected_comments().iter().copied())),
@@ -410,7 +410,7 @@ impl App {
     }
 
     /// The items of the list of `kind`.
-    pub(crate) fn list_items(&self, kind: ListKind) -> ListItems<'_> {
+    pub fn list_items(&self, kind: ListKind) -> ListItems<'_> {
         match kind {
             ListKind::Comments => ListItems::Comments(self.comments.order()),
             ListKind::Unreviewed => ListItems::Unreviewed(&self.unreviewed),
@@ -420,7 +420,7 @@ impl App {
 
     /// Sets the selection to the node of the innermost open list's head, as far as the tree has it, carrying any
     /// shown evolution entry according to [`carrying_entry`](Self::carrying_entry).
-    pub(super) fn select_list_head(&mut self) {
+    pub fn select_list_head(&mut self) {
         let Some(selection) = (self.list().and_then(|list| list.head())).and_then(|item| self.item_selection(&item))
         else {
             return;
@@ -432,7 +432,7 @@ impl App {
     /// The selection of `item`: its node, as far as the tree has it, in the full commit. A comment on a range of
     /// several commits selects the range, with the node that it is on there, and a match of a search stays in the range
     /// and the version that the search looks through.
-    pub(super) fn item_selection(&self, item: &ListItem) -> Option<Selection> {
+    pub fn item_selection(&self, item: &ListItem) -> Option<Selection> {
         match self.searched_item(item) {
             ListItem::Match(found) => match self.match_part(found) {
                 Some(part) => self.matches_selection(part),
@@ -448,14 +448,14 @@ impl App {
 
     /// Moves the open list's cursor, as [`go`] describes, and returns what the movement did, or `None` while no list is
     /// open or when the movement means nothing in a list.
-    pub(super) fn go_in_list(&mut self, movement: Movement, wraps: bool) -> Option<Moved> {
+    pub fn go_in_list(&mut self, movement: Movement, wraps: bool) -> Option<Moved> {
         let extending = self.is_extending();
 
         self.change_list(|len, anchor, head| go(len, anchor, head, movement, extending, wraps))?
     }
 
     /// Puts the open list's cursor on every item.
-    pub(super) fn select_all_in_list(&mut self) {
+    pub fn select_all_in_list(&mut self) {
         self.change_list(|len, anchor, head| {
             if let Some(last) = len.checked_sub(1) {
                 (*anchor, *head) = (0, last);
@@ -465,7 +465,7 @@ impl App {
 
     /// The node or the folder of `item` in the stack's tree, or in the search's document for a match, if the tree has
     /// it.
-    pub(crate) fn item_part(&self, item: &ListItem) -> Option<Part<'_, HunkId>> {
+    pub fn item_part(&self, item: &ListItem) -> Option<Part<'_, HunkId>> {
         match item {
             ListItem::Comment(id) => self.comment_item_part(*id),
             ListItem::Unreviewed { commit, target } => self.target_node(*commit, target).map(Part::Node),
@@ -474,7 +474,7 @@ impl App {
     }
 
     /// The key that finds `item` among the items of a later tree.
-    pub(super) fn item_key(&self, item: &ListItem) -> Option<ItemKey> {
+    pub fn item_key(&self, item: &ListItem) -> Option<ItemKey> {
         match item {
             ListItem::Comment(id) => Some(ItemKey::Comment(*id)),
             ListItem::Unreviewed { target, .. } => Some(ItemKey::Unreviewed(target.clone())),
@@ -487,7 +487,7 @@ impl App {
     /// selected items reviewed, the head goes to the first item after the selected ones that stays, and the anchor to
     /// the head. The innermost open list then selects its head's item, and says so when it lost its last item. The
     /// matches of a new query go to the query's destination instead, once they are all known.
-    pub(super) fn carry_lists(&mut self) {
+    pub fn carry_lists(&mut self) {
         for kind in ListKind::iter() {
             let revision = self.items_revision(kind);
             if self.lists.carried[kind as usize].0 == revision
@@ -554,7 +554,7 @@ impl App {
 
     /// The nodes of the open list's items from `distance` before the head to `distance` after it, which a key or two
     /// shows next.
-    pub(super) fn list_nodes_near_head(&self, distance: usize) -> impl Iterator<Item = Node<'_, HunkId>> {
+    pub fn list_nodes_near_head(&self, distance: usize) -> impl Iterator<Item = Node<'_, HunkId>> {
         self.list()
             .into_iter()
             .flat_map(move |list| list.near_head(distance).filter_map(move |index| list.items.get(index)))
@@ -563,7 +563,7 @@ impl App {
 
     /// Opens the list of `kind` at its place, on the item that it was left on, or the nearest one if it is gone, over
     /// the open list, and selects the item's node. An open list of the same kind on top is replaced.
-    pub(super) fn open_list(&mut self, kind: ListKind) {
+    pub fn open_list(&mut self, kind: ListKind) {
         let items = self.list_items(kind);
         let place = &self.lists.places[kind as usize];
         let mut place = self.carried(items, place, place.index);
@@ -589,7 +589,7 @@ impl App {
     /// Leaves the innermost list, and keeps each list's place where the user left it. Over another list, that list
     /// takes the keys and selects the item at its cursor again. Over the tree, the selection stays on the list's item,
     /// as [`GoToItems`](Action::GoToItems) leaves it.
-    pub(super) fn leave_list(&mut self) {
+    pub fn leave_list(&mut self) {
         let Some((left, _)) = self.modes.leave_list() else {
             return;
         };
@@ -614,13 +614,13 @@ impl App {
     }
 
     /// The anchor of the innermost open list's cursor, as a place among its items.
-    pub(super) fn list_anchor(&self) -> Option<&ListPlace> {
+    pub fn list_anchor(&self) -> Option<&ListPlace> {
         self.modes.list().map(|(_, list)| &list.anchor)
     }
 
     /// Moves the anchor of the innermost open list's cursor to `anchor`, a place among its items, or the nearest item,
     /// which selects the items between it and the head.
-    pub(super) fn set_list_anchor(&mut self, anchor: &ListPlace) {
+    pub fn set_list_anchor(&mut self, anchor: &ListPlace) {
         let Some(kind) = self.list().map(|list| list.kind) else {
             return;
         };
@@ -634,7 +634,7 @@ impl App {
 
     /// Makes `place` the place of the search list, and puts the cursor of the search list on it while
     /// that list is the innermost open list, which selects its match.
-    pub(super) fn go_to_search_place(&mut self, place: ListPlace) {
+    pub fn go_to_search_place(&mut self, place: ListPlace) {
         let item = self.list_items(ListKind::Search).get(place.index);
         let Some((ListKind::Search, list)) = self.modes.list_mut() else {
             self.lists.places[ListKind::Search as usize] = place;
@@ -650,7 +650,7 @@ impl App {
 
     /// The fingerprint of what the rows of the list of `kind` show: the list's items and the revisions of everything
     /// that the rows show. The columns of the list panel and a search of the list are made again when it changes.
-    pub(crate) fn rows_fingerprint(&self, kind: ListKind) -> u64 {
+    pub fn rows_fingerprint(&self, kind: ListKind) -> u64 {
         let mut hasher = DefaultHasher::new();
         kind.hash(&mut hasher);
         self.items_revision(kind).hash(&mut hasher);
@@ -663,23 +663,23 @@ impl App {
     }
 
     /// The kind of the list that the list panel shows: the open list's, or else the last list's that was open.
-    pub(crate) fn list_panel_kind(&self) -> ListKind {
+    pub fn list_panel_kind(&self) -> ListKind {
         self.list().map_or(self.lists.shown_kind, |list| list.kind())
     }
 
     /// The place of the list of `kind`, which it opens at next.
-    pub(super) fn list_place(&self, kind: ListKind) -> &ListPlace {
+    pub fn list_place(&self, kind: ListKind) -> &ListPlace {
         &self.lists.places[kind as usize]
     }
 
     /// Makes `place` the place of the list of `kind`, which it opens at next.
-    pub(super) fn set_list_place(&mut self, kind: ListKind, place: ListPlace) {
+    pub fn set_list_place(&mut self, kind: ListKind, place: ListPlace) {
         self.lists.places[kind as usize] = place;
     }
 
     /// The list that the list panel shows: the open list, or else the last list that was open, on the item that it was
     /// left on.
-    pub(crate) fn panel_list(&self) -> PanelList<'_> {
+    pub fn panel_list(&self) -> PanelList<'_> {
         if let Some(list) = self.list() {
             return PanelList {
                 kind: list.kind,
@@ -702,7 +702,7 @@ impl App {
     }
 
     /// Selects the item at `index` of the list that the list panel shows, and opens the list if it is closed.
-    pub(super) fn select_in_list_panel(&mut self, index: usize) {
+    pub fn select_in_list_panel(&mut self, index: usize) {
         if self.list().is_none() {
             self.act(Action::OpenList(self.lists.shown_kind));
         }
@@ -717,7 +717,7 @@ impl App {
 
     /// Moves the open list's head to the item at `index`, and the anchor with it unless extending is active, as `j` and
     /// `k` do.
-    pub(super) fn go_to_in_list(&mut self, index: usize) {
+    pub fn go_to_in_list(&mut self, index: usize) {
         let extending = self.is_extending();
         self.change_list(|len, anchor, head| {
             if let Some(last) = len.checked_sub(1) {
@@ -731,14 +731,14 @@ impl App {
     }
 
     /// The commit of `change`, if the stack has it.
-    pub(crate) fn commit_model(&self, change: &ChangeId) -> Option<&CommitModel> {
+    pub fn commit_model(&self, change: &ChangeId) -> Option<&CommitModel> {
         let index = *self.stack.as_ref()?.indices.get(change)?;
 
         self.stack_document.commits.get(index)
     }
 
     /// The entry of the description of the commit at `commit` of the stack, if the tree has it.
-    pub(super) fn description_node(&self, commit: usize) -> Option<Node<'_, HunkId>> {
+    pub fn description_node(&self, commit: usize) -> Option<Node<'_, HunkId>> {
         (self.stack_document.tree.root().child(commit)?.children())
             .find(|node| matches!(node.key(), Key::Entry(EntryKey::Description(_))))
     }

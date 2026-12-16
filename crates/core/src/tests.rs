@@ -431,17 +431,17 @@ impl TestApp {
     }
 
     /// The pane projection of the stack pane, for header and visible-viewport checks (see the [module docs](self)).
-    pub(crate) fn stack_pane(&self) -> StackPane<'_> {
+    pub fn stack_pane(&self) -> StackPane<'_> {
         StackPane::new(self.state())
     }
 
     /// The pane projection of the files pane, for header and visible-viewport checks (see the [module docs](self)).
-    pub(crate) fn files_pane(&self) -> FilesPane<'_> {
+    pub fn files_pane(&self) -> FilesPane<'_> {
         FilesPane::new(self.state())
     }
 
     /// The pane projection of the diff pane, for header and visible-viewport checks (see the [module docs](self)).
-    pub(crate) fn diff_pane(&self) -> DiffPane<'_> {
+    pub fn diff_pane(&self) -> DiffPane<'_> {
         DiffPane::new(self.state())
     }
 
@@ -457,7 +457,7 @@ impl TestApp {
 
     /// Where the first inline comment with `body` attaches in the currently shown commit of the shown document, if
     /// placed there.
-    pub(crate) fn shown_comment_under(&self, body: &str) -> Option<crate::app::Under> {
+    pub fn shown_comment_under(&self, body: &str) -> Option<crate::app::Under> {
         let state = self.state();
         let (shown_commit, _) = state.shown_commit()?;
         let shown_index = shown_commit.index_in_parent();
@@ -470,7 +470,7 @@ impl TestApp {
     }
 
     /// The hunk index and line text under which the inline comment with `body` attaches in the currently shown commit.
-    pub(crate) fn shown_comment_line(&self, body: &str) -> Option<(usize, &str)> {
+    pub fn shown_comment_line(&self, body: &str) -> Option<(usize, &str)> {
         let crate::app::Under::Line { entry, hunk, line } = self.shown_comment_under(body)? else {
             return None;
         };
@@ -500,7 +500,7 @@ impl TestApp {
     }
 
     /// Whether the files pane currently attaches a comment with `body` to any file or folder in the shown commit.
-    pub(crate) fn files_pane_has_comment(&self, body: &str) -> bool {
+    pub fn files_pane_has_comment(&self, body: &str) -> bool {
         let state = self.state();
         let Some(lines) = crate::app::FilesPaneLines::new(state) else {
             return false;
@@ -516,7 +516,7 @@ impl TestApp {
     }
 
     /// The title of the stack commit under which the stack pane attaches a comment with `body`, if any.
-    pub(crate) fn stack_pane_comment_commit(&self, body: &str) -> Option<&str> {
+    pub fn stack_pane_comment_commit(&self, body: &str) -> Option<&str> {
         let state = self.state();
         let lines = state.stack_pane_lines();
 
@@ -532,7 +532,7 @@ impl TestApp {
     }
 
     /// The comment that the next `cd` deletes, if any.
-    pub(crate) fn next_deleted_comment(&self) -> Option<ShownComment<'_>> {
+    pub fn next_deleted_comment(&self) -> Option<ShownComment<'_>> {
         let id = self.state().next_deleted()?;
 
         self.state().comments().shown(id)
@@ -553,14 +553,14 @@ impl TestApp {
             .filter_map(move |found| SearchTarget::resolve(state, found))
     }
 
-    pub(crate) fn comment_editor(&self) -> Option<&crate::app::CommentEditor> {
+    pub fn comment_editor(&self) -> Option<&crate::app::CommentEditor> {
         match self.state().modes().input() {
             Some(crate::app::OverlayState::Editor(editor)) => Some(editor),
             _ => None,
         }
     }
 
-    pub(crate) fn picker(&self) -> Option<&crate::app::PickerState> {
+    pub fn picker(&self) -> Option<&crate::app::PickerState> {
         match self.state().modes().input() {
             Some(crate::app::OverlayState::Picker(picker)) => Some(picker),
             _ => None,
@@ -577,7 +577,7 @@ impl TestApp {
         }
     }
 
-    pub(crate) fn menu_rows(&self, menu: jujuba_keymap::Menu) -> Vec<jujuba_keymap::MenuRow> {
+    pub fn menu_rows(&self, menu: jujuba_keymap::Menu) -> Vec<jujuba_keymap::MenuRow> {
         let state = self.state();
 
         state
@@ -711,17 +711,17 @@ impl TestApp {
     }
 
     /// Whether the diff pane's shown entries include the commit's description.
-    pub(crate) fn diff_shows_description(&self) -> bool {
+    pub fn diff_shows_description(&self) -> bool {
         self.diff_shows_entry(|model| model.description().map(|_| 0))
     }
 
     /// The commit whose entries are listed: the position's commit, combined range, or evolution version.
-    pub(crate) fn shown_commit(&self) -> Option<&crate::commits::CommitModel> {
+    pub fn shown_commit(&self) -> Option<&crate::commits::CommitModel> {
         self.state().shown_commit().map(|(_, model)| model)
     }
 
     /// The file at `path` in [`shown_commit`](Self::shown_commit), if present.
-    pub(crate) fn shown_file(&self, path: &str) -> Option<&crate::commits::FileModel> {
+    pub fn shown_file(&self, path: &str) -> Option<&crate::commits::FileModel> {
         self.shown_commit()?
             .files()
             .iter()
@@ -729,7 +729,7 @@ impl TestApp {
     }
 
     /// The text of the currently selected diff line, if the selection head is on a loaded diff line.
-    pub(crate) fn selected_line_text(&self) -> Option<&str> {
+    pub fn selected_line_text(&self) -> Option<&str> {
         let state = self.state();
         let line = state.head_node();
         if line.level() != jujuba_outline::Level::Line {
@@ -752,7 +752,7 @@ impl TestApp {
 
     /// All loaded diff rows of the entries currently shown by the diff pane (both file diffs and description
     /// interdiffs), in document order.
-    pub(crate) fn diff_rows(&self) -> Vec<jujuba_diff::Row<'_>> {
+    pub fn diff_rows(&self) -> Vec<jujuba_diff::Row<'_>> {
         let state = self.state();
         let document = state.document();
         match state.document_loading() {
@@ -1169,7 +1169,7 @@ pub struct Pane {
 pub const SIZE: (u16, u16) = (120, 30);
 
 /// Splits a Neovim-style key sequence into individual key tokens (plain characters or `<...>` tokens).
-pub(super) fn split_keys(mut keys: &str) -> impl Iterator<Item = &str> {
+pub fn split_keys(mut keys: &str) -> impl Iterator<Item = &str> {
     std::iter::from_fn(move || {
         let character = keys.chars().next()?;
         let len = if character == '<' {

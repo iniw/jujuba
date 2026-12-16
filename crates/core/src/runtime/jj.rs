@@ -34,7 +34,7 @@ use crate::{
 ///
 /// The diff workers keep reading through the first workspace after a switch, because all workspaces of a repository
 /// share its store.
-pub(super) fn spawn(
+pub fn spawn(
     tasks: &mut JoinSet<()>,
     path: PathBuf,
     config: Config,
@@ -164,7 +164,7 @@ pub(super) fn spawn(
 
 /// What the app asks of the task.
 #[derive(Debug)]
-pub(super) enum Command {
+pub enum Command {
     /// Review the commits of this range: load its stack, and keep it up to date.
     Review(Range),
 

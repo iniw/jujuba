@@ -84,20 +84,8 @@ use crate::{
 
 use self::notice::ShownNotice;
 pub use self::{
-    comment_head::HeadStatus,
-    comments::{ShownComment, TargetId},
-    evolution::EvolutionPlace,
-    lists::{ListItem, ReviewTarget},
-    notice::{Info, Notice, Warning},
-    open::OpenInEditorError,
-    pulse::Pulse,
-    revset::HighlightedRevset,
-    search::{PreviewStatus, SearchCommit, SearchKind, SearchMatch, SearchProgress, SearchTarget},
-    selection::PathStep,
-};
-pub(crate) use self::{
-    comment_head::{HeadCheck, HeadTarget},
-    comments::{CommentedRow, Comments, MAX_INLINE_LINES},
+    comment_head::{HeadCheck, HeadStatus, HeadTarget},
+    comments::{CommentedRow, Comments, MAX_INLINE_LINES, ShownComment, TargetId},
     coverage::{CoverageItem, CoverageRequest, FoundCoverage},
     document::{Document, Window},
     documents::{
@@ -105,12 +93,14 @@ pub(crate) use self::{
         Loading, TraceRequest, trace_combined_files,
     },
     editor::CommentEditor,
-    evolution::{EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
+    evolution::{EvolutionPlace, EvolutionRequest, MAX_EVOLUTION_ENTRIES, origin_label},
     folds::{FoldRequest, FoldsRequest, FoundFold},
     graph::{COMMIT as GRAPH_COMMIT, ELIDED as GRAPH_ELIDED},
     layout::{Item, Layout, Row},
     list_fields::{ListField, ListSearchFields, comment_place, diff_match_place_and_text},
-    lists::PanelList,
+    lists::{ListItem, PanelList, ReviewTarget},
+    notice::{Info, Notice, Warning},
+    open::OpenInEditorError,
     panes::{
         FilesLineRef, FilesPaneCache, FilesPaneLines, Panes, Scrolls, SideScroll, StackLineRef, StackPaneCache,
         StackPaneLines,
@@ -118,12 +108,15 @@ pub(crate) use self::{
     pickers::{MAX_BRANCHES, MAX_PICKER_COMMITS, PickerRow, PickerState, ResolveRequest, Resolving, TypedRevset},
     placement::{CommentPlacements, Under},
     progress::{CommitProgress, ReviewProgress},
+    pulse::Pulse,
     reviewing::Reviewing,
+    revset::HighlightedRevset,
     search::{
-        MAX_MATCHES, MatchText, NodeRef, SearchHistory, SearchPattern, SearchPrompt, SearchRequest, SearchResults,
-        Source, TextMatch, fuzzy_pattern,
+        MAX_MATCHES, MatchText, NodeRef, PreviewStatus, SearchCommit, SearchHistory, SearchKind, SearchMatch,
+        SearchPattern, SearchProgress, SearchPrompt, SearchRequest, SearchResults, SearchTarget, Source, TextMatch,
+        fuzzy_pattern,
     },
-    selection::{CommitRange, Depth, Inside, Keys, Nodes, SavedSelection, Selection},
+    selection::{CommitRange, Depth, Inside, Keys, Nodes, PathStep, SavedSelection, Selection},
     syntax::{
         CHUNK_ROWS, ChunkKey, ChunkRef, ChunkSpans, FileKey, FileTrees, HighlightRequest, NoSemantic, ParseRequest,
         PlainReason, SemanticRequest, SemanticStatus,
@@ -131,7 +124,7 @@ pub(crate) use self::{
 };
 
 /// How many characters of a change ID the app shows, unless its shortest unique prefix is longer.
-pub(crate) const CHANGE_ID_LEN: usize = 4;
+pub const CHANGE_ID_LEN: usize = 4;
 
 mod anchor;
 pub mod availability;
@@ -361,7 +354,7 @@ impl App {
     /// Returns the app, started at `now`, and the effects that start loading the stack of `review_range`.
     /// `new_comment_id` generates the IDs of new comments, and `truecolor` says whether the terminal draws 24-bit
     /// colours.
-    pub(crate) fn new(
+    pub fn new(
         review_range: ReviewRange,
         limits: SizeLimits,
         truecolor: bool,
@@ -448,7 +441,7 @@ impl App {
     ///
     /// Performs no I/O and keeps work constant regardless of stack, commit, file or comment count; any heavy work
     /// leaves as an [`Effect`] for [`crate::runtime::Runtime::perform`].
-    pub(crate) fn update(&mut self, event: Event, now: Now) -> Vec<Effect> {
+    pub fn update(&mut self, event: Event, now: Now) -> Vec<Effect> {
         self.now = now;
         let is_key = matches!(event, Event::Terminal(TerminalEvent::Key(_)));
         let is_input = matches!(event, Event::Terminal(_));
@@ -723,7 +716,7 @@ impl App {
     /// Called once per frame by [`crate::Session::draw`] before [`crate::view::draw`]. Each step here refreshes only
     /// caches whose inputs changed (such as [`ReviewProgress`], [`CommentPlacements`], [`Layout`] and [`syntax`]) so
     /// frame preparation stays constant in the size of the stack and repository.
-    pub(crate) fn prepare_frame(&mut self, area: Rect, now: Now) {
+    pub fn prepare_frame(&mut self, area: Rect, now: Now) {
         self.now = now;
         self.drawn_at = now.instant;
         self.size = area.as_size();
@@ -735,32 +728,32 @@ impl App {
     }
 
     /// The effects that preparing the frame asked for, such as the highlights of the rows that came into view.
-    pub(crate) fn take_effects(&mut self) -> Vec<Effect> {
+    pub fn take_effects(&mut self) -> Vec<Effect> {
         mem::take(&mut self.effects)
     }
 
     /// Whether the state changed since the last frame.
-    pub(crate) fn needs_redraw(&self) -> bool {
+    pub fn needs_redraw(&self) -> bool {
         self.needs_redraw
     }
 
     /// Asks for a frame, because what it shows changed outside the state, such as a pane that an earlier frame kept.
-    pub(crate) fn redraw(&mut self) {
+    pub fn redraw(&mut self) {
         self.needs_redraw = true;
     }
 
     /// Records that a frame showed the current state.
-    pub(crate) fn frame_drawn(&mut self) {
+    pub fn frame_drawn(&mut self) {
         self.needs_redraw = false;
     }
 
     /// The changes of how far the panes are scrolled sideways that the last events asked the view for, in order.
-    pub(crate) fn take_side_scrolls(&mut self) -> Vec<SideScroll> {
+    pub fn take_side_scrolls(&mut self) -> Vec<SideScroll> {
         mem::take(&mut self.side_scrolls)
     }
 
     /// The rows that the diff pane shows of its document for the selection.
-    pub(crate) fn diff_window(&self) -> Window {
+    pub fn diff_window(&self) -> Window {
         match self.scope(&self.selection) {
             Some(scope) => self.window(&self.selection, scope),
             None => self.stack_document.window_of(self.stack_document.tree.root()),
@@ -770,7 +763,7 @@ impl App {
     /// What has the focus border: the overlay that takes the keys, the list panel while a list has them, or else the
     /// pane whose part of the selection the keys move. Every element that draws a border asks it, so exactly one has
     /// the focus.
-    pub(crate) fn focused(&self) -> Focused {
+    pub fn focused(&self) -> Focused {
         match self.modes.focus() {
             Focus::Overlay(overlay) => Focused::Overlay(overlay),
             Focus::List(_) => Focused::Pane(Pane::List),
@@ -780,7 +773,7 @@ impl App {
 
     /// The pane whose part of the selection the keys move: the stack pane for the commits, the files pane for the
     /// entries, and the diff pane for the nodes under them.
-    pub(crate) fn focus_pane(&self) -> Pane {
+    pub fn focus_pane(&self) -> Pane {
         match self.selection.depth() {
             Depth::Stack => Pane::Stack,
             Depth::Files => Pane::Files,
@@ -789,19 +782,19 @@ impl App {
     }
 
     /// The document that the files and diff panes show: the one that the selection names, or else the stack's.
-    pub(crate) fn document(&self) -> &Document {
+    pub fn document(&self) -> &Document {
         self.scope(&self.selection)
             .map_or(&self.stack_document, |scope| scope.document)
     }
 
     /// Which document the files and diff panes show, as [`document`](Self::document) finds it.
-    pub(crate) fn document_key(&self) -> &DocumentKey {
+    pub fn document_key(&self) -> &DocumentKey {
         self.scope(&self.selection)
             .map_or(&DocumentKey::Stack, |scope| scope.key())
     }
 
     /// The split mode that the diff pane has room to show.
-    pub(crate) fn diff_layout_mode(&self) -> SplitMode {
+    pub fn diff_layout_mode(&self) -> SplitMode {
         match self.view_options.split {
             SplitMode::Auto if self.panes().body(Pane::Diff).width < MIN_SPLIT_WIDTH => SplitMode::Inline,
             mode => mode,
@@ -809,31 +802,31 @@ impl App {
     }
 
     /// The revision of the stack's document, which changes whenever any commit or file diff in the stack changes.
-    pub(crate) fn stack_document_revision(&self) -> Revision {
+    pub fn stack_document_revision(&self) -> Revision {
         self.stack_document.revision()
     }
 
     /// The commits of the stack under review, newest first.
-    pub(crate) fn commits(&self) -> &[CommitModel] {
+    pub fn commits(&self) -> &[CommitModel] {
         &self.stack_document.commits
     }
 
     /// The commit of the stack whose change is `change`, if the stack has it.
-    pub(crate) fn stack_commit(&self, change: &ChangeId) -> Option<&CommitModel> {
+    pub fn stack_commit(&self, change: &ChangeId) -> Option<&CommitModel> {
         self.stack_document.commits.get(self.stack.as_ref()?.index_of(change)?)
     }
 
     /// The range under review as the stack pane's header names it, with its revsets highlighted.
-    pub(crate) fn range_spans(&self) -> Option<&HighlightedRevset> {
+    pub fn range_spans(&self) -> Option<&HighlightedRevset> {
         self.range_spans.as_ref().map(|(_, spans)| spans)
     }
 
     /// The time of the event that the app handled last, or of the frame that it prepares.
-    pub(crate) fn now(&self) -> Now {
+    pub fn now(&self) -> Now {
         self.now
     }
 
-    pub(crate) fn limits(&self) -> SizeLimits {
+    pub fn limits(&self) -> SizeLimits {
         self.limits
     }
 
@@ -847,27 +840,27 @@ impl App {
         self.extending == Some(self.active_scope())
     }
 
-    pub(crate) fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState> {
+    pub fn modes(&self) -> &ModeStack<lists::OpenList, OverlayState> {
         &self.modes
     }
 
-    pub(crate) fn comments(&self) -> &Comments {
+    pub fn comments(&self) -> &Comments {
         &self.comments
     }
 
     /// The diff mode that the user chose.
-    pub(crate) fn diff_mode(&self) -> DiffMode {
+    pub fn diff_mode(&self) -> DiffMode {
         self.view_options.diff_mode
     }
 
-    pub(crate) fn progress(&self) -> &ReviewProgress {
+    pub fn progress(&self) -> &ReviewProgress {
         &self.progress
     }
 
     /// The progress of the commit at `commit` of the document that the files and diff panes show: of a commit of
     /// the stack or of a selection of several commits, or none for an interdiff, whose files belong to no commit of the
     /// stack.
-    pub(crate) fn document_progress(&self, commit: usize) -> Option<&progress::CommitProgress> {
+    pub fn document_progress(&self, commit: usize) -> Option<&progress::CommitProgress> {
         match self.scope(&self.selection).and_then(|scope| scope.listed) {
             None => self.progress.commit(commit),
             Some(listed) => listed.progress(),
@@ -879,27 +872,27 @@ impl App {
     }
 
     /// The height of the diff pane's body.
-    pub(super) fn diff_body_height(&self) -> u32 {
+    pub fn diff_body_height(&self) -> u32 {
         u32::from(self.panes().body(Pane::Diff).height)
     }
 
-    pub(crate) fn area(&self) -> Rect {
+    pub fn area(&self) -> Rect {
         Rect::from((Position::ORIGIN, self.size))
     }
 
     /// The cells of the graph of the stack pane on the row of the commit at `commit`, of the commits followed by the
     /// base, with the commit's own cell as [`graph::COMMIT`].
-    pub(crate) fn graph_line(&self, commit: usize) -> &str {
+    pub fn graph_line(&self, commit: usize) -> &str {
         self.stack.as_ref().map_or("", |stack| stack.graph.line(commit))
     }
 
     /// The cells of the graph's edges that go on below the row of the commit at `commit`.
-    pub(crate) fn graph_continuation(&self, commit: usize) -> &str {
+    pub fn graph_continuation(&self, commit: usize) -> &str {
         self.stack.as_ref().map_or("", |stack| stack.graph.continuation(commit))
     }
 
     /// The base commits that the stack pane shows below the review range.
-    pub(crate) fn shown_base(&self) -> &[jujuba_repo::CommitMetadata] {
+    pub fn shown_base(&self) -> &[jujuba_repo::CommitMetadata] {
         self.stack
             .as_ref()
             .filter(|stack| stack.shows_base)
@@ -907,7 +900,7 @@ impl App {
     }
 
     /// The error of the last load of the stack, while the panes show the stack of an earlier load.
-    pub(crate) fn reload_error(&self) -> Option<ErrorChain<'_>> {
+    pub fn reload_error(&self) -> Option<ErrorChain<'_>> {
         self.load_error
             .as_ref()
             .filter(|_| self.stack.is_some())
@@ -915,7 +908,7 @@ impl App {
     }
 
     /// The errors that last until their cause goes away: a store that failed to open, or a task that stopped.
-    pub(crate) fn lasting_errors(&self) -> impl Iterator<Item = String> + '_ {
+    pub fn lasting_errors(&self) -> impl Iterator<Item = String> + '_ {
         let store = (self.store == StoreState::Unavailable).then(|| "The review isn't saved".to_owned());
         let task = self
             .task_failure
@@ -926,7 +919,7 @@ impl App {
     }
 
     /// The error to show instead of the review, if the review can't be shown.
-    pub(crate) fn blocking_error(&self) -> Option<&dyn std::error::Error> {
+    pub fn blocking_error(&self) -> Option<&dyn std::error::Error> {
         match &self.workspace {
             WorkspaceState::Unavailable(error) => Some(error),
             WorkspaceState::Opening | WorkspaceState::Open { .. } if self.stack.is_none() => {
@@ -937,14 +930,14 @@ impl App {
     }
 
     /// The name of the workspace under review, once it is open.
-    pub(crate) fn workspace_name(&self) -> Option<&str> {
+    pub fn workspace_name(&self) -> Option<&str> {
         match &self.workspace {
             WorkspaceState::Open { workspace } => Some(workspace),
             WorkspaceState::Opening | WorkspaceState::Unavailable(_) => None,
         }
     }
 
-    pub(crate) fn is_loading(&self) -> bool {
+    pub fn is_loading(&self) -> bool {
         self.stack.is_none() && self.blocking_error().is_none() && self.task_failure.is_none()
     }
 
@@ -1100,7 +1093,7 @@ impl App {
         })
     }
 
-    pub(super) fn combined_entry_is_pending(&self, model: &CommitModel, first: usize, entry_index: usize) -> bool {
+    pub fn combined_entry_is_pending(&self, model: &CommitModel, first: usize, entry_index: usize) -> bool {
         let combined_pending = model
             .files()
             .get(entry_index)
@@ -1209,12 +1202,12 @@ impl App {
     }
 
     /// Locks the selection's anchor on the active scope so that movements extend its range.
-    pub(super) fn start_extending(&mut self) {
+    pub fn start_extending(&mut self) {
         self.extending = Some(self.active_scope());
     }
 
     /// Unlocks the selection's anchor, keeping the range selected.
-    pub(super) fn stop_extending(&mut self) {
+    pub fn stop_extending(&mut self) {
         self.extending = None;
     }
 
@@ -1501,17 +1494,17 @@ impl App {
 /// The time of an event or a frame, which the host reads from the clock once and passes in, so that the app and the
 /// view never read the clock themselves.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Now {
+pub struct Now {
     /// The time for durations, such as how long the diff pane has waited.
-    pub(crate) instant: Instant,
+    pub instant: Instant,
 
     /// The time of day, for the dates that the panes show relative to it.
-    pub(crate) timestamp: jiff::Timestamp,
+    pub timestamp: jiff::Timestamp,
 }
 
 impl Now {
     /// Reads the system's clock.
-    pub(crate) fn read() -> Self {
+    pub fn read() -> Self {
         Self {
             instant: Instant::now(),
             timestamp: jiff::Timestamp::now(),
@@ -1522,7 +1515,7 @@ impl Now {
 /// Work that [`App::update`] and [`App::prepare_frame`] ask the runtime to do. The runtime sends the results back as
 /// [`Event`]s.
 #[derive(Debug)]
-pub(crate) enum Effect {
+pub enum Effect {
     /// Review the commits of this range: load its stack, and keep it up to date.
     Review(jujuba_repo::Range),
 
@@ -1615,23 +1608,23 @@ pub(crate) enum Effect {
 /// A request to prepare the diff of the versions `key` of the file at `path`, in the commit at index `commit` of the
 /// stack, which decides when the workers get to it.
 #[derive(Debug)]
-pub(crate) struct DiffRequest {
-    pub(crate) key: DiffKey,
-    pub(crate) path: RepoPath,
-    pub(crate) commit: usize,
+pub struct DiffRequest {
+    pub key: DiffKey,
+    pub path: RepoPath,
+    pub commit: usize,
 }
 
 /// A request to find the comments with `anchors` in the version `version` of their text, which the worker reads.
 #[derive(Debug)]
-pub(crate) struct LocateRequest {
-    pub(crate) kind: TextKind,
-    pub(crate) version: TextVersion,
-    pub(crate) anchors: Vec<(TargetId, Anchor)>,
+pub struct LocateRequest {
+    pub kind: TextKind,
+    pub version: TextVersion,
+    pub anchors: Vec<(TargetId, Anchor)>,
 }
 
 /// What a text is, which tells where the text of an anchor's version is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum TextKind {
+pub enum TextKind {
     /// A commit's description, whose version is its text.
     Description,
 
@@ -1642,19 +1635,19 @@ pub(crate) enum TextKind {
 /// A request to find which of the changes `changes` jj rewrote into the commits of `stack`, the stack of
 /// `generation`.
 #[derive(Debug)]
-pub(crate) struct RewritesRequest {
-    pub(crate) generation: u64,
-    pub(crate) stack: Stack,
-    pub(crate) changes: Arc<HashSet<ChangeId>>,
+pub struct RewritesRequest {
+    pub generation: u64,
+    pub stack: Stack,
+    pub changes: Arc<HashSet<ChangeId>>,
 }
 
 /// A request to find the files that moved between the commits of `commits`, the second of which is at `index` of
 /// `stack`.
 #[derive(Debug)]
-pub(crate) struct MovedFilesRequest {
-    pub(crate) stack: Stack,
-    pub(crate) commits: CommitPair,
-    pub(crate) index: usize,
+pub struct MovedFilesRequest {
+    pub stack: Stack,
+    pub commits: CommitPair,
+    pub index: usize,
 }
 
 /// A commit that comments were written on, `from`, and a commit of a stack, `to`, between which files may have moved.
@@ -1670,7 +1663,7 @@ pub struct CommitPair {
 
 /// What the app changed with a worker's result.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Taken {
+pub enum Taken {
     /// Nothing, because the app dropped the result's request.
     Dropped,
 
@@ -1923,7 +1916,7 @@ pub enum Pane {
 }
 
 /// The state of an open text input, which the mode stack holds.
-pub(crate) enum OverlayState {
+pub enum OverlayState {
     Editor(Box<CommentEditor>),
 
     Search(Box<SearchPrompt>),
@@ -1998,11 +1991,11 @@ impl fmt::Display for ErrorChain<'_> {
 
 /// The IDs of the requests to the workers, by which the app tells the result of a request from those of earlier ones.
 #[derive(Default)]
-pub(crate) struct RequestIds(u64);
+pub struct RequestIds(u64);
 
 impl RequestIds {
     /// Returns the ID of a new request.
-    pub(crate) fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         let id = self.0;
         self.0 += 1;
 
@@ -2012,7 +2005,7 @@ impl RequestIds {
 
 /// Whether the store holds the review.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StoreState {
+pub enum StoreState {
     /// The store is opening, so the review isn't loaded yet.
     Opening,
 
@@ -2024,7 +2017,7 @@ pub(crate) enum StoreState {
 
 /// The narrowest diff pane, in columns, that shows the hunks side by side, with two sides of a gutter and 40 columns
 /// of text each.
-pub(crate) const MIN_SPLIT_WIDTH: u16 = 100;
+pub const MIN_SPLIT_WIDTH: u16 = 100;
 
 /// The scope whose selection's anchor is locked while extending: a pane of the tree, or an open list identified by its
 /// opening ID so reopening or nesting a list is a distinct scope.

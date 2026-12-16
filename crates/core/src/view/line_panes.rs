@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Draws the stack pane in `area`, and returns the furthest column it can scroll to horizontally.
-pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
+pub fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
     if area.is_empty() {
         return 0;
     }
@@ -129,7 +129,7 @@ pub(super) fn draw_stack(app: &App, frame: &mut Frame, area: Rect, column: u16) 
 }
 
 /// Draws the files pane in `area`, and returns the furthest column it can scroll to horizontally.
-pub(super) fn draw_files(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
+pub fn draw_files(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
     if area.is_empty() {
         return 0;
     }

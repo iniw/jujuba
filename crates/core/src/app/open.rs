@@ -54,7 +54,7 @@ pub enum OpenInEditorError {
 
 /// A selection to locate in the file on disk.
 #[derive(Debug)]
-pub(crate) struct OpenRequest {
+pub struct OpenRequest {
     path: PathBuf,
     target: OpenTarget,
 }
@@ -72,7 +72,7 @@ enum OpenTarget {
 
 impl OpenRequest {
     /// Resolves the selection to a file and line in the working copy.
-    pub(crate) fn locate(self) -> Result<(PathBuf, LineNumber), OpenInEditorError> {
+    pub fn locate(self) -> Result<(PathBuf, LineNumber), OpenInEditorError> {
         let metadata = fs::metadata(&self.path).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => OpenInEditorError::MissingFile,
             _ => OpenInEditorError::Read(error),
@@ -141,7 +141,7 @@ impl OpenRequest {
 }
 
 impl App {
-    pub(super) fn open_in_editor(&mut self) {
+    pub fn open_in_editor(&mut self) {
         if let Some(input) = self.modes.input_mut() {
             let suffix = match input {
                 OverlayState::Editor(_) => ".md",
@@ -174,7 +174,7 @@ impl App {
         }
     }
 
-    pub(super) fn text_edited(&mut self, id: u64, result: Result<String, EditorError>) {
+    pub fn text_edited(&mut self, id: u64, result: Result<String, EditorError>) {
         if self.pending_text_edit != Some(id) {
             return;
         }
@@ -205,7 +205,7 @@ impl App {
         self.input_changed();
     }
 
-    pub(super) fn open_checked(&mut self, result: Result<(PathBuf, LineNumber), OpenInEditorError>) {
+    pub fn open_checked(&mut self, result: Result<(PathBuf, LineNumber), OpenInEditorError>) {
         match result {
             Ok((path, line)) => {
                 self.stop_extending();

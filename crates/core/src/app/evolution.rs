@@ -33,7 +33,7 @@ use crate::app::{
 
 /// The evolutions that the app keeps, as the module describes.
 #[derive(Default)]
-pub(crate) struct Evolutions {
+pub struct Evolutions {
     listed: Vec<Evolution>,
 
     /// The commit that the selection rests on, and when the app can prefetch its evolution.
@@ -46,12 +46,12 @@ pub(crate) struct Evolutions {
 
 impl Evolutions {
     /// The evolution of the commit of `change`, if the app keeps it.
-    pub(crate) fn get(&self, change: &ChangeId) -> Option<&Evolution> {
+    pub fn get(&self, change: &ChangeId) -> Option<&Evolution> {
         self.listed.iter().find(|evolution| evolution.change == *change)
     }
 
     /// Passes the newest entry's interdiff to the first document request for it in this stack.
-    pub(super) fn entry_files(&mut self, change: &ChangeId, id: &EntryId, generation: u64) -> Option<FilesSource> {
+    pub fn entry_files(&mut self, change: &ChangeId, id: &EntryId, generation: u64) -> Option<FilesSource> {
         let evolution = self.listed.iter_mut().find(|evolution| evolution.change == *change)?;
         let index = *evolution.entry_indices.get(id)?;
         if index == 0
@@ -66,12 +66,12 @@ impl Evolutions {
 }
 
 /// The evolution of a commit.
-pub(crate) struct Evolution {
-    pub(crate) change: ChangeId,
+pub struct Evolution {
+    pub change: ChangeId,
 
     /// The entries, newest first, once a worker listed them. A listing again keeps them until it ends. A failed listing
     /// leaves an empty list of entries.
-    pub(crate) entries: Option<Arc<[EvolutionEntry]>>,
+    pub entries: Option<Arc<[EvolutionEntry]>>,
 
     /// The interdiff received with the current listing, until a document asks for the newest entry's files.
     newest_interdiff: Option<Interdiff>,
@@ -97,7 +97,7 @@ pub(crate) struct Evolution {
 
 impl Evolution {
     /// The index and the entry with the identity `id`, if the listed entries have it.
-    pub(crate) fn entry(&self, id: &EntryId) -> Option<(usize, &EvolutionEntry)> {
+    pub fn entry(&self, id: &EntryId) -> Option<(usize, &EvolutionEntry)> {
         let index = *self.entry_indices.get(id)?;
 
         Some((index, &self.entries.as_ref()?[index]))
@@ -111,7 +111,7 @@ impl Evolution {
 
 /// A version that the panes go to once a worker lists the evolution of its commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Awaited {
+pub enum Awaited {
     /// The newest entry, which [`OlderVersion`](jujuba_keymap::Action::OlderVersion) shows first.
     Newest,
 
@@ -121,7 +121,7 @@ pub(crate) enum Awaited {
 
 /// Where a key that walks the evolution entries of the selected commit goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WalkTarget {
+pub enum WalkTarget {
     /// To the entry at this index of the commit's evolution, or to the full commit for `None`.
     To(Option<usize>),
 
@@ -159,25 +159,25 @@ pub enum EvolutionPlace {
 
 /// A request to list the evolution of the commit at `index` of `stack`.
 #[derive(Debug)]
-pub(crate) struct EvolutionRequest {
-    pub(crate) id: u64,
-    pub(crate) stack: Stack,
-    pub(crate) index: usize,
+pub struct EvolutionRequest {
+    pub id: u64,
+    pub stack: Stack,
+    pub index: usize,
 
     /// The version of the change that the user last reviewed, whose change to the current version comes first, if it
     /// differs.
-    pub(crate) reviewed: Option<ReviewedCommit>,
+    pub reviewed: Option<ReviewedCommit>,
 }
 
 impl App {
     /// Prefetches the evolution as soon as startup selects the first unreviewed commit.
-    pub(super) fn prefetch_startup_evolution(&mut self) {
+    pub fn prefetch_startup_evolution(&mut self) {
         self.evolutions.resting = one_commit(&self.selection).map(|change| (change.clone(), self.now.instant));
     }
 
     /// Keeps the evolutions that the module names, and asks a worker for those that the app doesn't have, or has for
     /// another stack or reviewed version, once the marks of their changes are loaded.
-    pub(super) fn update_evolutions(&mut self) {
+    pub fn update_evolutions(&mut self) {
         let one = |selection: &Selection| one_commit(selection).cloned();
         // A version that the panes await is only shown while they show the full commit.
         let selected = one(&self.selection).filter(|_| self.selection.entry().is_none());
@@ -272,7 +272,7 @@ impl App {
     /// review, and its document moves with it. The selection then goes to the version that it awaits, if any. The
     /// documents of the versions whose interdiffs changed list their files again. An evolution that is empty or failed
     /// says so while the app shows it.
-    pub(super) fn evolution_listed(&mut self, id: u64, result: Result<ListedEvolution, EvolutionError>) -> Taken {
+    pub fn evolution_listed(&mut self, id: u64, result: Result<ListedEvolution, EvolutionError>) -> Taken {
         let Some(index) = self
             .evolutions
             .listed
@@ -397,7 +397,7 @@ impl App {
 
     /// Whether the statusline says that an evolution is loading: the app shows the evolution and has waited for its
     /// first listing for longer than [`LOADING_DELAY`].
-    pub(crate) fn waits_for_evolution(&self) -> bool {
+    pub fn waits_for_evolution(&self) -> bool {
         self.evolutions.listed.iter().any(|evolution| {
             evolution.entries.is_none()
                 && evolution
@@ -409,7 +409,7 @@ impl App {
 
     /// Whether the statusline started to say that an evolution is loading after `since`, as
     /// [`waits_for_evolution`](Self::waits_for_evolution) finds it.
-    pub(super) fn evolution_turned_loading(&self, since: Instant) -> bool {
+    pub fn evolution_turned_loading(&self, since: Instant) -> bool {
         self.evolutions.listed.iter().any(|evolution| {
             evolution.entries.is_none()
                 && evolution.listing.is_some_and(|(_, started)| {
@@ -422,7 +422,7 @@ impl App {
     }
 
     /// The place of the version that the panes show, while they show one.
-    pub(crate) fn shown_evolution_place(&self) -> Option<EvolutionPlace> {
+    pub fn shown_evolution_place(&self) -> Option<EvolutionPlace> {
         let (change, version) = self.selected_entry()?;
         let Some((evolution, entries)) = self.listed_evolution(change) else {
             return Some(EvolutionPlace::Unlisted);
@@ -444,7 +444,7 @@ impl App {
     }
 
     /// The evolution entry of the version that the panes show, once a worker listed the entries.
-    pub(crate) fn shown_evolution_entry(&self) -> Option<&EvolutionEntry> {
+    pub fn shown_evolution_entry(&self) -> Option<&EvolutionEntry> {
         let (change, entry) = self.selected_entry()?;
         let (_, entry) = self.evolutions.get(change)?.entry(entry)?;
 
@@ -466,7 +466,7 @@ impl App {
 
     /// Whether the keys that walk the versions of a commit apply, and if not, why: they are blocked only when multiple
     /// commits are selected.
-    pub(super) fn entries_availability(&self) -> Result<(), Unavailability> {
+    pub fn entries_availability(&self) -> Result<(), Unavailability> {
         if self.selection.commits().is_some_and(|commits| !commits.is_one()) {
             return Err(Unavailability::VersionsNeedOneCommit);
         }
@@ -477,7 +477,7 @@ impl App {
     /// Where [`OlderVersion`](jujuba_keymap::Action::OlderVersion) goes: from the full commit to the newest entry, which is
     /// the change since the review if there is one, and from an entry to the next older one, skipping the newest
     /// version where it duplicates the change since the review. `None` at the oldest entry.
-    pub(super) fn older_entry(&self) -> Option<WalkTarget> {
+    pub fn older_entry(&self) -> Option<WalkTarget> {
         let change = one_commit(&self.selection)?;
         let version = self.selection.entry();
         let Some((evolution, entries)) = self.listed_evolution(change) else {
@@ -500,7 +500,7 @@ impl App {
     /// Where [`NewerVersion`](jujuba_keymap::Action::NewerVersion) goes: from an entry to the next newer one, as
     /// [`older_entry`](Self::older_entry) walks back, and from the newest entry to the full commit. `None` on the
     /// full commit.
-    pub(super) fn newer_entry(&self) -> Option<WalkTarget> {
+    pub fn newer_entry(&self) -> Option<WalkTarget> {
         let change = one_commit(&self.selection)?;
         let version = self.selection.entry()?;
         if *version == EntryId::SinceReview {
@@ -519,7 +519,7 @@ impl App {
 
     /// Where [`ReviewedVersion`](jujuba_keymap::Action::ReviewedVersion) goes: to the entry that the change since the review
     /// starts from.
-    pub(super) fn reviewed_version(&self) -> Option<WalkTarget> {
+    pub fn reviewed_version(&self) -> Option<WalkTarget> {
         let change = one_commit(&self.selection)?;
         let Some((evolution, _)) = self.listed_evolution(change) else {
             return Some(WalkTarget::Await(Awaited::Base));
@@ -534,7 +534,7 @@ impl App {
 
     /// Shows the version that `walk` goes to, as a key that walks the versions found it. The selection keeps its parts
     /// inside the commit, whose keys find them in the version's document.
-    pub(super) fn walk_entries(&mut self, walk: Option<WalkTarget>) {
+    pub fn walk_entries(&mut self, walk: Option<WalkTarget>) {
         let Some(change) = one_commit(&self.selection).cloned() else {
             return;
         };
@@ -551,7 +551,7 @@ impl App {
     }
 
     /// Shows the full commit instead of a version of it, or one that the panes await.
-    pub(super) fn show_full_commit(&mut self) {
+    pub fn show_full_commit(&mut self) {
         if self.selection.entry().is_some() || self.evolutions.awaited.is_some() {
             self.stop_extending();
         }
@@ -560,7 +560,7 @@ impl App {
     }
 
     /// Drops any evolution entry awaited by an earlier version key.
-    pub(super) fn clear_awaited_evolution(&mut self) {
+    pub fn clear_awaited_evolution(&mut self) {
         self.evolutions.awaited = None;
     }
 
@@ -569,7 +569,7 @@ impl App {
     /// stays where that commit has one, and the version that the change since the review starts from becomes that of
     /// the other commit, which it awaits while the other commit's evolution isn't listed. Any other version belongs to
     /// its commit, so the other commit shows in full.
-    pub(super) fn carrying_entry(&mut self, to: Selection) -> Selection {
+    pub fn carrying_entry(&mut self, to: Selection) -> Selection {
         let (Some(from), Some(change)) = (one_commit(&self.selection), one_commit(&to)) else {
             return to;
         };
@@ -638,7 +638,7 @@ fn one_commit(selection: &Selection) -> Option<&ChangeId> {
 }
 
 /// What created `entry`, as the panes name it: jj's operation, jujuba's snapshot, or the change since the review.
-pub(crate) fn origin_label(entry: &EvolutionEntry) -> &str {
+pub fn origin_label(entry: &EvolutionEntry) -> &str {
     match &entry.origin {
         Origin::Operation(description) => description,
         Origin::Snapshot => "snapshot",
@@ -648,7 +648,7 @@ pub(crate) fn origin_label(entry: &EvolutionEntry) -> &str {
 }
 
 /// The most entries that a listing of an evolution holds, which keeps the walk of jj's operations short.
-pub(crate) const MAX_EVOLUTION_ENTRIES: usize = 100;
+pub const MAX_EVOLUTION_ENTRIES: usize = 100;
 
 /// Whether `new`, an entry of a later listing of the same evolution as `old`, shows the same interdiff: a recorded
 /// commit's interdiff never changes, and a snapshot's only with a new snapshot. The change since the review is listed

@@ -14,7 +14,7 @@ impl App {
     /// placeholder, a progress that waits for a diff, for marks or for carried files, a row without its highlights, the
     /// matches of a search for texts that changed, or comments and marks that wait for a worker to find where they
     /// show. A failed diff shows its error, which is complete.
-    pub(crate) fn panes_draw_complete(&self) -> bool {
+    pub fn panes_draw_complete(&self) -> bool {
         if self.blocking_error().is_some() {
             return true;
         }

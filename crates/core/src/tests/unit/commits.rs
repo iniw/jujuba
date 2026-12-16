@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Returns a modified file at `path` whose diff from `old` to `new` is ready.
-pub(crate) fn file(path: &str, old: &[u8], new: &[u8]) -> FileModel {
+pub fn file(path: &str, old: &[u8], new: &[u8]) -> FileModel {
     let limits = SizeLimits::default();
     let (old, new) = (content_of(old, limits), content_of(new, limits));
     let version = |content| Version {

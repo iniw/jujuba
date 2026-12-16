@@ -9,7 +9,7 @@ use crate::app::{Pane, SideScroll};
 
 /// The first column of text that each pane shows, and how far each pane could scroll in the last frame that drew it.
 #[derive(Default)]
-pub(crate) struct SideScrolls {
+pub struct SideScrolls {
     columns: [u16; 4],
 
     /// The furthest column that each pane could scroll to in the last frame that drew it.
@@ -18,12 +18,12 @@ pub(crate) struct SideScrolls {
 
 impl SideScrolls {
     /// The first column of text that `pane` shows.
-    pub(super) fn column(&self, pane: Pane) -> u16 {
+    pub fn column(&self, pane: Pane) -> u16 {
         self.columns[pane as usize]
     }
 
     /// Does what `scroll` asks for. A pane scrolls no further than the text of the rows that its last frame showed.
-    pub(crate) fn apply(&mut self, scroll: SideScroll) {
+    pub fn apply(&mut self, scroll: SideScroll) {
         match scroll {
             SideScroll::By { pane, columns } => {
                 let column = &mut self.columns[pane as usize];
@@ -34,7 +34,7 @@ impl SideScrolls {
     }
 
     /// Records the furthest column that `pane` can scroll to, as the frame being drawn measured it.
-    pub(super) fn set_limit(&mut self, pane: Pane, limit: u16) {
+    pub fn set_limit(&mut self, pane: Pane, limit: u16) {
         self.limits[pane as usize] = limit;
     }
 }

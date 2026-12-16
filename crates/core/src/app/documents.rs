@@ -47,25 +47,25 @@ use crate::{
 
 /// The documents that a worker lists.
 #[derive(Default)]
-pub(crate) struct Documents {
+pub struct Documents {
     listed: Vec<ListedDocument>,
     revision: Revision,
 }
 
 impl Documents {
     /// The documents, with what the worker listed of them.
-    pub(super) fn listed(&self) -> &[ListedDocument] {
+    pub fn listed(&self) -> &[ListedDocument] {
         &self.listed
     }
 
     /// Bumps whenever a combined document finishes listing or receives a diff.
-    pub(super) fn revision(&self) -> Revision {
+    pub fn revision(&self) -> Revision {
         self.revision
     }
 
     /// The cached progress of a listed combined document whose model, stack progress, and combined marks revisions
     /// match `(model_revision, stack_progress, combined_marks)`.
-    pub(super) fn combined_progress(
+    pub fn combined_progress(
         &self,
         model_revision: Revision,
         stack_progress: Revision,
@@ -78,12 +78,12 @@ impl Documents {
     }
 
     /// The document of `key`, if the app holds it.
-    pub(super) fn get(&self, key: &DocumentKey) -> Option<&ListedDocument> {
+    pub fn get(&self, key: &DocumentKey) -> Option<&ListedDocument> {
         self.listed.iter().find(|listed| listed.key == *key)
     }
 
     /// The document of the evolution entry `entry` of the commit of `change`, if the app holds it.
-    pub(crate) fn entry(&self, change: &ChangeId, entry: &EntryId) -> Option<&ListedDocument> {
+    pub fn entry(&self, change: &ChangeId, entry: &EntryId) -> Option<&ListedDocument> {
         self.listed.iter().find(|listed| {
             matches!(&listed.key, DocumentKey::Entry { change: other, entry: version }
                 if other == change && version == entry)
@@ -92,10 +92,10 @@ impl Documents {
 }
 
 /// A document that a worker lists the files of.
-pub(crate) struct ListedDocument {
-    pub(crate) key: DocumentKey,
-    pub(crate) document: Document,
-    pub(crate) loading: Loading,
+pub struct ListedDocument {
+    pub key: DocumentKey,
+    pub document: Document,
+    pub loading: Loading,
 
     /// The progress of a range of several commits, with the revisions of the model, the stack's progress, and the
     /// combined marks that it counts.
@@ -104,14 +104,14 @@ pub(crate) struct ListedDocument {
 
 impl ListedDocument {
     /// The progress of the range of several commits that the document shows.
-    pub(crate) fn progress(&self) -> Option<&CommitProgress> {
+    pub fn progress(&self) -> Option<&CommitProgress> {
         self.progress.as_ref().map(|(_, _, _, progress)| progress)
     }
 }
 
 /// Which document the files and diff panes show for a selection.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum DocumentKey {
+pub enum DocumentKey {
     Stack,
 
     /// The interdiff of the evolution entry `entry` of the commit of `change`, its change against the entry before it.
@@ -126,14 +126,14 @@ pub(crate) enum DocumentKey {
 
 /// The indices of a range's commits and the generation of the stack they belong to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct CombinedRange {
+pub struct CombinedRange {
     generation: u64,
-    pub(super) first: usize,
-    pub(super) last: usize,
+    pub first: usize,
+    pub last: usize,
 }
 
 /// Whether a worker listed the files of a document.
-pub(crate) enum Loading {
+pub enum Loading {
     /// A worker lists the files for the request `request`. The request holds a weak reference to `_waiting`, whose
     /// only strong reference is here, so the worker skips the request once the app no longer waits for it: when it
     /// drops the document or asks again.
@@ -164,7 +164,7 @@ pub struct ListedCombined {
 
 impl ListedCombined {
     /// Traces the per-commit files of `range` in `stack` that compose `files`, including cancelled-out files.
-    pub(crate) fn new(stack: &Stack, range: RangeInclusive<usize>, files: Vec<ChangedFile>) -> Self {
+    pub fn new(stack: &Stack, range: RangeInclusive<usize>, files: Vec<ChangedFile>) -> Self {
         let entries = trace_combined_files(stack.commits(), range, &files);
         Self { files, entries }
     }
@@ -174,17 +174,17 @@ impl ListedCombined {
 #[derive(Debug)]
 pub struct ListedInterdiff {
     /// The entry's description.
-    pub(crate) description: String,
+    pub description: String,
 
     /// The lines of the entry's description: the diff against the description before the entry, if it changed.
-    pub(crate) description_lines: DescriptionLines,
+    pub description_lines: DescriptionLines,
 
-    pub(crate) files: Vec<ChangedFile>,
+    pub files: Vec<ChangedFile>,
 }
 
 impl ListedInterdiff {
     /// What `interdiff` changed, with the diff of its description within `limits`.
-    pub(crate) fn new(interdiff: jujuba_repo::Interdiff, limits: SizeLimits) -> Self {
+    pub fn new(interdiff: jujuba_repo::Interdiff, limits: SizeLimits) -> Self {
         Self {
             description_lines: DescriptionLines::change(&interdiff.old_description, &interdiff.description, limits),
             description: interdiff.description,
@@ -195,19 +195,19 @@ impl ListedInterdiff {
 
 /// A request to list the files of a document at the operation of `stack`.
 #[derive(Debug)]
-pub(crate) struct FilesRequest {
-    pub(crate) id: u64,
-    pub(crate) stack: Stack,
-    pub(crate) files: FilesSource,
+pub struct FilesRequest {
+    pub id: u64,
+    pub stack: Stack,
+    pub files: FilesSource,
 
     /// Whether the app still waits for the files, which it does while the token of the document's
     /// [`Loading::Listing`] isn't dropped.
-    pub(crate) waited_for: Weak<()>,
+    pub waited_for: Weak<()>,
 }
 
 /// Which files a document shows.
 #[derive(Debug)]
-pub(crate) enum FilesSource {
+pub enum FilesSource {
     /// Those that the commits at these indices of the stack change together, for their combined diff.
     Combined(RangeInclusive<usize>),
 
@@ -221,25 +221,25 @@ pub(crate) enum FilesSource {
 /// A request to trace the commits that changed each hunk of a file of a range of several commits, through the diffs of
 /// the file in the range and in each of its sources, as [`DiffShape::hunk_commits`] describes.
 #[derive(Debug)]
-pub(crate) struct TraceRequest {
+pub struct TraceRequest {
     /// The file's path in the range, which finds the file when the result arrives.
-    pub(crate) path: RepoPath,
+    pub path: RepoPath,
 
     /// The versions of the diffs, as [`CombinedFile::versions`] gives them, which tell whether the result still fits
     /// the file.
-    pub(crate) versions: Vec<DiffKey>,
+    pub versions: Vec<DiffKey>,
 
     /// The diff of the file in the range.
-    pub(crate) diff: Arc<DiffShape>,
+    pub diff: Arc<DiffShape>,
 
     /// The diffs of the file in its commit files, newest first.
-    pub(crate) commit_diffs: Vec<Arc<DiffShape>>,
+    pub commit_diffs: Vec<Arc<DiffShape>>,
 }
 
 impl App {
     /// Whether `key` is the document that `selection` names: the stack's for one commit, the interdiff of the evolution
     /// entry that it names of its commit, or the combined document of its range of several commits.
-    pub(super) fn names(&self, selection: &Selection, key: &DocumentKey) -> bool {
+    pub fn names(&self, selection: &Selection, key: &DocumentKey) -> bool {
         let (Some(stack), Some(commits)) = (&self.stack, selection.commits()) else {
             return false;
         };
@@ -259,7 +259,7 @@ impl App {
     }
 
     /// The key of the document that `selection` names, as [`names`](Self::names) finds it.
-    pub(super) fn key_of(&self, selection: &Selection) -> Option<DocumentKey> {
+    pub fn key_of(&self, selection: &Selection) -> Option<DocumentKey> {
         let stack = self.stack.as_ref()?;
         let indices = selection.commits()?.indices(stack);
         if let Some(entry) = selection.entry() {
@@ -282,7 +282,7 @@ impl App {
     /// Asks for the documents that the selection names, and for those that the next keys may need, unless the app
     /// holds them. It then drops the other documents, after it turns the parts of the selection that their trees hold
     /// into keys.
-    pub(super) fn update_documents(&mut self) {
+    pub fn update_documents(&mut self) {
         self.update_evolutions();
         let prefetched = self.prefetched_entries().collect_vec();
         let is_wanted = |app: &Self, key: &DocumentKey| app.names(&app.selection, key) || prefetched.contains(key);
@@ -314,7 +314,7 @@ impl App {
     /// Lists the files of the combined document again at a new stack, for the selection's range in the new stack, from
     /// `old`, the key that the selection named before. The app drops a combined document whose range now has fewer
     /// than two commits, and the interdiffs of a commit that the new stack lacks.
-    pub(super) fn list_documents_again(&mut self, old: Option<DocumentKey>) {
+    pub fn list_documents_again(&mut self, old: Option<DocumentKey>) {
         let new = self.key_of(&self.selection);
         let listed = std::mem::take(&mut self.documents.listed);
 
@@ -348,7 +348,7 @@ impl App {
     /// Lists the files of an evolution entry of the commit of `change` again, because its interdiff changed: the entry
     /// was `old` and is now `entry`. The document of `old` becomes that of `entry` and keeps what it shows until the
     /// files arrive. If the app already holds a document of `entry`, it drops the document of `old` instead.
-    pub(super) fn list_entry_again(&mut self, change: &ChangeId, old: &EntryId, entry: &EntryId) {
+    pub fn list_entry_again(&mut self, change: &ChangeId, old: &EntryId, entry: &EntryId) {
         let Some(operation) = self.stack.as_ref().map(|stack| stack.stack.clone()) else {
             return;
         };
@@ -379,7 +379,7 @@ impl App {
     /// asks the workers for their diffs, and returns what it changed: the document that the panes show, or one that
     /// they may show next. The files keep the diffs that the document has for their versions. The next refresh carries
     /// the selection to the new tree and keeps the diff pane's rows where they were.
-    pub(super) fn files_listed(&mut self, id: u64, result: Result<ListedFiles, BackendError>) -> Taken {
+    pub fn files_listed(&mut self, id: u64, result: Result<ListedFiles, BackendError>) -> Taken {
         let Some(index) = (self.documents.listed.iter())
             .position(|listed| matches!(listed.loading, Loading::Listing { request, .. } if request == id))
         else {
@@ -500,7 +500,7 @@ impl App {
     }
 
     /// Gives the files of the documents with the versions `key` their diff.
-    pub(super) fn documents_diffed(&mut self, key: &DiffKey, result: &Result<Arc<PreparedDiff>, Arc<DiffError>>) {
+    pub fn documents_diffed(&mut self, key: &DiffKey, result: &Result<Arc<PreparedDiff>, Arc<DiffError>>) {
         let mut combined_changed = false;
         for listed in &mut self.documents.listed {
             let before = listed.document.commits.first().map(CommitModel::revision);
@@ -520,7 +520,7 @@ impl App {
     /// when it, the stack's progress, or combined marks changed, and returns whether it rebuilt a tree. Only the
     /// documents of ranges show comments and progress, because the files of an interdiff belong to no commit of the
     /// stack.
-    pub(super) fn refresh_documents(&mut self) -> bool {
+    pub fn refresh_documents(&mut self) -> bool {
         let split = self.diff_layout_mode();
         let stack_progress = self.progress.revision();
         let combined_marks = self.combined_marks_revision;
@@ -563,7 +563,7 @@ impl App {
     /// file), asks a worker to trace the commits that changed each of its hunks, once the file's diff and the diffs of
     /// its commit files are ready. A file that one commit changes needs no tracing, because that commit changed all of
     /// its hunks.
-    pub(super) fn trace_hunks(&mut self) {
+    pub fn trace_hunks(&mut self) {
         let commits = &self.stack_document.commits;
         let commit_file_diff = |first: usize, commit_file: &CommitFile| {
             let commit = commits.get(first + commit_file.commit)?;
@@ -629,7 +629,7 @@ impl App {
 
     /// Gives `hunks`, the commits that changed each hunk of the file at `path`, to each combined document whose file at
     /// `path` waits for the trace of the diffs `versions`. Returns whether a document took them.
-    pub(super) fn hunks_traced(&mut self, path: &RepoPath, versions: &[DiffKey], hunks: Vec<Vec<usize>>) -> bool {
+    pub fn hunks_traced(&mut self, path: &RepoPath, versions: &[DiffKey], hunks: Vec<Vec<usize>>) -> bool {
         let hunks: Arc<[Vec<usize>]> = hunks.into();
         let mut taken = false;
         for listed in &mut self.documents.listed {
@@ -653,14 +653,14 @@ impl App {
     }
 
     /// The listed document that the panes show an evolution entry of a commit in, if they show one.
-    pub(crate) fn interdiff(&self) -> Option<&ListedDocument> {
+    pub fn interdiff(&self) -> Option<&ListedDocument> {
         self.scope(&self.selection)?
             .listed
             .filter(|listed| matches!(listed.key, DocumentKey::Entry { .. }))
     }
 
     /// Whether a worker listed the files of the document that the panes show, if a worker lists them.
-    pub(crate) fn document_loading(&self) -> Option<&Loading> {
+    pub fn document_loading(&self) -> Option<&Loading> {
         Some(&self.scope(&self.selection)?.listed?.loading)
     }
 
@@ -764,20 +764,20 @@ impl App {
 
 /// One file in a combined diff over a stack range, in path order with unique paths.
 #[derive(Debug)]
-pub(crate) struct CombinedEntry {
-    pub(crate) path: RepoPath,
-    pub(crate) kind: CombinedEntryKind,
+pub struct CombinedEntry {
+    pub path: RepoPath,
+    pub kind: CombinedEntryKind,
 
     /// Per-commit files covered by this combined entry, ordered by `(commit, path)`.
-    pub(crate) commit_files: Vec<CommitFile>,
+    pub commit_files: Vec<CommitFile>,
 
     /// How review marks for this combined entry are read and written.
-    pub(crate) mark_key: Option<CombinedMarkKey>,
+    pub mark_key: Option<CombinedMarkKey>,
 }
 
 /// Whether a [`CombinedEntry`] appears in `Stack::diff` or had its changes cancel out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CombinedEntryKind {
+pub enum CombinedEntryKind {
     /// File present in `net_files` at this index.
     Net(usize),
 
@@ -790,7 +790,7 @@ pub(crate) enum CombinedEntryKind {
 ///
 /// Walks the commit parent DAG from `stack_commits` rather than a linear index cutoff so diamond merges, renames
 /// followed by deletion, rename-away + recreate, cross-commit copies, and overwritten paths are all traced accurately.
-pub(crate) fn trace_combined_files(
+pub fn trace_combined_files(
     stack_commits: &[Arc<jujuba_repo::Commit>],
     range: RangeInclusive<usize>,
     net_files: &[ChangedFile],

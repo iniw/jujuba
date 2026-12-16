@@ -20,7 +20,7 @@ use crate::{
 
 /// The visual row layouts of the commits of a document, with the row where each starts.
 #[derive(Default)]
-pub(crate) struct Layout {
+pub struct Layout {
     commits: Vec<CommitLayout>,
 
     /// How the hunks arrange the old and new lines.
@@ -37,7 +37,7 @@ impl Layout {
     /// Lays out the commits whose model, comments, or split mode changed since the last layout, keeping the others,
     /// placing comments according to `placements` and arranging hunks according to `split`. Returns whether a layout
     /// or commit order changed.
-    pub(crate) fn update(
+    pub fn update(
         &mut self,
         commits: &[CommitModel],
         placements: &CommentPlacements,
@@ -109,17 +109,17 @@ impl Layout {
     }
 
     /// Whether the hunks of `file` show side by side, as [`FileModel::splits`] decides.
-    pub(crate) fn splits(&self, file: &FileModel) -> bool {
+    pub fn splits(&self, file: &FileModel) -> bool {
         file.splits(self.split)
     }
 
     /// The number of rows of the document.
-    pub(crate) fn height(&self) -> u32 {
+    pub fn height(&self) -> u32 {
         self.tops.last().copied().unwrap_or(0)
     }
 
     /// What the row `row` shows, if the document has that row.
-    pub(crate) fn row(&self, row: u32) -> Option<Row> {
+    pub fn row(&self, row: u32) -> Option<Row> {
         let commit = self.tops.partition_point(|&top| top <= row).checked_sub(1)?;
         let layout = self.commits.get(commit)?;
         let row = row - self.tops[commit];
@@ -138,7 +138,7 @@ impl Layout {
 
     /// The rows of `entry`, an entry of the tree, after the row that starts it, which the diff pane leaves out while it
     /// shows the entry alone, as its header names the entry.
-    pub(crate) fn rows_after_start(&self, entry: Node<'_, HunkId>) -> Range<u32> {
+    pub fn rows_after_start(&self, entry: Node<'_, HunkId>) -> Range<u32> {
         let rows = self.rows_of(entry);
         // The row that starts an entry is one row high.
         (rows.start + 1).min(rows.end)..rows.end
@@ -146,7 +146,7 @@ impl Layout {
 
     /// The rows that show `node`: a commit with its description and files, an entry with its hunks, a hunk with its
     /// header, if it has one, and its rows, or the row of a line or of a token.
-    pub(crate) fn rows_of(&self, node: Node<'_, HunkId>) -> Range<u32> {
+    pub fn rows_of(&self, node: Node<'_, HunkId>) -> Range<u32> {
         let rows = || {
             let commit = node.ancestor(Level::Commit)?.index_in_parent();
             let layout = self.commits.get(commit)?;
@@ -182,7 +182,7 @@ impl Layout {
 
     /// The lines on the left and on the right of the row at `row` of the rows of the hunk at `hunk` of the file at
     /// `file` of the commit at `commit`. Inline, both are the line at that index.
-    pub(crate) fn lines_of_row(&self, commit: usize, file: usize, hunk: usize, row: u32) -> [Option<u32>; 2] {
+    pub fn lines_of_row(&self, commit: usize, file: usize, hunk: usize, row: u32) -> [Option<u32>; 2] {
         let lines = self.commits.get(commit).and_then(|layout| {
             let entry = layout.file_entry(file);
             let hunk = layout.hunks.get(layout.entries.get(entry)?.hunks.start + hunk)?;
@@ -195,12 +195,12 @@ impl Layout {
     }
 
     /// The layout of the commit at `index`.
-    pub(crate) fn commit(&self, index: usize) -> Option<&CommitLayout> {
+    pub fn commit(&self, index: usize) -> Option<&CommitLayout> {
         self.commits.get(index)
     }
 
     /// The rows of the comment in `slot` of `commit`, if laid out.
-    pub(crate) fn comment_rows(&self, commit: usize, slot: usize) -> Option<Range<u32>> {
+    pub fn comment_rows(&self, commit: usize, slot: usize) -> Option<Range<u32>> {
         let layout = self.commits.get(commit)?;
         let &item = layout.comment_items.get(slot)?;
         let rows = layout.rows(item..item + 1);
@@ -212,7 +212,7 @@ impl Layout {
 
 /// The layout of one commit.
 #[derive(Default)]
-pub(crate) struct CommitLayout {
+pub struct CommitLayout {
     change: ChangeId,
 
     /// The revisions of the commit and its comments, and the split mode of the layout.
@@ -246,7 +246,7 @@ pub(crate) struct CommitLayout {
 
 impl CommitLayout {
     /// The index among the commit's entries of the file at `file` of its files, which come after its description.
-    pub(crate) fn file_entry(&self, file: usize) -> usize {
+    pub fn file_entry(&self, file: usize) -> usize {
         self.first_file + file
     }
 
@@ -614,7 +614,7 @@ fn comment_lines(comments: Option<&Comments>, id: TargetId) -> u32 {
 
 /// One item of the diff pane, which takes one or more rows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Item {
+pub enum Item {
     /// The header of the commit's description.
     DescriptionHeader,
 
@@ -670,10 +670,10 @@ impl Item {
 }
 
 /// What a row of the document shows: the row at `offset` of `item`, in the commit at `commit`.
-pub(crate) struct Row {
-    pub(crate) commit: usize,
-    pub(crate) item: Item,
-    pub(crate) offset: u32,
+pub struct Row {
+    pub commit: usize,
+    pub item: Item,
+    pub offset: u32,
 }
 
 /// The items of an entry and its hunks.

@@ -24,18 +24,18 @@ use crate::{
 /// here: from the left, the stack pane with the list panel under it, the files pane and the diff pane, and the
 /// statusline at the bottom.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Panes {
+pub struct Panes {
     stack: Rect,
     list: Rect,
     files: Rect,
     diff: Rect,
-    pub(crate) statusline: Rect,
+    pub statusline: Rect,
 }
 
 impl Panes {
     /// The panes on a screen of `area`. The diff pane takes the width that the stack and files panes leave, and at
     /// least half of the screen's width, so that it has room to show the hunks side by side.
-    pub(crate) fn new(area: Rect) -> Self {
+    pub fn new(area: Rect) -> Self {
         let [main, statusline] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 
         let (stack, files) = (STACK_PANE_WIDTH.of(main.width), FILES_PANE_WIDTH.of(main.width));
@@ -73,7 +73,7 @@ impl Panes {
     }
 
     /// The area of `pane`, with its border.
-    pub(crate) fn area(&self, pane: Pane) -> Rect {
+    pub fn area(&self, pane: Pane) -> Rect {
         match pane {
             Pane::Stack => self.stack,
             Pane::List => self.list,
@@ -83,12 +83,12 @@ impl Panes {
     }
 
     /// The area of `pane` inside its border.
-    pub(crate) fn body(&self, pane: Pane) -> Rect {
+    pub fn body(&self, pane: Pane) -> Rect {
         Block::bordered().inner(self.area(pane))
     }
 
     /// The pane whose area holds `position`, if any.
-    pub(crate) fn at(&self, position: Position) -> Option<Pane> {
+    pub fn at(&self, position: Position) -> Option<Pane> {
         [Pane::Stack, Pane::List, Pane::Files, Pane::Diff]
             .into_iter()
             .find(|&pane| self.area(pane).contains(position))
@@ -132,7 +132,7 @@ const LIST_PANEL_HEIGHT_SHARE: u16 = 3;
 
 /// The first line of each pane. The Diff pane counts its lines from the start of its window.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Scrolls {
+pub struct Scrolls {
     stack: u32,
     list: u32,
     files: u32,
@@ -140,12 +140,12 @@ pub(crate) struct Scrolls {
 
     /// Whether view mode scrolled a pane since the selection last changed, so that the panes keep their scrolls
     /// wherever the selection is.
-    pub(super) free: bool,
+    pub free: bool,
 }
 
 impl Scrolls {
     /// The first line that `pane` shows.
-    pub(crate) fn first(&self, pane: Pane) -> u32 {
+    pub fn first(&self, pane: Pane) -> u32 {
         match pane {
             Pane::Stack => self.stack,
             Pane::List => self.list,
@@ -154,7 +154,7 @@ impl Scrolls {
         }
     }
 
-    pub(super) fn first_mut(&mut self, pane: Pane) -> &mut u32 {
+    pub fn first_mut(&mut self, pane: Pane) -> &mut u32 {
         match pane {
             Pane::Stack => &mut self.stack,
             Pane::List => &mut self.list,
@@ -167,7 +167,7 @@ impl Scrolls {
 /// A change of how far a pane is scrolled sideways, which the app asks the view for. How far a pane is scrolled
 /// sideways is the view's own state, because nothing that the app does depends on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SideScroll {
+pub enum SideScroll {
     /// Scroll `pane` by `columns`, to the right for a positive number, as far as its text goes.
     By { pane: Pane, columns: i16 },
 
@@ -176,15 +176,15 @@ pub(crate) enum SideScroll {
 }
 
 /// What a pane shows of a selection, in the pane's lines.
-pub(crate) struct PaneSelection {
+pub struct PaneSelection {
     /// The number of lines of the pane.
-    pub(crate) count: u32,
+    pub count: u32,
 
     /// The lines from the selection's first to its last.
-    pub(crate) selected: Range<u32>,
+    pub selected: Range<u32>,
 
     /// The lines of the selection's head.
-    pub(crate) head: Range<u32>,
+    pub head: Range<u32>,
 }
 
 impl PaneSelection {
@@ -194,7 +194,7 @@ impl PaneSelection {
     /// shows its head that way, and a head that doesn't fit shows from its start, with the margin above it. The head is
     /// the row of the range's head commit in the stack pane, the row of the list's head item in the list panel, the row
     /// that holds the position in the files pane, and the rows of the position in the diff pane.
-    pub(crate) fn follow(&self, first: u32, height: u32) -> u32 {
+    pub fn follow(&self, first: u32, height: u32) -> u32 {
         let margin = SCROLLOFF.min(height / 4);
         let showing = |lines: &Range<u32>| {
             let room = height.checked_sub(lines.end - lines.start)?;
@@ -228,8 +228,8 @@ impl PaneSelection {
 /// The lines of the stack pane: a row per commit, then per commit of the base, with the comments on commits under the
 /// row of the oldest commit of their range.
 #[derive(Clone, Default)]
-pub(crate) struct StackPaneLines {
-    pub(crate) lines: Vec<StackLineRef>,
+pub struct StackPaneLines {
+    pub lines: Vec<StackLineRef>,
     commit_lines: Vec<usize>,
     comment_lines: HashMap<CommentId, usize>,
 }
@@ -263,12 +263,12 @@ impl StackPaneLines {
     }
 
     /// The line of the row of the commit at `commit`.
-    pub(crate) fn line_of(&self, commit: usize) -> usize {
+    pub fn line_of(&self, commit: usize) -> usize {
         self.commit_lines.get(commit).copied().unwrap_or(self.lines.len())
     }
 
     /// The commit of the row at `line`, or of the row that the comment at `line` shows under.
-    pub(crate) fn commit(&self, line: usize) -> Option<usize> {
+    pub fn commit(&self, line: usize) -> Option<usize> {
         match *self.lines.get(line)? {
             StackLineRef::Commit(commit) | StackLineRef::Comment { commit, .. } => Some(commit),
         }
@@ -277,7 +277,7 @@ impl StackPaneLines {
 
 /// A line of the stack pane.
 #[derive(Clone, Copy)]
-pub(crate) enum StackLineRef {
+pub enum StackLineRef {
     /// The row of the commit at this index of the commits, followed by those of the base.
     Commit(usize),
 
@@ -287,9 +287,9 @@ pub(crate) enum StackLineRef {
 
 /// The lines of the files pane: the rows of the entries of the position's commit, as the folds show them, with a
 /// separator between the description and the files, and the comments on folders and files under their rows.
-pub(crate) struct FilesPaneLines<'a> {
-    pub(crate) commit: Node<'a, HunkId>,
-    pub(crate) model: &'a CommitModel,
+pub struct FilesPaneLines<'a> {
+    pub commit: Node<'a, HunkId>,
+    pub model: &'a CommitModel,
     tree: &'a Tree<HunkId>,
     rows: Cow<'a, FileRows>,
 
@@ -305,7 +305,7 @@ impl<'a> FilesPaneLines<'a> {
     /// The lines of the files pane, with the lines of the position and the selection, which the app keeps from its
     /// last [`App::update_files_pane`] while what they show is the same, and else finds in time in proportion to the
     /// number of rows.
-    pub(crate) fn new(app: &'a App) -> Option<Self> {
+    pub fn new(app: &'a App) -> Option<Self> {
         let (commit, model) = app.shown_commit()?;
         let tree = &app.document().tree;
         let cache = &app.files_pane;
@@ -333,22 +333,22 @@ impl<'a> FilesPaneLines<'a> {
         })
     }
 
-    pub(crate) fn count(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.rows.lines.len()
     }
 
     /// The line of the row that holds the position, or `None` while the position is on the commit or above it.
-    pub(crate) fn position(&self) -> Option<usize> {
+    pub fn position(&self) -> Option<usize> {
         self.position
     }
 
     /// The line at `index`.
-    pub(crate) fn line(&self, index: usize) -> FilesLineRef {
+    pub fn line(&self, index: usize) -> FilesLineRef {
         self.rows.lines[index]
     }
 
     /// The row that `line` shows, or that the comment at `line` shows under, or `None` for the separator.
-    pub(crate) fn row(&self, line: usize) -> Option<Part<'a, HunkId>> {
+    pub fn row(&self, line: usize) -> Option<Part<'a, HunkId>> {
         let mut line = *self.rows.lines.get(line)?;
 
         if let FilesLineRef::Comment { owner, .. } = line {
@@ -363,7 +363,7 @@ impl<'a> FilesPaneLines<'a> {
 
 /// A line of the files pane.
 #[derive(Clone, Copy)]
-pub(crate) enum FilesLineRef {
+pub enum FilesLineRef {
     /// A row: an entry, or a folder.
     Row(PartId),
 
@@ -377,7 +377,7 @@ pub(crate) enum FilesLineRef {
 /// The lines of the stack pane as the app built them last, which it builds again only when what they show changes: the
 /// stack, or the comments or their order.
 #[derive(Default)]
-pub(crate) struct StackPaneCache {
+pub struct StackPaneCache {
     /// What the lines show, as [`App::stack_pane_shows`] takes it, or `None` before the first build.
     shows: Option<StackPaneShows>,
     lines: StackPaneLines,
@@ -389,7 +389,7 @@ type StackPaneShows = (Option<u64>, Revision, Revision);
 /// The lines of the files pane as the app built them last, which it builds again only when what they show changes:
 /// the commit, whose node changes with the tree, the folds, or the comments.
 #[derive(Default)]
-pub(crate) struct FilesPaneCache {
+pub struct FilesPaneCache {
     commit: Option<NodeId>,
     folds: Folds,
     comments: Option<Revision>,
@@ -506,7 +506,7 @@ impl FilesPaneCache {
 impl App {
     /// The commit whose entries are listed, with its model: the commit of the position in the document that the files
     /// and diff panes show, or the document's first commit while the position is above the commits.
-    pub(crate) fn shown_commit(&self) -> Option<(Node<'_, HunkId>, &CommitModel)> {
+    pub fn shown_commit(&self) -> Option<(Node<'_, HunkId>, &CommitModel)> {
         let document = self.document();
         let commit = self
             .position()
@@ -519,7 +519,7 @@ impl App {
 
     /// The lines of the stack pane, which the app keeps from its last [`App::update_stack_pane`] while what they show
     /// is the same, and else builds in time in proportion to the number of commits.
-    pub(crate) fn stack_pane_lines(&self) -> Cow<'_, StackPaneLines> {
+    pub fn stack_pane_lines(&self) -> Cow<'_, StackPaneLines> {
         match self.stack_pane.shows == Some(self.stack_pane_shows()) {
             true => Cow::Borrowed(&self.stack_pane.lines),
             false => Cow::Owned(StackPaneLines::new(self)),
@@ -527,7 +527,7 @@ impl App {
     }
 
     /// Builds the lines of the stack pane again if what they show changed since it last built them.
-    pub(super) fn update_stack_pane(&mut self) {
+    pub fn update_stack_pane(&mut self) {
         let shows = self.stack_pane_shows();
 
         if self.stack_pane.shows != Some(shows) {
@@ -550,7 +550,7 @@ impl App {
 
     /// Builds the lines of the files pane again if what they show changed since it last built them, and finds the
     /// lines of the position and the selection again if they or the lines changed.
-    pub(super) fn update_files_pane(&mut self) {
+    pub fn update_files_pane(&mut self) {
         let Some((commit, model)) = self.shown_commit() else {
             return;
         };
@@ -604,7 +604,7 @@ impl App {
 
     /// The pane that view mode scrolls: the list panel while a list is open, and else the pane whose part of the
     /// selection the keys move.
-    pub(super) fn scrolled_pane(&self) -> Pane {
+    pub fn scrolled_pane(&self) -> Pane {
         match self.list() {
             Some(_) => Pane::List,
             None => self.focus_pane(),
@@ -613,7 +613,7 @@ impl App {
 
     /// The lines of `pane`'s body, counted from its top, that show the pane's part of the selection, within the
     /// `height` lines that the body shows, or `None` when the pane shows none of it.
-    pub(crate) fn selected_lines(&self, pane: Pane, height: u32) -> Option<Range<u32>> {
+    pub fn selected_lines(&self, pane: Pane, height: u32) -> Option<Range<u32>> {
         let selected = self.pane_selection(pane)?.selected;
         let first = self.scrolls.first(pane);
         let shown = |line: u32| line.clamp(first, first + height) - first;
@@ -624,7 +624,7 @@ impl App {
     /// What the diff pane shows of `selection` in `window`, the rows that it shows of `scope`'s document: the rows of
     /// the selection's deepest found part, from its anchor to its head, also while the keys move a part above it.
     /// Without such a part, it is the whole window. The comment at the cursor of the comments list counts as the head.
-    pub(crate) fn diff_selection(&self, selection: &Selection, scope: Scope<'_>, window: &Window) -> PaneSelection {
+    pub fn diff_selection(&self, selection: &Selection, scope: Scope<'_>, window: &Window) -> PaneSelection {
         let (tree, layout) = (&scope.document.tree, &scope.document.layout);
         let rows_of = |part: Part<'_, HunkId>| match part {
             Part::Node(node) => layout.rows_of(node),
@@ -660,7 +660,7 @@ impl App {
     /// Scrolls each pane by the follow rule, [`PaneSelection::follow`], unless view mode scrolled the panes since the
     /// selection last changed: then each keeps its scroll, as far as its lines go. Each pane follows its own part of
     /// the selection and the position, and none reads which pane has the focus, so moving the focus scrolls no pane.
-    pub(super) fn place_panes(&mut self) {
+    pub fn place_panes(&mut self) {
         self.update_stack_pane();
         self.update_files_pane();
         let panes = self.panes();
@@ -685,7 +685,7 @@ impl App {
 
     /// Scrolls the pane with the focus so that the selection's head shows where `alignment` says, as far as the pane's
     /// lines go, and leaves the scroll free.
-    pub(super) fn align(&mut self, alignment: Alignment) {
+    pub fn align(&mut self, alignment: Alignment) {
         let pane = self.scrolled_pane();
         let height = u32::from(self.panes().body(pane).height);
         let Some(PaneSelection { count, head, .. }) = self.pane_selection(pane) else {
@@ -703,7 +703,7 @@ impl App {
 
     /// Scrolls the pane with the focus by `lines`, down for a positive number, as far as its lines go, without moving
     /// the selection, which may leave the view.
-    pub(super) fn scroll(&mut self, lines: i32) {
+    pub fn scroll(&mut self, lines: i32) {
         let pane = self.scrolled_pane();
         let height = u32::from(self.panes().body(pane).height);
         let Some(PaneSelection { count, .. }) = self.pane_selection(pane) else {
@@ -719,7 +719,7 @@ impl App {
     /// lines, so that it stays on its screen line: to what the pane shows there after the scroll, as a click there
     /// finds it, at the selection's level. Where the pane can't scroll as far, the head still moves, as far as the
     /// pane's first or last line. In extend mode, the move extends the selection, or the open list's cursor.
-    pub(super) fn move_half_page(&mut self, direction: VerticalDirection) {
+    pub fn move_half_page(&mut self, direction: VerticalDirection) {
         let pane = self.scrolled_pane();
         let body = self.panes().body(pane);
         let lines = direction.row_offset((body.height / 2).max(1));
@@ -768,7 +768,7 @@ impl App {
     }
 
     /// The areas of the panes on the screen of the last frame.
-    pub(crate) fn panes(&self) -> Panes {
+    pub fn panes(&self) -> Panes {
         debug_assert_eq!(
             self.panes,
             Panes::new(self.area()),
@@ -779,12 +779,12 @@ impl App {
     }
 
     /// Lays out the areas of the panes again, after the screen's size changed, so that reading them costs nothing.
-    pub(super) fn lay_out_panes(&mut self) {
+    pub fn lay_out_panes(&mut self) {
         self.panes = Panes::new(self.area());
     }
 
     /// The current scroll positions.
-    pub(crate) fn scrolls(&self) -> Scrolls {
+    pub fn scrolls(&self) -> Scrolls {
         self.scrolls
     }
 

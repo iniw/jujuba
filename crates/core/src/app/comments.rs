@@ -47,7 +47,7 @@ use crate::{
 };
 
 #[derive(Default)]
-pub(super) struct Yanks {
+pub struct Yanks {
     current: Option<Yank>,
     waiting: VecDeque<(String, Yank)>,
     requested: VecDeque<Yank>,
@@ -61,17 +61,17 @@ struct Yank {
 /// One target of a comment, identified by its position in the selection it was written on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetId {
-    pub(crate) comment: CommentId,
-    pub(crate) index: usize,
+    pub comment: CommentId,
+    pub index: usize,
 }
 
 /// The comments as the user wrote them, and how they show in the current stack.
 #[derive(Default)]
-pub(crate) struct Comments {
+pub struct Comments {
     /// The comments as the user wrote them, by ID, which is the order in which they were written.
-    pub(super) written: BTreeMap<CommentId, Comment>,
+    pub written: BTreeMap<CommentId, Comment>,
 
-    pub(super) head_changed: HashSet<CommentId>,
+    pub head_changed: HashSet<CommentId>,
 
     /// The comments in view, as they show in the current stack, by ID. A comment that waits for a worker keeps how it
     /// showed before, so that it doesn't jump while the worker searches.
@@ -89,7 +89,7 @@ pub(crate) struct Comments {
 
     /// The revision of what the places of the comments depend on, besides the stack: the comments that the store read,
     /// the changes that jj rewrote into the stack, and the files that moved. A change to it places every comment again.
-    pub(super) inputs: Revision,
+    pub inputs: Revision,
 
     /// The comments that the app places again even if nothing that [`PlacedFor`] holds changed: those whose text a
     /// worker found, and those that the user added. A comment that waits for a worker or a diff isn't among them,
@@ -145,7 +145,7 @@ pub(crate) struct Comments {
 }
 
 impl Comments {
-    pub(super) fn commit_diffed(&mut self, index: usize) {
+    pub fn commit_diffed(&mut self, index: usize) {
         if self.on_commits.get(index).is_some_and(|ids| !ids.is_empty()) {
             self.changed_commits.insert(index);
         }
@@ -165,32 +165,32 @@ impl Comments {
     }
 
     /// The comment `id` as the user wrote it, which the store keeps.
-    pub(crate) fn written(&self, id: CommentId) -> Option<&Comment> {
+    pub fn written(&self, id: CommentId) -> Option<&Comment> {
         self.written.get(&id)
     }
 
     /// The indices of the commits that the comment `id` spans, newest first, if it is in view.
-    pub(crate) fn indices(&self, id: CommentId) -> Option<RangeInclusive<usize>> {
+    pub fn indices(&self, id: CommentId) -> Option<RangeInclusive<usize>> {
         self.indices.get(&id).cloned()
     }
 
     /// The first target of the comment that the stack shows.
-    pub(crate) fn first_target(&self, comment: CommentId) -> Option<TargetId> {
+    pub fn first_target(&self, comment: CommentId) -> Option<TargetId> {
         let index = self.shown.get(&comment)?.primary;
 
         Some(TargetId { comment, index })
     }
 
-    pub(crate) fn target(&self, id: TargetId) -> Option<&CommentTarget> {
+    pub fn target(&self, id: TargetId) -> Option<&CommentTarget> {
         self.get(id.comment)?.targets.get(id.index)
     }
 
     /// Where the target shows in the diff of the comment's commits.
-    pub(crate) fn place(&self, id: TargetId) -> Option<&CommentPlace> {
+    pub fn place(&self, id: TargetId) -> Option<&CommentPlace> {
         self.shown.get(&id.comment)?.places.get(id.index)?.as_ref()
     }
 
-    pub(crate) fn outdated_count(&self, id: CommentId) -> usize {
+    pub fn outdated_count(&self, id: CommentId) -> usize {
         self.shown.get(&id).map_or(0, |shown| shown.outdated_count)
     }
 
@@ -200,13 +200,13 @@ impl Comments {
     }
 
     /// The IDs of the comments in the order of [`in_order`](Self::in_order), which are the items of the comments list.
-    pub(crate) fn order(&self) -> &[CommentId] {
+    pub fn order(&self) -> &[CommentId] {
         &self.order
     }
 
     /// Whether `comment` has at least one target that `r` can mark from the comments list (anything other than a
     /// multi-commit text comment, whose combined diff may not be loaded).
-    pub(crate) fn is_markable(comment: &Comment) -> bool {
+    pub fn is_markable(comment: &Comment) -> bool {
         comment.commits.is_one()
             || comment
                 .targets
@@ -215,24 +215,24 @@ impl Comments {
     }
 
     /// Whether any comment in `range` of [`order`](Self::order) is markable, in O(1).
-    pub(crate) fn has_markable(&self, range: Range<usize>) -> bool {
+    pub fn has_markable(&self, range: Range<usize>) -> bool {
         range.start < range.end
             && self.markable_prefix.get(range.end).copied().unwrap_or(0)
                 > self.markable_prefix.get(range.start).copied().unwrap_or(0)
     }
 
     /// The revision of [`order`](Self::order).
-    pub(crate) fn order_revision(&self) -> Revision {
+    pub fn order_revision(&self) -> Revision {
         self.order_revision
     }
 
     /// The revision of the comments in view, which changes when any of them changes.
-    pub(crate) fn all_revision(&self) -> Revision {
+    pub fn all_revision(&self) -> Revision {
         self.revision
     }
 
     /// The revision of the comments that show on `change`, if any ever did.
-    pub(crate) fn revision(&self, change: &ChangeId) -> Option<Revision> {
+    pub fn revision(&self, change: &ChangeId) -> Option<Revision> {
         self.revisions.get(change).copied()
     }
 
@@ -241,7 +241,7 @@ impl Comments {
     /// the indices in `changes` of its range's commits, in the order of their IDs. With `first`, the index in the
     /// stack of the first of `changes`, the comments are those whose commits are at the indices of `changes`, which
     /// tells apart the copies of a divergent change. The time grows with the comments on `changes` alone.
-    pub(crate) fn within<'a>(
+    pub fn within<'a>(
         &'a self,
         changes: &[ChangeId],
         first: Option<usize>,
@@ -300,7 +300,7 @@ impl Comments {
     }
 
     /// The IDs of the comments in view whose ranges hold one of `changes`, unique and in the order of their IDs.
-    pub(crate) fn on<'a, 'c>(
+    pub fn on<'a, 'c>(
         &'a self,
         changes: impl IntoIterator<Item = &'c ChangeId>,
         on_text: bool,
@@ -319,17 +319,17 @@ impl Comments {
         Either::Right([first, second].into_iter().chain(sets).kmerge().dedup())
     }
 
-    pub(crate) fn rank(&self, id: CommentId) -> Option<usize> {
+    pub fn rank(&self, id: CommentId) -> Option<usize> {
         self.ranks.get(&id).copied()
     }
 
-    pub(crate) fn order_is_stale(&self) -> bool {
+    pub fn order_is_stale(&self) -> bool {
         self.order_is_stale
     }
 
     /// Sorts the comments in view in review order, by commit from oldest to newest, then in canonical document order
     /// as `placements` places them, the open ones before the yanked ones.
-    pub(crate) fn refresh_order(&mut self, commits: &[CommitModel], placements: &CommentPlacements) {
+    pub fn refresh_order(&mut self, commits: &[CommitModel], placements: &CommentPlacements) {
         self.order = in_review_order(
             commits.iter().map(|commit| &commit.change),
             self.shown.values().map(|shown| &shown.comment),
@@ -349,7 +349,7 @@ impl Comments {
     }
 
     /// Replaces the comments with `stored`, as the store read them.
-    pub(crate) fn replace(&mut self, stored: Vec<Comment>) {
+    pub fn replace(&mut self, stored: Vec<Comment>) {
         let ids = self.written.keys().copied().collect_vec();
         self.remove(&ids);
         self.written = stored.into_iter().map(|comment| (comment.id, comment)).collect();
@@ -357,13 +357,13 @@ impl Comments {
     }
 
     /// Adds `comment`, new or restored, which shows once the app placed it.
-    pub(super) fn insert(&mut self, comment: Comment) {
+    pub fn insert(&mut self, comment: Comment) {
         self.head_changed.insert(comment.id);
         self.stale.insert(comment.id);
         self.written.insert(comment.id, comment);
     }
 
-    pub(super) fn remove(&mut self, ids: &[CommentId]) {
+    pub fn remove(&mut self, ids: &[CommentId]) {
         self.head_changed.extend(ids);
         for id in ids {
             self.indices.remove(id);
@@ -384,22 +384,22 @@ impl Comments {
 
     /// Whether a worker searches for the text of a comment or looks for the files that moved under comments, after
     /// which the comments may show elsewhere.
-    pub(crate) fn awaits_workers(&self) -> bool {
+    pub fn awaits_workers(&self) -> bool {
         !self.locating.is_empty() || self.moved_files.values().any(Option::is_none)
     }
 
     /// Records that something that the comments' places depend on, other than the stack, changed, so that the app
     /// places them again.
-    pub(super) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.inputs = Revision::next();
     }
 
     /// Marks the comment `id` as yanked or open.
-    pub(super) fn set_yanked(&mut self, id: CommentId, yanked: bool) {
+    pub fn set_yanked(&mut self, id: CommentId, yanked: bool) {
         self.update(id, true, |comment| comment.yanked = yanked);
     }
 
-    pub(super) fn set_body(&mut self, id: CommentId, body: jujuba_review::Body) {
+    pub fn set_body(&mut self, id: CommentId, body: jujuba_review::Body) {
         self.update(id, false, |comment| comment.body.clone_from(&body));
     }
 
@@ -545,18 +545,18 @@ impl ShownComment<'_> {
 
 /// Where a comment shows in the stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CommentPlace {
+pub struct CommentPlace {
     /// The line of its text, on the side of the comment, that the comment shows under, or `None` for the start of the
     /// text, or for a comment on a whole commit or file.
-    pub(crate) line: Option<LineNumber>,
+    pub line: Option<LineNumber>,
 
     /// Whether the comment's text changed since it was written.
-    pub(crate) outdated: bool,
+    pub outdated: bool,
 }
 
 /// The row of the files pane that a comment on a folder or a whole file shows under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum CommentedRow<'a> {
+pub enum CommentedRow<'a> {
     /// The folder of this directory.
     Folder(&'a RepoPath),
 
@@ -567,7 +567,7 @@ pub(crate) enum CommentedRow<'a> {
 impl App {
     /// Derives how each written comment shows in the current stack, as the module describes, and asks the workers for
     /// what it needs. A comment that waits for a worker keeps showing as before.
-    pub(super) fn place_comments(&mut self) {
+    pub fn place_comments(&mut self) {
         let Some(stack) = &self.stack else { return };
         if self.comments.written.is_empty() && self.comments.shown.is_empty() {
             self.comments.changed_commits.clear();
@@ -718,12 +718,12 @@ impl App {
         self.comments.placed_for = Some(placed_for);
     }
 
-    pub(super) fn comment_head_changed(&mut self, ids: impl IntoIterator<Item = CommentId>) {
+    pub fn comment_head_changed(&mut self, ids: impl IntoIterator<Item = CommentId>) {
         self.comments.stale.extend(ids);
     }
 
     /// Keeps where a worker found the comments `located` in `version` of their text.
-    pub(super) fn located(&mut self, version: TextVersion, located: Vec<(TargetId, Option<Location>)>) {
+    pub fn located(&mut self, version: TextVersion, located: Vec<(TargetId, Option<Location>)>) {
         for (id, location) in located {
             self.comments.locating.remove(&(id, version.clone()));
 
@@ -736,11 +736,7 @@ impl App {
 
     /// Keeps the files that a worker found moved between the commits of `commits`, or reports why it couldn't look,
     /// after which the comments stay on their paths.
-    pub(super) fn moved_files_found(
-        &mut self,
-        commits: CommitPair,
-        result: Result<MovedFiles, jujuba_repo::BackendError>,
-    ) {
+    pub fn moved_files_found(&mut self, commits: CommitPair, result: Result<MovedFiles, jujuba_repo::BackendError>) {
         let moved = result.unwrap_or_else(|error| {
             self.report(&error);
 
@@ -752,13 +748,13 @@ impl App {
 
     /// Whether the store is still opening. Until it is done, the comments that it reads would replace a new comment or
     /// undo a deletion.
-    pub(super) fn is_store_opening(&self) -> bool {
+    pub fn is_store_opening(&self) -> bool {
         self.store == StoreState::Opening
     }
 
     /// Asks the host to put the comments of the selection or the comments list on the clipboard, as Markdown, or warns
     /// that there are none. [`yanked`](Self::yanked) records which comment bodies the clipboard received.
-    pub(super) fn yank_comments(&mut self) {
+    pub fn yank_comments(&mut self) {
         let comments = self
             .comments_to_act_on()
             .filter_map(|id| Some((id, self.comments.get(id)?.body.clone())))
@@ -775,7 +771,7 @@ impl App {
         self.yank_checked_comments();
     }
 
-    pub(super) fn yank_checked_comments(&mut self) {
+    pub fn yank_checked_comments(&mut self) {
         while let Some(yank) = self.yanks.requested.front() {
             if self
                 .comment_head
@@ -841,7 +837,7 @@ impl App {
     }
 
     /// Marks the comments that the host put on a clipboard as yanked, or says why it couldn't.
-    pub(super) fn yanked(&mut self, result: Result<(), YankError>) {
+    pub fn yanked(&mut self, result: Result<(), YankError>) {
         let Some(Yank { comments, place }) = self.yanks.current.take() else {
             return;
         };
@@ -882,7 +878,7 @@ impl App {
 
     /// Deletes the selected comments of the comments list, or the nearest comment of the selection, as one step that
     /// `u` undoes, or warns that there are none.
-    pub(super) fn delete_comments(&mut self) {
+    pub fn delete_comments(&mut self) {
         let ids = match self.selected_comments_in_list() {
             Some(ids) => Either::Left(ids),
             None => Either::Right(self.comment_to_delete().into_iter()),
@@ -907,7 +903,7 @@ impl App {
     /// The part of the stack's document that stands for the comment `id` in the comments list: the node that it is on,
     /// or else, for a comment on a folder or on a range of several commits, the range's newest commit, the description,
     /// or the file or the folder in the newest commit of the range that has it.
-    pub(super) fn comment_item_part(&self, id: CommentId) -> Option<Part<'_, HunkId>> {
+    pub fn comment_item_part(&self, id: CommentId) -> Option<Part<'_, HunkId>> {
         if let Some(node) = self.comment_node(id) {
             return Some(Part::Node(node));
         }
@@ -945,7 +941,7 @@ impl App {
     /// of several commits has no descriptions. A comment on a range of several commits selects the range, and inside
     /// the range's combined document its target by its keys: the file or the folder, and the lines of a comment on
     /// text. The document finds those nodes once it has listed its files.
-    pub(super) fn comment_selection(&self, id: CommentId) -> Option<Selection> {
+    pub fn comment_selection(&self, id: CommentId) -> Option<Selection> {
         let comment = self.comments.get(id)?;
         if comment.commits.is_one() {
             return Some(self.stack_part_selection(self.comment_item_part(id)?));
@@ -1009,7 +1005,7 @@ impl App {
     /// under. They are the comments on folders and on whole files with a place, whose ranges are within the commits
     /// that `model` stands for. A comment on a file shows under the file of `model` that stands for the file at the
     /// comment's path in the newest commit of the comment's range that changes it.
-    pub(crate) fn files_pane_comments<'a>(
+    pub fn files_pane_comments<'a>(
         &'a self,
         model: &'a CommitModel,
         first: Option<usize>,
@@ -1033,7 +1029,7 @@ impl App {
 
     /// The comments on commits that the stack pane shows, each with the index of the commit whose row it shows under:
     /// the oldest commit of its range.
-    pub(crate) fn stack_pane_comments(&self) -> impl Iterator<Item = (usize, CommentId)> + '_ {
+    pub fn stack_pane_comments(&self) -> impl Iterator<Item = (usize, CommentId)> + '_ {
         self.comments
             .in_order()
             .filter(|shown| matches!(shown.comment.targets.first(), CommentTarget::Commits))
@@ -1042,14 +1038,14 @@ impl App {
 
     /// The node of the stack's document that the comment `id` is on, if the document shows it, as
     /// [`comment_node_in`](Self::comment_node_in) finds it.
-    pub(crate) fn comment_node(&self, id: CommentId) -> Option<Node<'_, HunkId>> {
+    pub fn comment_node(&self, id: CommentId) -> Option<Node<'_, HunkId>> {
         self.comment_node_in(&self.stack_document, self.comments.first_target(id)?)
     }
 
     /// The node of `document` that the comment `id` is on, if the document has it: the commit or the file of a comment
     /// on a whole commit or file, and for a comment on text, the node that it shows under, or the token that holds the
     /// text's last character when the text isn't whole lines, or the entry of a file whose diff isn't known yet.
-    pub(super) fn comment_node_in<'d>(&self, document: &'d Document, id: TargetId) -> Option<Node<'d, HunkId>> {
+    pub fn comment_node_in<'d>(&self, document: &'d Document, id: TargetId) -> Option<Node<'d, HunkId>> {
         let target = self.comments.target(id)?;
 
         match target {
@@ -1421,7 +1417,7 @@ impl App {
 }
 
 /// The most lines of a comment that the diff pane shows.
-pub(crate) const MAX_INLINE_LINES: usize = 12;
+pub const MAX_INLINE_LINES: usize = 12;
 
 /// The inputs that require placing every comment again. Within a stack, changed diffs only affect comments on
 /// their commits.
@@ -1537,7 +1533,7 @@ struct PlacementRequests {
 
 /// The index of the token of its last line that holds the last character of the text of `anchor`, if the text is
 /// within lines, as the review tree splits the line into tokens.
-pub(super) fn last_token(anchor: &Anchor) -> Option<usize> {
+pub fn last_token(anchor: &Anchor) -> Option<usize> {
     let end = anchor.range().end;
     let last_byte = end.byte.checked_sub(1).filter(|_| !anchor.is_whole_lines())?;
     let last_line = anchor.lines().split_terminator('\n').next_back()?;

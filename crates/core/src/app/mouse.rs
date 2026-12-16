@@ -15,7 +15,7 @@ use crate::app::{App, Depth, FilesPaneLines, Item, OverlayState, Pane, Row};
 impl App {
     /// Handles `event`, and returns whether it changed anything, which a move or a button that the app doesn't use
     /// doesn't.
-    pub(super) fn mouse(&mut self, event: MouseEvent) -> bool {
+    pub fn mouse(&mut self, event: MouseEvent) -> bool {
         let position = Position::new(event.column, event.row);
 
         match event.kind {
@@ -100,7 +100,7 @@ impl App {
     /// What a click at `position` selects: the node of the row or line under it in the diff pane or the
     /// stack pane, or the entry or folder of the row under it in the files pane. It belongs to the document that
     /// the files and diff panes show, or for the stack pane, to the stack's document.
-    pub(super) fn node_or_folder_at(&self, position: Position) -> Option<PartId> {
+    pub fn node_or_folder_at(&self, position: Position) -> Option<PartId> {
         let panes = self.panes();
         let pane = panes.at(position)?;
 
@@ -157,7 +157,7 @@ impl App {
     }
 
     /// The index of the item that a click at `position` selects in the list panel, if the panel shows one there.
-    pub(super) fn list_panel_item_at(&self, position: Position) -> Option<usize> {
+    pub fn list_panel_item_at(&self, position: Position) -> Option<usize> {
         let body = self.panes().body(Pane::List);
         if !body.contains(position) {
             return None;

@@ -15,7 +15,7 @@ use std::{
 use itertools::Itertools as _;
 use jujuba_diff::{FileDiff, Highlights, LineEnding, RowKind};
 use jujuba_model::{HunkId, LineNumber};
-pub(crate) use jujuba_repo::ContentId;
+pub use jujuba_repo::ContentId;
 use jujuba_repo::{Contents, FileKind};
 
 /// The sizes above which jujuba drops work on a file, so that a large file can't stall or exhaust it.
@@ -41,7 +41,7 @@ pub struct SizeLimits {
 impl SizeLimits {
     /// The number of tokens of `line`, its words, or `None` if the line is longer than [`Self::tokenized_line`], so
     /// that it has none.
-    pub(crate) fn token_count(self, line: &str) -> Option<u32> {
+    pub fn token_count(self, line: &str) -> Option<u32> {
         (line.len() <= self.tokenized_line)
             .then(|| u32::try_from(jujuba_diff::words(line).count()).expect("a short line has few words"))
     }
@@ -60,17 +60,17 @@ impl Default for SizeLimits {
 
 /// A version of a file, as a worker read it.
 #[derive(Debug)]
-pub(crate) struct FileContent {
+pub struct FileContent {
     /// The ID of the version's content, which the ID of a whole-file hunk derives from, and which comment anchors
     /// record as the version of the text that they were written on.
-    pub(crate) id: ContentId,
-    pub(crate) kind: ContentKind,
+    pub id: ContentId,
+    pub kind: ContentKind,
 }
 
 impl FileContent {
     /// The content of the version whose content ID is `id`, from `contents`, which a read with the limit
     /// [`SizeLimits::diff`] returned.
-    pub(crate) fn from_contents(id: ContentId, contents: Contents, limits: SizeLimits) -> Self {
+    pub fn from_contents(id: ContentId, contents: Contents, limits: SizeLimits) -> Self {
         let bytes = match contents {
             Contents::Bytes(bytes) => bytes,
             Contents::TooLarge { size } => {
@@ -98,7 +98,7 @@ impl FileContent {
     }
 
     /// The number of bytes that the content keeps in memory, for the weight of a cache entry.
-    pub(crate) fn weight(&self) -> usize {
+    pub fn weight(&self) -> usize {
         match &self.kind {
             ContentKind::Text(text) => text.len(),
             ContentKind::Binary { .. } | ContentKind::TooLarge { .. } => 0,
@@ -115,7 +115,7 @@ impl FileContent {
 
 /// What a file version holds.
 #[derive(Debug)]
-pub(crate) enum ContentKind {
+pub enum ContentKind {
     Text(Arc<str>),
 
     /// Content with a NUL byte or invalid UTF-8.
@@ -132,9 +132,9 @@ pub(crate) enum ContentKind {
 /// A side of a change, as [`PreparedDiff::new`] takes it: the content, and the kind of the version, which a whole-file
 /// mark must tell apart, such as a file that became executable.
 #[derive(Clone, Copy)]
-pub(crate) struct Version<'a> {
-    pub(crate) content: &'a FileContent,
-    pub(crate) kind: FileKind,
+pub struct Version<'a> {
+    pub content: &'a FileContent,
+    pub kind: FileKind,
 }
 
 impl Version<'_> {
@@ -158,15 +158,15 @@ impl Version<'_> {
 /// The diff of two versions of a file: its shape, and for a text diff, the texts and the highlights.
 #[derive(Debug)]
 pub struct PreparedDiff {
-    pub(crate) shape: Arc<DiffShape>,
+    pub shape: Arc<DiffShape>,
 
     /// The diff of the texts, unless the file has no hunks of text.
-    pub(crate) text: Option<TextDiff>,
+    pub text: Option<TextDiff>,
 }
 
 impl PreparedDiff {
     /// Diffs `old` and `new`, the versions before and after a change, or `None` where the file doesn't exist.
-    pub(crate) fn new(old: Option<Version<'_>>, new: Option<Version<'_>>, limits: SizeLimits) -> Self {
+    pub fn new(old: Option<Version<'_>>, new: Option<Version<'_>>, limits: SizeLimits) -> Self {
         let text = |version: Option<Version<'_>>| match version.map(|version| &version.content.kind) {
             None => Some(Arc::<str>::from("")),
             Some(ContentKind::Text(text)) => Some(text.clone()),
@@ -232,7 +232,7 @@ impl PreparedDiff {
 
     /// The number of bytes that the diff keeps in memory, roughly, for the weight of a cache entry: its rows, and the
     /// texts of its versions, which it keeps alive also once the cache of the contents dropped them.
-    pub(crate) fn weight(&self) -> usize {
+    pub fn weight(&self) -> usize {
         let rows = match &self.shape.body {
             ShapeBody::Text(shape) => shape.signs.len(),
             ShapeBody::Whole { .. } => 0,
@@ -249,16 +249,16 @@ impl PreparedDiff {
 /// The rows of a diff's hunks as one text, which a search scans at once rather than row by row: the text of each row,
 /// followed by a line feed. The search builds it at the first search of the diff.
 #[derive(Debug, Default)]
-pub(crate) struct RowsText {
-    pub(crate) text: String,
+pub struct RowsText {
+    pub text: String,
 
     /// Where each row starts in `text`, in order.
-    pub(crate) rows: Vec<RowStart>,
+    pub rows: Vec<RowStart>,
 }
 
 impl RowsText {
     /// The rows of the hunks of `diff` as one text.
-    pub(crate) fn new(diff: &PreparedDiff) -> Self {
+    pub fn new(diff: &PreparedDiff) -> Self {
         let mut rows_text = Self::default();
         let Some(text) = &diff.text else {
             return rows_text;
@@ -277,34 +277,34 @@ impl RowsText {
     }
 
     /// The number of bytes that the text and the starts of its rows take, for the weight of a cache entry.
-    pub(crate) fn weight(&self) -> usize {
+    pub fn weight(&self) -> usize {
         self.text.len() + self.rows.len() * size_of::<RowStart>()
     }
 }
 
 /// Where a row of a diff starts in its [`RowsText`]: its byte, its hunk and its index in the hunk.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RowStart {
-    pub(crate) start: u32,
-    pub(crate) hunk: u32,
-    pub(crate) row: u32,
+pub struct RowStart {
+    pub start: u32,
+    pub hunk: u32,
+    pub row: u32,
 }
 
 /// The line diff of two texts, with the texts that its rows refer to.
 #[derive(Debug)]
-pub(crate) struct TextDiff {
-    pub(crate) diff: FileDiff,
-    pub(crate) old: Arc<str>,
-    pub(crate) new: Arc<str>,
+pub struct TextDiff {
+    pub diff: FileDiff,
+    pub old: Arc<str>,
+    pub new: Arc<str>,
 
     /// The changed words of the word mode, unless a text is larger than [`SizeLimits::word_diff`].
-    pub(crate) words: Option<Highlights>,
+    pub words: Option<Highlights>,
 }
 
 impl TextDiff {
     /// The number of digits of the largest line number of the diff, so that the line numbers line up across its
     /// hunks.
-    pub(crate) fn number_width(&self) -> usize {
+    pub fn number_width(&self) -> usize {
         let last = self
             .diff
             .hunk(self.diff.hunks().len() - 1)
@@ -318,17 +318,17 @@ impl TextDiff {
 /// The diff of a commit's description against an earlier description, which an interdiff shows: one hunk with every
 /// line of both, since a description reads best whole, and the changed words.
 #[derive(Debug)]
-pub(crate) struct DescriptionDiff {
-    pub(crate) text: TextDiff,
+pub struct DescriptionDiff {
+    pub text: TextDiff,
 
     /// The number of tokens of each row of the hunk.
-    pub(crate) token_counts: Vec<u32>,
+    pub token_counts: Vec<u32>,
 }
 
 impl DescriptionDiff {
     /// The diff of `old` into `new`, or `None` if it shows no change, as when they differ only by a final newline, or
     /// if it fails, as for texts of 4 GiB.
-    pub(crate) fn new(old: &str, new: &str, limits: SizeLimits) -> Option<Self> {
+    pub fn new(old: &str, new: &str, limits: SizeLimits) -> Option<Self> {
         // jj ends the descriptions that its commands write with a newline, but a program that writes through jj-lib may
         // leave it out, which the diff shouldn't point out.
         let with_newline = |text: &str| match text.is_empty() || text.ends_with('\n') {
@@ -351,31 +351,31 @@ impl DescriptionDiff {
     }
 
     /// The rows of the diff's one hunk.
-    pub(crate) fn hunk(&self) -> jujuba_diff::Hunk<'_> {
+    pub fn hunk(&self) -> jujuba_diff::Hunk<'_> {
         self.text.diff.hunk(0).expect("a description's diff has its one hunk")
     }
 
     /// The numbers of lines that the diff adds and removes.
-    pub(crate) fn line_counts(&self) -> (u32, u32) {
+    pub fn line_counts(&self) -> (u32, u32) {
         (self.text.diff.added_line_count(), self.text.diff.removed_line_count())
     }
 }
 
 /// What the review tree, the layout and the progress need of a diff.
 #[derive(Debug)]
-pub(crate) struct DiffShape {
+pub struct DiffShape {
     /// The content IDs of the versions before and after, or `None` where the file doesn't exist.
-    pub(crate) old_id: Option<ContentId>,
-    pub(crate) new_id: Option<ContentId>,
+    pub old_id: Option<ContentId>,
+    pub new_id: Option<ContentId>,
 
-    pub(crate) body: ShapeBody,
+    pub body: ShapeBody,
 
     mode_change: Option<FileModeChange>,
 }
 
 impl DiffShape {
     /// The shared shape of a file in a combined diff whose commits' changes cancel out (`before == after`).
-    pub(crate) fn no_net_change() -> Arc<Self> {
+    pub fn no_net_change() -> Arc<Self> {
         static SHAPE: OnceLock<Arc<DiffShape>> = OnceLock::new();
 
         SHAPE
@@ -396,13 +396,13 @@ impl DiffShape {
     }
 
     /// The executable bit change, if the file's mode changed.
-    pub(crate) fn mode_change(&self) -> Option<FileModeChange> {
+    pub fn mode_change(&self) -> Option<FileModeChange> {
         self.mode_change
     }
 
     /// The mode change of a file that also has text hunks, with its index after them. Whole-file hunks already
     /// include the mode in their IDs.
-    pub(crate) fn mode_hunk(&self) -> Option<(usize, FileModeChange)> {
+    pub fn mode_hunk(&self) -> Option<(usize, FileModeChange)> {
         let ShapeBody::Text(text) = &self.body else {
             return None;
         };
@@ -410,7 +410,7 @@ impl DiffShape {
     }
 
     /// The IDs of the hunks.
-    pub(crate) fn hunk_ids(&self) -> impl Iterator<Item = HunkId> + '_ {
+    pub fn hunk_ids(&self) -> impl Iterator<Item = HunkId> + '_ {
         let (text, whole) = match &self.body {
             ShapeBody::Text(shape) => (
                 Some(shape.hunks.iter().map(|hunk| hunk.id)),
@@ -423,7 +423,7 @@ impl DiffShape {
     }
 
     /// The index of the hunk `id` among the hunks, if the diff has it.
-    pub(crate) fn hunk_index(&self, id: HunkId) -> Option<usize> {
+    pub fn hunk_index(&self, id: HunkId) -> Option<usize> {
         match &self.body {
             ShapeBody::Text(shape) => shape
                 .hunk_indices
@@ -443,7 +443,7 @@ impl DiffShape {
     /// A hunk whose lines can't be followed counts as changed by every commit: the one hunk of a diff without text
     /// hunks, every hunk when a commit's diff has no text hunks, and a hunk none of whose lines lead to a commit, as
     /// when the diffs align the lines differently.
-    pub(crate) fn hunk_commits(&self, commits: &[&DiffShape]) -> Vec<Vec<usize>> {
+    pub fn hunk_commits(&self, commits: &[&DiffShape]) -> Vec<Vec<usize>> {
         let every = || (0..commits.len()).collect_vec();
         let mode_commit = || {
             self.mode_change.map(|mode| {
@@ -525,23 +525,23 @@ impl DiffShape {
 
 /// The executable bit after it changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FileModeChange {
+pub struct FileModeChange {
     executable: bool,
 }
 
 impl FileModeChange {
-    pub(crate) fn is_executable(self) -> bool {
+    pub fn is_executable(self) -> bool {
         self.executable
     }
 
-    pub(crate) fn id(self) -> HunkId {
+    pub fn id(self) -> HunkId {
         jujuba_review::file_mode_hunk(self.executable)
     }
 }
 
 /// The hunks of a diff.
 #[derive(Debug)]
-pub(crate) enum ShapeBody {
+pub enum ShapeBody {
     Text(TextShape),
 
     /// A file whose change has no hunks of text, which the review marks as a whole.
@@ -557,8 +557,8 @@ pub(crate) enum ShapeBody {
 
 /// The hunks of a text diff and their rows, without the texts.
 #[derive(Debug)]
-pub(crate) struct TextShape {
-    pub(crate) hunks: Vec<HunkShape>,
+pub struct TextShape {
+    pub hunks: Vec<HunkShape>,
 
     /// The index in `hunks` of each hunk, by its ID.
     hunk_indices: HashMap<HunkId, u32>,
@@ -567,16 +567,16 @@ pub(crate) struct TextShape {
     signs: Vec<Sign>,
 
     /// The number of tokens of each row of all hunks, in order.
-    pub(crate) token_counts: Vec<u32>,
+    pub token_counts: Vec<u32>,
 
-    pub(crate) added_lines: u32,
-    pub(crate) removed_lines: u32,
+    pub added_lines: u32,
+    pub removed_lines: u32,
 
     /// Whether the diff highlights the changed words, which it doesn't above [`SizeLimits::word_diff`].
-    pub(crate) has_words: bool,
+    pub has_words: bool,
 
     /// Whether some lines are longer than [`SizeLimits::tokenized_line`], so they have no tokens.
-    pub(crate) has_long_lines: bool,
+    pub has_long_lines: bool,
 
     /// The rows of all hunks side by side, in order, which [`HunkShape::split`] divides into hunks.
     split_rows: Vec<SplitRow>,
@@ -680,17 +680,17 @@ impl TextShape {
     }
 
     /// Whether the row at `row` of `hunk` ends with CRLF while the row that it pairs with side by side doesn't.
-    pub(crate) fn shows_crlf(&self, hunk: &HunkShape, row: u32) -> bool {
+    pub fn shows_crlf(&self, hunk: &HunkShape, row: u32) -> bool {
         self.crlf_rows.binary_search(&(hunk.rows.start + row)).is_ok()
     }
 
     /// The rows of `hunk` side by side.
-    pub(crate) fn split_rows(&self, hunk: &HunkShape) -> &[SplitRow] {
+    pub fn split_rows(&self, hunk: &HunkShape) -> &[SplitRow] {
         &self.split_rows[hunk.split.start as usize..hunk.split.end as usize]
     }
 
     /// The kinds of the rows of `hunk`, with their line numbers, in order.
-    pub(crate) fn row_kinds(&self, hunk: &HunkShape) -> impl Iterator<Item = RowKind> + '_ {
+    pub fn row_kinds(&self, hunk: &HunkShape) -> impl Iterator<Item = RowKind> + '_ {
         let (mut old, mut new) = (hunk.old_start.index(), hunk.new_start.index());
 
         self.signs[hunk.rows.start as usize..hunk.rows.end as usize]
@@ -755,41 +755,41 @@ impl TextShape {
 /// A row of a hunk side by side: the row of the hunk that its left side shows, a removed or a context line, and the
 /// one that its right side shows, an added or the same context line, by their indices within the hunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SplitRow {
-    pub(crate) left: Option<u32>,
-    pub(crate) right: Option<u32>,
+pub struct SplitRow {
+    pub left: Option<u32>,
+    pub right: Option<u32>,
 }
 
 /// A hunk of a [`TextShape`].
 #[derive(Debug)]
-pub(crate) struct HunkShape {
-    pub(crate) id: HunkId,
+pub struct HunkShape {
+    pub id: HunkId,
 
     /// The first line that the hunk shows on each side.
-    pub(crate) old_start: LineNumber,
-    pub(crate) new_start: LineNumber,
+    pub old_start: LineNumber,
+    pub new_start: LineNumber,
 
     /// The hunk's rows, as indices into the rows of all hunks.
-    pub(crate) rows: Range<u32>,
+    pub rows: Range<u32>,
 
     /// The hunk's rows side by side, as indices into the side-by-side rows of all hunks.
-    pub(crate) split: Range<u32>,
+    pub split: Range<u32>,
 
     /// The numbers of the hunk's context, removed and added rows.
-    pub(crate) line_counts: HunkLineCounts,
+    pub line_counts: HunkLineCounts,
 }
 
 /// The numbers of the context, removed and added rows of a hunk.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct HunkLineCounts {
-    pub(crate) context: u32,
-    pub(crate) removed: u32,
-    pub(crate) added: u32,
+pub struct HunkLineCounts {
+    pub context: u32,
+    pub removed: u32,
+    pub added: u32,
 }
 
 /// Why a file has no hunks of text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WholeReason {
+pub enum WholeReason {
     Binary,
 
     /// A version is larger than [`SizeLimits::diff`], or too large for the line diff.

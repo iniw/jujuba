@@ -16,7 +16,7 @@ use ratatui::{buffer::Buffer, layout::Rect};
 /// The panes of the last frame in which they were complete, and whether the screen shows them rather than the panes of
 /// the current state.
 #[derive(Default)]
-pub(crate) struct Hold {
+pub struct Hold {
     /// The last frame whose panes drew complete, until a frame draws incomplete panes after the hold.
     complete: Option<CompleteFrame>,
 }
@@ -25,7 +25,7 @@ impl Hold {
     /// Copies the panes of the last complete frame into `buffer` and returns `true`, while the screen keeps showing
     /// them at `now`: while the state's panes don't draw complete (`complete` is false), only in the same `areas`, and
     /// for at most [`HOLD_LIMIT`]. Returns `false` when the state's panes should draw.
-    pub(super) fn keeps(&mut self, complete: bool, areas: [Rect; 3], now: Instant, buffer: &mut Buffer) -> bool {
+    pub fn keeps(&mut self, complete: bool, areas: [Rect; 3], now: Instant, buffer: &mut Buffer) -> bool {
         let Some(kept) = self.complete.as_mut() else {
             return false;
         };
@@ -47,7 +47,7 @@ impl Hold {
     /// Records that the panes in `areas` of `buffer`, the frame being drawn, show the state, and keeps them if they
     /// drew complete. A frame whose panes drew incomplete ends the hold until a
     /// frame draws them complete again, so that the panes never go back to an earlier frame.
-    pub(super) fn drew(&mut self, complete: bool, areas: [Rect; 3], buffer: &Buffer) {
+    pub fn drew(&mut self, complete: bool, areas: [Rect; 3], buffer: &Buffer) {
         if !complete {
             self.complete = None;
             return;
@@ -71,7 +71,7 @@ impl Hold {
 
     /// How long until the hold ends, if the frame that the screen shows is the first that the hold kept, so that the
     /// host draws a frame then.
-    pub(crate) fn ends_in(&self, now: Instant) -> Option<Duration> {
+    pub fn ends_in(&self, now: Instant) -> Option<Duration> {
         self.complete
             .as_ref()
             .and_then(|kept| kept.since)
@@ -81,7 +81,7 @@ impl Hold {
 
     /// Whether the screen shows the kept panes of a hold whose time is up at `now`, so that the next frame draws the
     /// state's.
-    pub(crate) fn has_ended(&self, now: Instant) -> bool {
+    pub fn has_ended(&self, now: Instant) -> bool {
         self.complete
             .as_ref()
             .and_then(|kept| kept.since)
@@ -89,7 +89,7 @@ impl Hold {
     }
 
     /// Whether the screen shows a kept pane at `x`, `y`, which shows an earlier frame than the state's.
-    pub(crate) fn covers(&self, x: u16, y: u16) -> bool {
+    pub fn covers(&self, x: u16, y: u16) -> bool {
         self.complete
             .as_ref()
             .is_some_and(|kept| kept.since.is_some() && kept.areas.iter().any(|area| area.contains((x, y).into())))
@@ -97,7 +97,7 @@ impl Hold {
 }
 
 /// How long the panes keep showing the last frame that drew them complete while the state's panes draw incomplete.
-pub(crate) const HOLD_LIMIT: Duration = Duration::from_millis(150);
+pub const HOLD_LIMIT: Duration = Duration::from_millis(150);
 
 /// What a frame whose panes drew complete showed of them.
 struct CompleteFrame {

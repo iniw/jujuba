@@ -17,11 +17,11 @@ use crate::{
 };
 
 /// The comment editor: a text area, on a new comment or on an existing one.
-pub(crate) struct CommentEditor {
-    pub(crate) textarea: TextArea<'static>,
+pub struct CommentEditor {
+    pub textarea: TextArea<'static>,
 
     /// What the comment is on, as the editor's header says it, such as `src/lib.rs:3-5`.
-    pub(crate) place: String,
+    pub place: String,
 
     written: Written,
 
@@ -38,16 +38,16 @@ struct EditBatch {
 
 impl CommentEditor {
     /// Whether saving the comment opens it again, as it was yanked.
-    pub(crate) fn reopens(&self) -> bool {
+    pub fn reopens(&self) -> bool {
         matches!(self.written, Written::Existing { reopens: true, .. })
     }
 
     /// Position in a multi-comment edit sequence (`1`-based index and total), if editing more than one comment.
-    pub(crate) fn batch_progress(&self) -> Option<(usize, usize)> {
+    pub fn batch_progress(&self) -> Option<(usize, usize)> {
         self.batch.as_ref().map(|batch| (batch.index, batch.total))
     }
 
-    pub(super) fn draft(&self) -> Option<(CommentId, &CommitId, &CommentTargets)> {
+    pub fn draft(&self) -> Option<(CommentId, &CommitId, &CommentTargets)> {
         match &self.written {
             Written::New {
                 id,
@@ -59,7 +59,7 @@ impl CommentEditor {
         }
     }
 
-    pub(crate) fn outdated_count(&self, app: &App) -> usize {
+    pub fn outdated_count(&self, app: &App) -> usize {
         match self.written {
             Written::New { id, .. } | Written::Existing { id, .. } => app.comment_outdated_count(id),
         }
@@ -78,7 +78,7 @@ impl CommentEditor {
 
 impl App {
     /// Opens the comment editor on a new comment on the selection, in the document of its range.
-    pub(super) fn open_editor(&mut self) {
+    pub fn open_editor(&mut self) {
         match self.new_comment_target() {
             Ok((commits, targets)) => {
                 let place = place(&commits, &targets);
@@ -104,7 +104,7 @@ impl App {
 
     /// Opens the comment editor on the comments of the selection or the comments list, one comment at a time, or warns
     /// that there are no comments to edit.
-    pub(super) fn edit_comments(&mut self) {
+    pub fn edit_comments(&mut self) {
         let mut queue: VecDeque<CommentId> = self
             .comments_to_act_on()
             .filter(|&id| self.comments.get(id).is_some())
@@ -124,7 +124,7 @@ impl App {
     /// Saves the comment of the editor, and opens a yanked one again. A blank text has nothing to save, so it keeps the
     /// existing comment untouched (because `cd` is what deletes a comment). When editing a batch of comments via `ce`,
     /// advances to the next comment in the batch.
-    pub(super) fn save_comment(&mut self) {
+    pub fn save_comment(&mut self) {
         let Some(OverlayState::Editor(editor)) = self.modes.close_overlays() else {
             return;
         };

@@ -23,14 +23,14 @@ use crate::content::{DescriptionDiff, DiffShape, PreparedDiff, ShapeBody, SizeLi
 /// A commit as a document shows it: a commit of the stack, the files that an evolution entry changed, or a selection of
 /// several commits, which shows as one commit with the files that they change together.
 #[derive(Debug)]
-pub(crate) struct CommitModel {
+pub struct CommitModel {
     /// The change of the commit, or of the newest commit of a selection.
-    pub(crate) change: ChangeId,
+    pub change: ChangeId,
 
     /// What the model holds besides its files, for one commit or for a range of several.
     kind: ModelKind,
 
-    pub(crate) details: CommitDetails,
+    pub details: CommitDetails,
 
     /// The files that the commit changes, in path order. Each change of the files, through
     /// [`files_mut`](Self::files_mut) or [`set_combined_files`](Self::set_combined_files), changes `revision` too,
@@ -53,7 +53,7 @@ pub(crate) struct CommitModel {
 impl CommitModel {
     /// The commit `change`, with its description and its files. A line of the description longer than
     /// [`SizeLimits::tokenized_line`] has no tokens.
-    pub(crate) fn new(
+    pub fn new(
         change: ChangeId,
         description: &str,
         details: CommitDetails,
@@ -66,7 +66,7 @@ impl CommitModel {
     }
 
     /// The commit of `description`, with its files.
-    pub(crate) fn with_description(
+    pub fn with_description(
         change: ChangeId,
         description: DescriptionModel,
         details: CommitDetails,
@@ -85,7 +85,7 @@ impl CommitModel {
 
     /// The combined diff of several commits, `changes`, newest first, which shows as one commit, its newest, with the
     /// files that the commits change together, and what it keeps of each of them, `combined_files`.
-    pub(crate) fn combined(
+    pub fn combined(
         first: usize,
         changes: Vec<ChangeId>,
         files: Vec<FileModel>,
@@ -108,13 +108,13 @@ impl CommitModel {
     }
 
     /// Whether the model is the combined diff of several commits.
-    pub(crate) fn is_combined(&self) -> bool {
+    pub fn is_combined(&self) -> bool {
         matches!(self.kind, ModelKind::Combined { .. })
     }
 
     /// The index of the file that stands for `path` in the newest commit at `indices` that changes it. The indices
     /// are relative to the first commit that this model stands for. One commit's file is the one at `path`.
-    pub(crate) fn file_of(&self, indices: RangeInclusive<usize>, path: &RepoPath) -> Option<usize> {
+    pub fn file_of(&self, indices: RangeInclusive<usize>, path: &RepoPath) -> Option<usize> {
         let ModelKind::Combined {
             files, source_paths, ..
         } = &self.kind
@@ -146,7 +146,7 @@ impl CommitModel {
     }
 
     /// The stack index of the newest commit of a combined diff.
-    pub(crate) fn combined_first(&self) -> Option<usize> {
+    pub fn combined_first(&self) -> Option<usize> {
         match &self.kind {
             ModelKind::Commit(_) => None,
             ModelKind::Combined { first, .. } => Some(*first),
@@ -154,7 +154,7 @@ impl CommitModel {
     }
 
     /// For a combined diff, what it keeps of each of its files, by the index of the file.
-    pub(crate) fn combined_files(&self) -> Option<&[CombinedFile]> {
+    pub fn combined_files(&self) -> Option<&[CombinedFile]> {
         match &self.kind {
             ModelKind::Commit(_) => None,
             ModelKind::Combined { files, .. } => Some(files),
@@ -162,7 +162,7 @@ impl CommitModel {
     }
 
     /// The files of a combined diff, and what it keeps of them.
-    pub(crate) fn into_combined_files(self) -> (Vec<FileModel>, Vec<CombinedFile>) {
+    pub fn into_combined_files(self) -> (Vec<FileModel>, Vec<CombinedFile>) {
         let combined_files = match self.kind {
             ModelKind::Commit(_) => Vec::new(),
             ModelKind::Combined { files, .. } => files,
@@ -174,7 +174,7 @@ impl CommitModel {
     /// Replaces the files of a combined diff with `files`, and what it keeps of them with `combined_files`. A file
     /// whose diff and whose commit files' diffs have the same versions as before keeps what the app knew of the commits
     /// of its hunks. The model gets a new revision, as with [`files_mut`](Self::files_mut).
-    pub(crate) fn set_combined_files(&mut self, files: Vec<FileModel>, mut combined_files: Vec<CombinedFile>) {
+    pub fn set_combined_files(&mut self, files: Vec<FileModel>, mut combined_files: Vec<CombinedFile>) {
         let ModelKind::Combined {
             files: old_combined_files,
             source_paths,
@@ -205,7 +205,7 @@ impl CommitModel {
 
     /// Sets what the app knows of the commits that changed each hunk of the file at index `file` of a range of several
     /// commits. The revision stays, because nothing is derived from them.
-    pub(crate) fn set_hunk_commits(&mut self, file: usize, hunk_commits: HunkCommits) {
+    pub fn set_hunk_commits(&mut self, file: usize, hunk_commits: HunkCommits) {
         if let ModelKind::Combined { files, .. } = &mut self.kind
             && let Some(combined_file) = files.get_mut(file)
         {
@@ -214,7 +214,7 @@ impl CommitModel {
     }
 
     /// The changes of the commits that the model stands for, newest first.
-    pub(crate) fn changes(&self) -> &[ChangeId] {
+    pub fn changes(&self) -> &[ChangeId] {
         match &self.kind {
             ModelKind::Commit(_) => slice::from_ref(&self.change),
             ModelKind::Combined { changes, .. } => changes,
@@ -222,7 +222,7 @@ impl CommitModel {
     }
 
     /// The description that the commit shows before its files, or `None` for a combined diff.
-    pub(crate) fn description(&self) -> Option<&DescriptionModel> {
+    pub fn description(&self) -> Option<&DescriptionModel> {
         match &self.kind {
             ModelKind::Commit(description) => Some(description),
             ModelKind::Combined { .. } => None,
@@ -230,22 +230,22 @@ impl CommitModel {
     }
 
     /// The first line of the commit's description, or nothing for a combined diff.
-    pub(crate) fn title(&self) -> &str {
+    pub fn title(&self) -> &str {
         self.description().map_or("", DescriptionModel::title)
     }
 
     /// The index among the commit's entries of its first file, since the files come after the description.
-    pub(crate) fn first_file_entry(&self) -> usize {
+    pub fn first_file_entry(&self) -> usize {
         usize::from(self.description().is_some())
     }
 
     /// The index among the commit's entries of its file at index `file`.
-    pub(crate) fn file_entry(&self, file: usize) -> usize {
+    pub fn file_entry(&self, file: usize) -> usize {
         self.first_file_entry() + file
     }
 
     /// What the entry at `entry` of the commit is: the description, or a file after it.
-    pub(crate) fn entry(&self, entry: usize) -> Option<Entry<'_>> {
+    pub fn entry(&self, entry: usize) -> Option<Entry<'_>> {
         match (entry.checked_sub(self.first_file_entry()), self.description()) {
             (None, Some(description)) => Some(Entry::Description(description)),
             (Some(file), _) => self.files.get(file).map(Entry::File),
@@ -254,12 +254,12 @@ impl CommitModel {
     }
 
     /// The files that the commit changes, in path order.
-    pub(crate) fn files(&self) -> &[FileModel] {
+    pub fn files(&self) -> &[FileModel] {
         &self.files
     }
 
     /// The index and model of the file at `path`, if this commit changes it.
-    pub(crate) fn file(&self, path: &RepoPath) -> Option<(usize, &FileModel)> {
+    pub fn file(&self, path: &RepoPath) -> Option<(usize, &FileModel)> {
         let index = self.files.binary_search_by(|file| file.path.cmp(path)).ok()?;
 
         Some((index, &self.files[index]))
@@ -267,19 +267,19 @@ impl CommitModel {
 
     /// The files that the commit changes, to change them. The model gets a new revision, so that what the app derived
     /// from the files is derived again.
-    pub(crate) fn files_mut(&mut self) -> &mut Vec<FileModel> {
+    pub fn files_mut(&mut self) -> &mut Vec<FileModel> {
         self.touch();
 
         &mut self.files
     }
 
     /// The number that changes whenever the files change.
-    pub(crate) fn revision(&self) -> Revision {
+    pub fn revision(&self) -> Revision {
         self.revision
     }
 
     /// Whether any file of this commit currently has [`DiffState::Pending`], cached until the files change.
-    pub(crate) fn has_pending_diffs(&self) -> bool {
+    pub fn has_pending_diffs(&self) -> bool {
         *self
             .has_pending_diffs
             .get_or_init(|| self.files.iter().any(|file| matches!(file.diff, DiffState::Pending)))
@@ -287,7 +287,7 @@ impl CommitModel {
 
     /// The version of this commit that a mark records, or `None` if it has no version or currently shows an outdated
     /// diff from an earlier stack.
-    pub(crate) fn current_version(&self) -> Option<&jujuba_review::ReviewedVersion> {
+    pub fn current_version(&self) -> Option<&jujuba_review::ReviewedVersion> {
         let version = self.details.version.as_ref()?;
         let shows_outdated = self
             .files()
@@ -299,13 +299,13 @@ impl CommitModel {
 
     /// The lines that the diffs of the files add and remove, as far as the diffs are ready, and in an interdiff, the
     /// lines that the diff of the description adds and removes.
-    pub(crate) fn line_counts(&self) -> (u32, u32) {
+    pub fn line_counts(&self) -> (u32, u32) {
         self.entries_line_counts(0..self.file_entry(self.files.len()))
     }
 
     /// The lines that the entries at the indices `entries` add and remove, as far as their diffs are ready, in a time
     /// that doesn't grow with the number of entries.
-    pub(crate) fn entries_line_counts(&self, entries: Range<usize>) -> (u32, u32) {
+    pub fn entries_line_counts(&self, entries: Range<usize>) -> (u32, u32) {
         let sums = self.line_sums.get_or_init(|| {
             let counts = (0..self.file_entry(self.files.len())).map(|entry| self.entry_line_counts(entry));
             let sums = counts.scan((0, 0), |(added, removed), (more, fewer)| {
@@ -323,7 +323,7 @@ impl CommitModel {
 
     /// Keeps the full diffs of `diffs`, by their versions, for drawing, in each file with those versions whose diff is
     /// ready. Nothing derives from the full diffs, so the revision stays.
-    pub(crate) fn keep_full_diffs(&mut self, diffs: &HashMap<&DiffKey, &Arc<PreparedDiff>>) {
+    pub fn keep_full_diffs(&mut self, diffs: &HashMap<&DiffKey, &Arc<PreparedDiff>>) {
         for file in &mut self.files {
             if matches!(file.diff, DiffState::Ready(_))
                 && let Some(&diff) = diffs.get(&file.key)
@@ -335,7 +335,7 @@ impl CommitModel {
 
     /// Drops the full diffs of the files, once the commit is far from the selected commit. The revision stays, as for
     /// [`keep_full_diffs`](Self::keep_full_diffs).
-    pub(crate) fn drop_full_diffs(&mut self) {
+    pub fn drop_full_diffs(&mut self) {
         for file in &mut self.files {
             file.full = None;
         }
@@ -348,7 +348,7 @@ impl CommitModel {
     /// text have one hunk with one line, which stands for the whole description or file. A description's hunk is keyed
     /// by the description's hash. An executable-bit change alongside text gets its own hunk with one line so the
     /// user can select and mark it separately.
-    pub(crate) fn add_to(&self, tree: &mut TreeBuilder<HunkId>) {
+    pub fn add_to(&self, tree: &mut TreeBuilder<HunkId>) {
         let mut commit = tree.commit(self.change.clone());
 
         if let Some(model) = self.description() {
@@ -438,17 +438,17 @@ impl CommitModel {
 
 /// A description that a commit shows, which is an entry of the commit.
 #[derive(Debug)]
-pub(crate) struct DescriptionModel {
-    pub(crate) text: Arc<str>,
-    pub(crate) hash: DescriptionHash,
+pub struct DescriptionModel {
+    pub text: Arc<str>,
+    pub hash: DescriptionHash,
 
     /// The lines of the description's entry.
-    pub(crate) lines: DescriptionLines,
+    pub lines: DescriptionLines,
 }
 
 impl DescriptionModel {
     /// The description `text`, whose entry has `lines`.
-    pub(crate) fn new(text: &str, lines: DescriptionLines) -> Self {
+    pub fn new(text: &str, lines: DescriptionLines) -> Self {
         Self {
             text: text.into(),
             hash: DescriptionHash::of(text),
@@ -458,17 +458,17 @@ impl DescriptionModel {
 
     /// Whether the change has no description, so that its entry shows a placeholder, which is nothing to review: its
     /// hunk counts towards no progress, and `r` doesn't mark it.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
     /// The first line of the description.
-    pub(crate) fn title(&self) -> &str {
+    pub fn title(&self) -> &str {
         self.text.lines().next().unwrap_or_default()
     }
 
     /// The text of the line at `index` of the description's entry, or nothing if the entry has fewer lines.
-    pub(crate) fn line(&self, index: usize) -> &str {
+    pub fn line(&self, index: usize) -> &str {
         match &self.lines {
             DescriptionLines::Text { ranges, .. } => ranges
                 .get(index)
@@ -481,7 +481,7 @@ impl DescriptionModel {
 
 /// The lines of a description's entry, as the review tree and the diff pane show them.
 #[derive(Debug)]
-pub(crate) enum DescriptionLines {
+pub enum DescriptionLines {
     /// The lines of the description.
     Text {
         /// The byte range of each line, without its line ending.
@@ -502,7 +502,7 @@ pub(crate) enum DescriptionLines {
 
 impl DescriptionLines {
     /// The lines of `description`. A line longer than [`SizeLimits::tokenized_line`] has no tokens.
-    pub(crate) fn text(description: &str, limits: SizeLimits) -> Self {
+    pub fn text(description: &str, limits: SizeLimits) -> Self {
         let (ranges, token_counts) = description
             .lines()
             .map(|line| {
@@ -521,7 +521,7 @@ impl DescriptionLines {
     /// The lines that an interdiff shows of the description `new`, which the evolution entry changed from `old`: the
     /// rows of the diff, or none if the entry left the description as it was. When the diff shows no change, as when
     /// only a final newline differs, or fails, they are the lines of `new`.
-    pub(crate) fn change(old: &str, new: &str, limits: SizeLimits) -> Self {
+    pub fn change(old: &str, new: &str, limits: SizeLimits) -> Self {
         if old == new {
             return Self::Unchanged;
         }
@@ -531,7 +531,7 @@ impl DescriptionLines {
     }
 
     /// The number of lines.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         match self {
             Self::Text { ranges, .. } => ranges.len(),
             Self::Diff(diff) => diff.token_counts.len(),
@@ -539,56 +539,56 @@ impl DescriptionLines {
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
 /// What the stack pane and the files pane's header show about a commit, besides its description.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct CommitDetails {
+pub struct CommitDetails {
     /// When the author wrote the commit, whose age the files pane's header shows.
-    pub(crate) authored: Option<jiff::Timestamp>,
+    pub authored: Option<jiff::Timestamp>,
 
     /// The length of the shortest prefix of the change ID that names the commit, which the panes highlight.
-    pub(crate) change_id_prefix_len: usize,
+    pub change_id_prefix_len: usize,
 
-    pub(crate) is_working_copy: bool,
+    pub is_working_copy: bool,
 
     /// The version of the commit that a mark records as the one that the user reviewed: the trees and the description
     /// that the stack shows, as [`jujuba_repo::ReviewedCommit::encode`] encodes them. The documents of a range of several
     /// commits and of a version of a commit have none.
-    pub(crate) version: Option<jujuba_review::ReviewedVersion>,
+    pub version: Option<jujuba_review::ReviewedVersion>,
 }
 
 /// A file that a commit changes.
 #[derive(Debug)]
-pub(crate) struct FileModel {
-    pub(crate) path: RepoPath,
-    pub(crate) status: FileStatus,
+pub struct FileModel {
+    pub path: RepoPath,
+    pub status: FileStatus,
 
     /// The versions that the file's diff compares.
-    pub(crate) key: DiffKey,
+    pub key: DiffKey,
 
-    pub(crate) diff: DiffState,
+    pub diff: DiffState,
 
     /// The full diff of the shape that `diff` holds, while the file's commit is near the selected commit.
-    pub(crate) full: Option<Arc<PreparedDiff>>,
+    pub full: Option<Arc<PreparedDiff>>,
 
     /// Where the file comes from, if its commit copies or renames it.
-    pub(crate) copy_source: Option<CopySource>,
+    pub copy_source: Option<CopySource>,
 }
 
 impl FileModel {
     /// Whether the diff shows lines of the file's text, which a comment can be on. A file whose diff shows it as a
     /// whole, such as a binary file, or whose diff isn't known, only has comments on the whole file.
-    pub(crate) fn shows_text(&self) -> bool {
+    pub fn shows_text(&self) -> bool {
         matches!(self.diff.shape().map(|shape| &shape.body), Some(ShapeBody::Text(_)))
     }
 
     /// The versions of the diff that the file shows: its own, or those of the outdated diff that it shows until its
     /// own is ready. The full diff and the highlights of the rows that the pane draws belong to them.
-    pub(crate) fn shown_key(&self) -> &DiffKey {
+    pub fn shown_key(&self) -> &DiffKey {
         match &self.diff {
             DiffState::Outdated { key, .. } => key,
             DiffState::Pending | DiffState::Ready(_) | DiffState::Failed(_) => &self.key,
@@ -596,12 +596,12 @@ impl FileModel {
     }
 
     /// Whether the file's commit copies or renames it and leaves its content as it was.
-    pub(crate) fn is_copy_without_changes(&self) -> bool {
+    pub fn is_copy_without_changes(&self) -> bool {
         self.copy_source.is_some() && self.key.before == self.key.after
     }
 
     /// The IDs of the file's hunks, or `None` while its diff isn't known.
-    pub(crate) fn hunk_ids(&self) -> Option<impl Iterator<Item = HunkId> + '_> {
+    pub fn hunk_ids(&self) -> Option<impl Iterator<Item = HunkId> + '_> {
         self.diff.shape().map(DiffShape::hunk_ids)
     }
 }
@@ -621,15 +621,15 @@ pub enum FileStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DiffKey {
     /// The version before the change, or `None` if the change added the file.
-    pub(crate) before: Option<FileVersion>,
+    pub before: Option<FileVersion>,
 
     /// The version after the change, or `None` if the change deleted the file.
-    pub(crate) after: Option<FileVersion>,
+    pub after: Option<FileVersion>,
 }
 
 /// Whether the diff of a file is ready.
 #[derive(Clone, Debug)]
-pub(crate) enum DiffState {
+pub enum DiffState {
     /// A worker is preparing the diff.
     Pending,
 
@@ -650,7 +650,7 @@ pub(crate) enum DiffState {
 
 impl DiffState {
     /// The shape of the diff that the app shows: the current one, or the outdated one until the current one is ready.
-    pub(crate) fn shape(&self) -> Option<&DiffShape> {
+    pub fn shape(&self) -> Option<&DiffShape> {
         match self {
             Self::Ready(shape) | Self::Outdated { shape, .. } => Some(shape),
             Self::Pending | Self::Failed(_) => None,
@@ -658,7 +658,7 @@ impl DiffState {
     }
 
     /// The shape of the diff of the file's current versions, if it is ready.
-    pub(crate) fn current(&self) -> Option<&DiffShape> {
+    pub fn current(&self) -> Option<&DiffShape> {
         match self {
             Self::Ready(shape) => Some(shape),
             Self::Pending | Self::Outdated { .. } | Self::Failed(_) => None,
@@ -678,7 +678,7 @@ pub enum DiffError {
 
 /// How a file of a combined diff reads and writes review marks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CombinedMarkKey {
+pub enum CombinedMarkKey {
     /// The combined diff is identical to one commit's diff (`commit_files.len() == 1`, not [`FileStatus::Unchanged`],
     /// and both path and [`DiffKey`] match), so marks read and write that commit's normal per-commit marks directly.
     Direct { commit: usize, path: RepoPath },
@@ -692,42 +692,42 @@ pub(crate) enum CombinedMarkKey {
 /// What a combined diff keeps of one of its files besides the file's model: the files of the selected
 /// commits that it stands for, how its review marks are keyed, and the commits that changed each of its hunks.
 #[derive(Debug)]
-pub(crate) struct CombinedFile {
+pub struct CombinedFile {
     /// The files of the selected commits that the file stands for, newest first: the file in each commit that changes
     /// it.
-    pub(crate) commit_files: Vec<CommitFile>,
+    pub commit_files: Vec<CommitFile>,
 
     /// How review marks for this combined file are read and written, precomputed when the combined document is built.
-    pub(crate) mark_key: Option<CombinedMarkKey>,
+    pub mark_key: Option<CombinedMarkKey>,
 
-    pub(crate) hunk_commits: HunkCommits,
+    pub hunk_commits: HunkCommits,
 }
 
 impl CombinedFile {
     /// The versions of the diffs that the commits of the hunks of `file`, the file of the range, are traced through:
     /// those of `file`, then those of its commit files.
-    pub(crate) fn versions<'a>(&'a self, file: &'a FileModel) -> impl Iterator<Item = &'a DiffKey> {
+    pub fn versions<'a>(&'a self, file: &'a FileModel) -> impl Iterator<Item = &'a DiffKey> {
         iter::once(&file.key).chain(self.commit_files.iter().map(|file| &file.key))
     }
 }
 
 /// A file of a selected commit that a file of a combined diff stands for.
 #[derive(Clone, Debug)]
-pub(crate) struct CommitFile {
+pub struct CommitFile {
     /// The index of the commit relative to the start of the combined diff's range.
-    pub(crate) commit: usize,
+    pub commit: usize,
 
     /// The path of the file in the commit.
-    pub(crate) path: RepoPath,
+    pub path: RepoPath,
 
     /// The versions that the commit's diff of the file compares.
-    pub(crate) key: DiffKey,
+    pub key: DiffKey,
 }
 
 /// What the app knows of the commits that changed each hunk of a file of a combined diff, which a worker traces through
 /// the diffs of the file in the range and in each of its commit files, as [`DiffShape::hunk_commits`] describes.
 #[derive(Clone, Debug)]
-pub(crate) enum HunkCommits {
+pub enum HunkCommits {
     /// Nothing, until the diffs are ready.
     Unknown,
 
@@ -741,10 +741,10 @@ pub(crate) enum HunkCommits {
 /// A number that identifies a version of a [`CommitModel`]. Each new number is larger than all before it, so two models
 /// with the same number are the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Revision(u64);
+pub struct Revision(u64);
 
 impl Revision {
-    pub(crate) fn next() -> Self {
+    pub fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
@@ -760,17 +760,14 @@ impl Default for Revision {
 
 /// An entry of a commit.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Entry<'a> {
+pub enum Entry<'a> {
     Description(&'a DescriptionModel),
 
     File(&'a FileModel),
 }
 
 /// The commit and the file of `node`, a node of the review tree of `commits` at or below a file's entry.
-pub(crate) fn file_of<'c>(
-    commits: &'c [CommitModel],
-    node: Node<'_, HunkId>,
-) -> Option<(&'c CommitModel, &'c FileModel)> {
+pub fn file_of<'c>(commits: &'c [CommitModel], node: Node<'_, HunkId>) -> Option<(&'c CommitModel, &'c FileModel)> {
     let commit = commits.get(node.ancestor(Level::Commit)?.index_in_parent())?;
 
     match commit.entry(node.ancestor(Level::Entry)?.index_in_parent())? {

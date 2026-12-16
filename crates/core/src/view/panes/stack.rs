@@ -193,7 +193,7 @@ pub enum StackLine<'a> {
 
 /// The width of the column of a row's progress, sized for a progress of `max_total` hunks, with room for at least two
 /// digits on each side (`5` columns) and limited to half of a body of `body_width` columns.
-pub(super) fn progress_width(body_width: u16, max_total: usize) -> u16 {
+pub fn progress_width(body_width: u16, max_total: usize) -> u16 {
     let digits = (max_total.max(1).ilog10() as u16 + 1).max(2);
 
     (2 * digits + 1).min(body_width / 2)

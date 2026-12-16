@@ -10,7 +10,7 @@ use jujuba_repo::Parent;
 /// The graph of a stack: for each line of the stack pane, the commits first and then the base, the cells of the
 /// columns, two characters each, with the commit's own column marked by `@`.
 #[derive(Debug, Default)]
-pub(crate) struct Graph {
+pub struct Graph {
     lines: Vec<String>,
 
     /// For each line, the cells of the edges that go on below it, such as under a line that the pane puts between two
@@ -21,7 +21,7 @@ pub(crate) struct Graph {
 impl Graph {
     /// The graph of commits with the parents `parents`, in the order of `jj log`, on top of `base_len` visible base
     /// commits.
-    pub(crate) fn new(parents: &[&[Parent]], base_len: usize) -> Self {
+    pub fn new(parents: &[&[Parent]], base_len: usize) -> Self {
         let commit_count = parents.len();
         let mut columns: Vec<Option<Target>> = Vec::new();
         let mut lines = Vec::with_capacity(commit_count + base_len);
@@ -91,21 +91,21 @@ impl Graph {
     }
 
     /// The cells of the graph on the pane's line `line`.
-    pub(crate) fn line(&self, line: usize) -> &str {
+    pub fn line(&self, line: usize) -> &str {
         self.lines.get(line).map_or("", String::as_str)
     }
 
     /// The cells of the edges that go on below the pane's line `line`.
-    pub(crate) fn continuation(&self, line: usize) -> &str {
+    pub fn continuation(&self, line: usize) -> &str {
         self.continuations.get(line).map_or("", String::as_str)
     }
 }
 
 /// The mark of a commit's own cell, which the pane replaces with the commit's marker.
-pub(crate) const COMMIT: char = '@';
+pub const COMMIT: char = '@';
 
 /// The end of an edge to an elided ancestor of the base, on the line after the commit that the edge leaves.
-pub(crate) const ELIDED: char = '~';
+pub const ELIDED: char = '~';
 
 /// What a column of the graph waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

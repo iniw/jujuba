@@ -7,7 +7,7 @@ use jiff::{
 };
 
 /// `count` and `noun`, in the plural unless `count` is 1, such as `1 commit` or `2 commits`.
-pub(crate) fn plural(count: usize, noun: &str) -> String {
+pub fn plural(count: usize, noun: &str) -> String {
     if count == 1 {
         format!("1 {noun}")
     } else {
@@ -16,7 +16,7 @@ pub(crate) fn plural(count: usize, noun: &str) -> String {
 }
 
 /// How long ago `then` was at `now`, as a person says it, such as `5 minutes ago` or `3 months ago`.
-pub(crate) fn age_text(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
+pub fn age_text(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
     const PRINTER: SpanPrinter = SpanPrinter::new()
         .designator(Designator::Verbose)
         .spacing(Spacing::BetweenUnitsAndDesignators);

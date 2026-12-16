@@ -10,7 +10,7 @@ use crate::app::{App, Pane};
 
 impl App {
     /// What the diff pane shows now, which [`keep_anchor`](Self::keep_anchor) keeps on its row.
-    pub(super) fn anchor(&self) -> Anchor {
+    pub fn anchor(&self) -> Anchor {
         let height = self.diff_body_height();
         let document = self.document();
         // The diff pane counts its rows through the rows of its window.
@@ -32,7 +32,7 @@ impl App {
     }
 
     /// Scrolls the diff pane so that what `anchor` found shows on the same row, as far as the pane's rows go.
-    pub(super) fn keep_anchor(&mut self, Anchor(anchor): Anchor) {
+    pub fn keep_anchor(&mut self, Anchor(anchor): Anchor) {
         let Some((node, offset)) = anchor else {
             return;
         };
@@ -53,7 +53,7 @@ impl App {
 
 /// The node of the diff pane that keeps its row, as [`App::anchor`] finds it before the tree and the layouts
 /// change, with its row on the screen, counted from the pane's first row.
-pub(super) struct Anchor(Option<(AnchorNode, i64)>);
+pub struct Anchor(Option<(AnchorNode, i64)>);
 
 /// The node of the diff pane that keeps its row.
 enum AnchorNode {

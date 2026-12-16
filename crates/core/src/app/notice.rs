@@ -165,14 +165,14 @@ pub enum Warning {
 }
 
 /// A notice and until when it shows.
-pub(super) struct ShownNotice {
+pub struct ShownNotice {
     notice: Notice,
     until: std::time::Instant,
 }
 
 impl App {
     /// Shows `notice` in the statusline for a few seconds, unless a notice of a higher level shows.
-    pub(super) fn notify(&mut self, notice: impl Into<Notice>) {
+    pub fn notify(&mut self, notice: impl Into<Notice>) {
         let notice = notice.into();
         if self.notice().is_some_and(|shown| shown.level() > notice.level()) {
             return;
@@ -186,19 +186,19 @@ impl App {
     }
 
     /// Drops the notice once its time is up, and returns whether it dropped one.
-    pub(super) fn drop_expired_notice(&mut self) -> bool {
+    pub fn drop_expired_notice(&mut self) -> bool {
         let now = self.now.instant;
 
         self.notice.take_if(|shown| shown.until <= now).is_some()
     }
 
     /// Stops showing the notice that shows, if it is an info notice.
-    pub(super) fn drop_info_notice(&mut self) {
+    pub fn drop_info_notice(&mut self) {
         self.notice.take_if(|shown| matches!(shown.notice, Notice::Info(_)));
     }
 
     /// Shows `error` in the statusline for a few seconds.
-    pub(super) fn report(&mut self, error: &dyn std::error::Error) {
+    pub fn report(&mut self, error: &dyn std::error::Error) {
         self.notify(Notice::Error(ErrorChain(error).to_string()));
     }
 

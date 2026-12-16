@@ -14,7 +14,7 @@ use crate::{
 
 /// A semantic text field of a [`ListItem`] that list search matches against and the view highlights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ListField {
+pub enum ListField {
     /// The commit's short change ID, or the oldest commit of a range.
     CommitOldest,
 
@@ -54,7 +54,7 @@ impl From<Vec<(ListField, String)>> for ListSearchFields {
 
 impl ListSearchFields {
     /// The searchable fields of `item`, or empty if the item is gone.
-    pub(crate) fn of(app: &App, item: &ListItem) -> Self {
+    pub fn of(app: &App, item: &ListItem) -> Self {
         let mut fields = Vec::with_capacity(6);
         visit_item_fields(app, item, &mut |field, text| {
             fields.push((field, text.to_owned()));
@@ -64,7 +64,7 @@ impl ListSearchFields {
     }
 
     /// Writes the single-space-joined searchable text of an unreviewed target into `out`, clearing `out` first.
-    pub(crate) fn write_unreviewed_text(app: &App, commit: usize, target: &ReviewTarget, out: &mut String) {
+    pub fn write_unreviewed_text(app: &App, commit: usize, target: &ReviewTarget, out: &mut String) {
         out.clear();
         let mut first = true;
         visit_unreviewed_fields(app, commit, target, &mut |_, text| {
@@ -73,7 +73,7 @@ impl ListSearchFields {
     }
 
     /// Writes the single-space-joined searchable text of `item` into `out`, clearing `out` first.
-    pub(crate) fn write_item_text(app: &App, item: &ListItem, out: &mut String) {
+    pub fn write_item_text(app: &App, item: &ListItem, out: &mut String) {
         out.clear();
         let mut first = true;
         visit_item_fields(app, item, &mut |_, text| {
@@ -82,7 +82,7 @@ impl ListSearchFields {
     }
 
     /// Joins all non-empty fields with a single space, as the search worker searches them.
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.fields
             .iter()
             .filter(|(_, text)| !text.is_empty())
@@ -91,7 +91,7 @@ impl ListSearchFields {
     }
 
     /// Maps byte `matches` within [`text`](Self::text) back to byte ranges local to `target`.
-    pub(crate) fn field_ranges(&self, matches: &[Range<u32>], target: ListField) -> Vec<Range<u32>> {
+    pub fn field_ranges(&self, matches: &[Range<u32>], target: ListField) -> Vec<Range<u32>> {
         if matches.is_empty() {
             return Vec::new();
         }
@@ -265,7 +265,7 @@ fn short_change_id<'a>(change: &'a ChangeId, model: Option<&CommitModel>) -> &'a
 }
 
 /// The searchable place string of `comment`, matching what the comments list displays in its place column.
-pub(crate) fn comment_place(comment: &Comment) -> String {
+pub fn comment_place(comment: &Comment) -> String {
     if comment.targets.len() > 1 {
         return format!("{} locations", comment.targets.len());
     }
@@ -286,7 +286,7 @@ pub(crate) fn comment_place(comment: &Comment) -> String {
 }
 
 /// The searchable place and line text of a diff match.
-pub(crate) fn diff_match_place_and_text<'a>(path: &RepoPath, row: Option<(RowKind, &'a str)>) -> (String, &'a str) {
+pub fn diff_match_place_and_text<'a>(path: &RepoPath, row: Option<(RowKind, &'a str)>) -> (String, &'a str) {
     let name = path.file_name();
     match row {
         Some((kind, text)) => {

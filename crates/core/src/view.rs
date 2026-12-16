@@ -43,7 +43,7 @@ use self::{
     fields::{Field, Kind, Row},
     panel::{Body, Panel, Placement},
 };
-pub(crate) use self::{hold::Hold, side_scroll::SideScrolls};
+pub use self::{hold::Hold, side_scroll::SideScrolls};
 use crate::app::{
     App, CHANGE_ID_LEN, ErrorChain, Focused, OverlayState, Pane, PickerRow, PickerState, PreviewStatus, SearchKind,
     SearchPrompt, TypedRevset, text::plural,
@@ -65,12 +65,12 @@ pub mod text;
 /// What the view keeps between frames: render-only state that [`App`] does not hold, because nothing in
 /// [`crate::app`] or its behaviour tests depends on it.
 #[derive(Default)]
-pub(crate) struct ViewState {
+pub struct ViewState {
     /// The panes of the last frame in which they were complete, which the screen shows for a while when the panes of
     /// the current state aren't.
-    pub(crate) hold: Hold,
+    pub hold: Hold,
 
-    pub(crate) side_scrolls: SideScrolls,
+    pub side_scrolls: SideScrolls,
 
     /// Cached list panel column widths, measured incrementally per commit for the unreviewed list.
     list_columns: lists::ListColumns,
@@ -81,7 +81,7 @@ pub(crate) struct ViewState {
 ///
 /// Called by [`crate::Session::draw`] after [`App::prepare_frame`]. Reads [`App`] strictly through its domain
 /// projections, lazy [`panes`] and accessors, and never mutates application state.
-pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
+pub fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
     let panes = app.panes();
 
     if let Some(error) = app.blocking_error() {
@@ -138,7 +138,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, state: &mut ViewState) {
 }
 
 /// How the panes name the folder of `directory`: the directory's path, such as `crates/repo/`.
-pub(crate) fn folder_name(directory: &RepoPath) -> String {
+pub fn folder_name(directory: &RepoPath) -> String {
     format!("{directory}/")
 }
 
@@ -147,7 +147,7 @@ const DESCRIPTION_PLACEHOLDER: &str = "(no description set)";
 
 /// The title of a commit as the panes show it, and its style: the first line of its description, unstyled, or what jj
 /// shows for a commit without one, in `placeholder`, such as [`theme::DESCRIPTION_PLACEHOLDER`].
-pub(crate) fn display_title(first_line: &str, placeholder: Style) -> (&str, Style) {
+pub fn display_title(first_line: &str, placeholder: Style) -> (&str, Style) {
     if first_line.is_empty() {
         (DESCRIPTION_PLACEHOLDER, placeholder)
     } else {
@@ -176,89 +176,88 @@ pub mod theme {
     use crate::app::Notice;
     use crate::view::SELECTION_BACKGROUND;
 
-    pub(super) const SELECTED: Style = Style::new().bg(SELECTION_BACKGROUND);
+    pub const SELECTED: Style = Style::new().bg(SELECTION_BACKGROUND);
 
     /// The rows of the stack and files panes that hold the position, while it is below their level.
-    pub(super) const POSITION: Style = Style::new().bg(super::POSITION_BACKGROUND);
-    pub(super) const SELECTED_TOKEN: Style = Style::new().add_modifier(Modifier::REVERSED);
-    pub(super) const DIM: Style = Style::new().fg(Color::DarkGray);
-    pub(super) const HEADER: Style = Style::new().add_modifier(Modifier::BOLD);
-    pub(super) const REVIEWED: Style = Style::new().fg(Color::Green);
-    pub(super) const PARTIAL: Style = Style::new().fg(Color::Yellow);
+    pub const POSITION: Style = Style::new().bg(super::POSITION_BACKGROUND);
+    pub const SELECTED_TOKEN: Style = Style::new().add_modifier(Modifier::REVERSED);
+    pub const DIM: Style = Style::new().fg(Color::DarkGray);
+    pub const HEADER: Style = Style::new().add_modifier(Modifier::BOLD);
+    pub const REVIEWED: Style = Style::new().fg(Color::Green);
+    pub const PARTIAL: Style = Style::new().fg(Color::Yellow);
 
-    pub(super) const REMOVED: Style = Style::new().fg(Color::Red);
-    pub(super) const ADDED: Style = Style::new().fg(Color::Green);
-    pub(super) const REMOVED_CHANGE: Style = Style::new().fg(Color::Red).bg(Color::Indexed(52));
-    pub(super) const ADDED_CHANGE: Style = Style::new().fg(Color::Green).bg(super::ADDED_CHANGE_BACKGROUND);
+    pub const REMOVED: Style = Style::new().fg(Color::Red);
+    pub const ADDED: Style = Style::new().fg(Color::Green);
+    pub const REMOVED_CHANGE: Style = Style::new().fg(Color::Red).bg(Color::Indexed(52));
+    pub const ADDED_CHANGE: Style = Style::new().fg(Color::Green).bg(super::ADDED_CHANGE_BACKGROUND);
 
     /// The changed words of a highlighted removed or added line, whose foreground is the syntax's.
-    pub(super) const REMOVED_BACKGROUND: Style = Style::new().bg(Color::Indexed(52));
-    pub(super) const ADDED_BACKGROUND: Style = Style::new().bg(super::ADDED_CHANGE_BACKGROUND);
+    pub const REMOVED_BACKGROUND: Style = Style::new().bg(Color::Indexed(52));
+    pub const ADDED_BACKGROUND: Style = Style::new().bg(super::ADDED_CHANGE_BACKGROUND);
 
-    pub(super) const BOOKMARK: Style = Style::new().fg(Color::Magenta);
+    pub const BOOKMARK: Style = Style::new().fg(Color::Magenta);
 
     // The parts of a commit as `jj log` colours them by default. They use the terminal's named colours, as jj does, so
     // that the terminal's palette gives them the same colours as in `jj log`.
 
     /// The shortest unique prefix of a change ID, which `jj log` highlights.
-    pub(super) const CHANGE_PREFIX: Style = Style::new().fg(Color::Magenta).add_modifier(Modifier::BOLD);
-    pub(super) const WORKING_COPY_CHANGE_PREFIX: Style =
-        Style::new().fg(Color::LightMagenta).add_modifier(Modifier::BOLD);
+    pub const CHANGE_PREFIX: Style = Style::new().fg(Color::Magenta).add_modifier(Modifier::BOLD);
+    pub const WORKING_COPY_CHANGE_PREFIX: Style = Style::new().fg(Color::LightMagenta).add_modifier(Modifier::BOLD);
 
     /// The rest of a change ID after its shortest unique prefix.
-    pub(super) const CHANGE_REST: Style = Style::new().fg(Color::DarkGray);
+    pub const CHANGE_REST: Style = Style::new().fg(Color::DarkGray);
 
     /// The row of the working-copy commit in the stack pane.
-    pub(super) const WORKING_COPY: Style = Style::new().add_modifier(Modifier::BOLD);
-    pub(super) const WORKING_COPY_NODE: Style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
-    pub(super) const IMMUTABLE_NODE: Style = Style::new().fg(Color::LightCyan).add_modifier(Modifier::BOLD);
+    pub const WORKING_COPY: Style = Style::new().add_modifier(Modifier::BOLD);
+    pub const WORKING_COPY_NODE: Style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
+    pub const IMMUTABLE_NODE: Style = Style::new().fg(Color::LightCyan).add_modifier(Modifier::BOLD);
 
     /// The end of an edge to an elided ancestor in the stack pane's graph.
-    pub(super) const ELIDED: Style = Style::new().fg(Color::DarkGray);
+    pub const ELIDED: Style = Style::new().fg(Color::DarkGray);
 
     /// The placeholder of a commit without a description, and that of an empty commit, which changes no files.
-    pub(super) const DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::Yellow);
-    pub(super) const EMPTY_DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::Green);
-    pub(super) const WORKING_COPY_EMPTY_DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::LightGreen);
+    pub const DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::Yellow);
+    pub const EMPTY_DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::Green);
+    pub const WORKING_COPY_EMPTY_DESCRIPTION_PLACEHOLDER: Style = Style::new().fg(Color::LightGreen);
 
     /// What the root commit shows in place of its description.
-    pub(super) const ROOT: Style = Style::new().fg(Color::Green);
+    pub const ROOT: Style = Style::new().fg(Color::Green);
 
     /// The matches of the search.
-    pub(super) const SEARCH_MATCH: Style = Style::new().fg(Color::Black).bg(super::MATCH_BACKGROUND);
-    pub(super) const ERROR: Style = Style::new().fg(Color::Red);
-    pub(super) const FOCUS_BORDER: Style = Style::new().fg(super::FOCUS_BORDER_COLOR);
-    pub(super) const EXTEND_BORDER: Style = Style::new().fg(super::EXTEND_BORDER_COLOR);
-    pub(super) const BORDER: Style = Style::new().fg(Color::DarkGray);
-    pub(super) const EXTEND_BADGE: Style = Style::new()
+    pub const SEARCH_MATCH: Style = Style::new().fg(Color::Black).bg(super::MATCH_BACKGROUND);
+    pub const ERROR: Style = Style::new().fg(Color::Red);
+    pub const FOCUS_BORDER: Style = Style::new().fg(super::FOCUS_BORDER_COLOR);
+    pub const EXTEND_BORDER: Style = Style::new().fg(super::EXTEND_BORDER_COLOR);
+    pub const BORDER: Style = Style::new().fg(Color::DarkGray);
+    pub const EXTEND_BADGE: Style = Style::new()
         .fg(Color::Black)
         .bg(super::EXTEND_BORDER_COLOR)
         .add_modifier(Modifier::BOLD);
 
     /// The mark of a scrollbar, on the row of the line that shows the position.
-    pub(super) const SCROLL_MARK: Style = Style::new().fg(Color::White);
+    pub const SCROLL_MARK: Style = Style::new().fg(Color::White);
 
-    pub(super) const COMMENT: Style = Style::new().fg(Color::Yellow);
+    pub const COMMENT: Style = Style::new().fg(Color::Yellow);
 
     /// The bar of the comment that the next `cd` deletes, brighter than a comment's.
-    pub(super) const NEXT_DELETED_COMMENT: Style = Style::new()
+    pub const NEXT_DELETED_COMMENT: Style = Style::new()
         .fg(super::NEXT_DELETED_COMMENT_COLOR)
         .add_modifier(Modifier::BOLD);
 
     /// The text that a comment refers to, underlined in the comment's colour.
-    pub(super) const COMMENTED: Style = Style::new()
+    pub const COMMENTED: Style = Style::new()
         .underline_color(Color::Yellow)
         .add_modifier(Modifier::UNDERLINED);
 
     /// The selected level in the statusline.
-    pub(super) const INVERTED: Style = Style::new().add_modifier(Modifier::REVERSED);
+    pub const INVERTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 
     /// Characters that the text escapes, such as control characters.
-    pub(super) const ESCAPED: Style = Style::new().add_modifier(Modifier::DIM);
+    pub const ESCAPED: Style = Style::new().add_modifier(Modifier::DIM);
 
     /// The style of a count of reviewed hunks: green when complete, yellow when partly reviewed, and `base` when
     /// nothing is reviewed or the count is unknown.
-    pub(super) fn progress(progress: jujuba_review::Progress, base: Style) -> Style {
+    pub fn progress(progress: jujuba_review::Progress, base: Style) -> Style {
         if progress.is_complete() {
             REVIEWED
         } else if progress.is_known() && progress.reviewed() > 0 {
@@ -270,7 +269,7 @@ pub mod theme {
 
     /// The style of a pane's border and scrollbar: highlighted while the pane has the focus, in the extend colour while
     /// movements extend its selection, and muted otherwise.
-    pub(super) fn pane_border(focused: bool, extending: bool) -> Style {
+    pub fn pane_border(focused: bool, extending: bool) -> Style {
         match (focused, extending) {
             (true, true) => EXTEND_BORDER,
             (true, false) => FOCUS_BORDER,
@@ -280,7 +279,7 @@ pub mod theme {
 
     /// The style of the statusline's badge of `mode`, in the colour of its kind: the tree, a list, a menu, view mode or
     /// a text input.
-    pub(super) fn mode(mode: Mode) -> Style {
+    pub fn mode(mode: Mode) -> Style {
         let background = match mode {
             Mode::Tree => 110,
             Mode::List(_) => 140,
@@ -295,7 +294,7 @@ pub mod theme {
     }
 
     /// The style of `notice` in the statusline: coloured text on a background tinted with the colour of its level.
-    pub(super) fn notice(notice: &Notice) -> Style {
+    pub fn notice(notice: &Notice) -> Style {
         let (foreground, background) = match notice {
             Notice::Info(_) => (Color::Indexed(250), Color::Indexed(236)),
             Notice::Warning(_) => (Color::Indexed(221), Color::Indexed(58)),
@@ -739,17 +738,17 @@ fn draw_pane_border(frame: &mut Frame, area: Rect, fields: Vec<Field>, border: S
 }
 
 /// A pane's scrollbar, in lines of the pane: it has `count` lines, shows them from `first`, and marks the line `mark`.
-pub(super) struct Scrollbar {
-    pub(super) count: u32,
-    pub(super) first: u32,
-    pub(super) mark: Option<u32>,
+pub struct Scrollbar {
+    pub count: u32,
+    pub first: u32,
+    pub mark: Option<u32>,
 }
 
 impl Scrollbar {
     /// Draws the scrollbar in the right border of the pane in `area`, which [`draw_pane_border`] drew, in `style`. The
     /// border is the track. The thumb covers the part of it that stands for the lines on screen, and the mark the line
     /// `mark`. A pane whose lines fit gets neither.
-    pub(super) fn draw(self, frame: &mut Frame, area: Rect, style: Style) {
+    pub fn draw(self, frame: &mut Frame, area: Rect, style: Style) {
         let Self { count, first, mark } = self;
         let height = area.height.saturating_sub(2);
         if height == 0 || count <= u32::from(height) || area.width < 2 {

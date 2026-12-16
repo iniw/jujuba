@@ -26,7 +26,7 @@ use crate::{
 
 /// Draws the diff pane in `area`, with its text from the column `column`, and returns the furthest column it can
 /// scroll to horizontally.
-pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
+pub fn draw(app: &App, frame: &mut Frame, area: Rect, column: u16) -> u16 {
     if area.is_empty() {
         return 0;
     }

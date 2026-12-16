@@ -9,7 +9,7 @@ impl App {
     /// Selects the commit of the first unreviewed item once the item is known, if the start still waits for it. It runs
     /// after each event and before each frame, but never while an event is handled, so that it sees everything that the
     /// event changed.
-    pub(super) fn advance_startup(&mut self) {
+    pub fn advance_startup(&mut self) {
         let Some(stack) = &self.stack else {
             return;
         };

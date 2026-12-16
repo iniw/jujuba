@@ -49,7 +49,7 @@ use crate::{
 
 /// The actions that `u` undoes and those that `U` redoes, the last one last in each.
 #[derive(Default)]
-pub(crate) struct UndoStack {
+pub struct UndoStack {
     done: VecDeque<Recorded>,
     undone: Vec<Recorded>,
 
@@ -61,20 +61,20 @@ pub(crate) struct UndoStack {
 impl UndoStack {
     /// Keeps the `edits` that an action, which `summary` describes, made at `before`, unless it changed nothing,
     /// until [`finish`](Self::finish) says where it left the user.
-    pub(crate) fn record(&mut self, summary: String, edits: Vec<ReviewEdit>, before: UserPlace) {
+    pub fn record(&mut self, summary: String, edits: Vec<ReviewEdit>, before: UserPlace) {
         if !edits.is_empty() {
             self.unfinished = Some(Unfinished { summary, edits, before });
         }
     }
 
     /// Whether an action waits for [`finish`](Self::finish) to say where it left the user.
-    pub(crate) fn awaits_place(&self) -> bool {
+    pub fn awaits_place(&self) -> bool {
         self.unfinished.is_some()
     }
 
     /// Keeps the action that waits for its place, which is `after`, and forgets the actions that `U` would redo, as a
     /// new action does in an editor.
-    pub(crate) fn finish(&mut self, after: UserPlace) {
+    pub fn finish(&mut self, after: UserPlace) {
         let Some(Unfinished { summary, edits, before }) = self.unfinished.take() else {
             return;
         };
@@ -94,7 +94,7 @@ impl UndoStack {
 
     /// Undoes the last action, which moves to the actions that `U` redoes. Returns `None` when there is nothing to
     /// undo.
-    pub(crate) fn undo(&mut self, review: &mut Review<'_>) -> Option<UndoRedoOutcome> {
+    pub fn undo(&mut self, review: &mut Review<'_>) -> Option<UndoRedoOutcome> {
         let recorded = self.done.pop_back()?;
 
         for edit in recorded.edits.iter().rev() {
@@ -112,7 +112,7 @@ impl UndoStack {
 
     /// Makes the edits of the last undone action again, in their order, which moves the action back to those that
     /// `u` undoes. Returns `None` when there is nothing to redo.
-    pub(crate) fn redo(&mut self, review: &mut Review<'_>) -> Option<UndoRedoOutcome> {
+    pub fn redo(&mut self, review: &mut Review<'_>) -> Option<UndoRedoOutcome> {
         let recorded = self.undone.pop()?;
 
         for edit in &recorded.edits {
@@ -131,7 +131,7 @@ impl UndoStack {
 
 /// An edit of the review, which holds what its inverse needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ReviewEdit {
+pub enum ReviewEdit {
     /// These marks were missing and are set now.
     Marked(Vec<ChangeMarks>),
 
@@ -208,14 +208,14 @@ pub struct UserPlace {
 /// What an undo or a redo did: it applied the inverses of the changes of the action that `summary` describes, or the
 /// changes again, and the user goes back to `place`.
 #[derive(Debug)]
-pub(crate) struct UndoRedoOutcome {
-    pub(crate) summary: String,
-    pub(crate) place: UserPlace,
+pub struct UndoRedoOutcome {
+    pub summary: String,
+    pub place: UserPlace,
 }
 
 /// The marks and the comments, which the review actions change, with the writes that make the same changes in the
 /// store.
-pub(crate) struct Review<'a> {
+pub struct Review<'a> {
     marks: &'a mut Marks,
     comments: &'a mut Comments,
     writes: Vec<jujuba_store::Write>,
@@ -223,7 +223,7 @@ pub(crate) struct Review<'a> {
 }
 
 impl<'a> Review<'a> {
-    pub(crate) fn new(marks: &'a mut Marks, comments: &'a mut Comments) -> Self {
+    pub fn new(marks: &'a mut Marks, comments: &'a mut Comments) -> Self {
         Self {
             marks,
             comments,
@@ -233,12 +233,12 @@ impl<'a> Review<'a> {
     }
 
     /// Whether any `(ChangeGroup, RepoPath)` key in combined marks was newly created or emptied.
-    pub(crate) fn combined_keys_changed(&self) -> bool {
+    pub fn combined_keys_changed(&self) -> bool {
         self.combined_keys_changed
     }
 
     /// The writes that make the changes in the store, in the order of the changes.
-    pub(crate) fn into_writes(self) -> Vec<jujuba_store::Write> {
+    pub fn into_writes(self) -> Vec<jujuba_store::Write> {
         self.writes
     }
 
@@ -246,7 +246,7 @@ impl<'a> Review<'a> {
     /// multi-commit combined file hunks are `combined`: if all of them are marked, removes their marks, and else sets
     /// the missing marks and makes `versions`, the current versions of the selection's changes, the reviewed ones.
     /// Changes nothing if the marks of any referenced change aren't loaded.
-    pub(crate) fn toggle(
+    pub fn toggle(
         &mut self,
         selection: Vec<ChangeMarks>,
         combined: Vec<CombinedFileSelection>,
@@ -360,7 +360,7 @@ impl<'a> Review<'a> {
     }
 
     /// Deletes the comments `ids`, which may repeat.
-    pub(crate) fn delete(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
+    pub fn delete(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
         let comments = ids
             .iter()
             .unique()
@@ -371,7 +371,7 @@ impl<'a> Review<'a> {
     }
 
     /// Marks the comments `ids`, which may repeat, as yanked, those that weren't.
-    pub(crate) fn yank(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
+    pub fn yank(&mut self, ids: &[CommentId]) -> Option<ReviewEdit> {
         let open = ids
             .iter()
             .unique()
@@ -383,14 +383,14 @@ impl<'a> Review<'a> {
     }
 
     /// Marks the comment `id` as open again, if it was yanked.
-    pub(crate) fn reopen(&mut self, id: CommentId) -> Option<ReviewEdit> {
+    pub fn reopen(&mut self, id: CommentId) -> Option<ReviewEdit> {
         let yanked = self.comments.written(id).is_some_and(|comment| comment.yanked);
 
         self.applied(ReviewEdit::Reopened(if yanked { vec![id] } else { Vec::new() }))
     }
 
     /// Adds `comment`, which the user just wrote.
-    pub(crate) fn add(&mut self, comment: Comment) -> ReviewEdit {
+    pub fn add(&mut self, comment: Comment) -> ReviewEdit {
         let edit = ReviewEdit::Added(vec![comment]);
         self.apply(&edit);
 
@@ -398,7 +398,7 @@ impl<'a> Review<'a> {
     }
 
     /// Gives the comment `id` the body `body`, if it has another one.
-    pub(crate) fn edit(&mut self, id: CommentId, body: Body) -> Option<ReviewEdit> {
+    pub fn edit(&mut self, id: CommentId, body: Body) -> Option<ReviewEdit> {
         let before = self.comments.written(id)?.body.clone();
         if before == body {
             return None;
@@ -522,25 +522,25 @@ impl<'a> Review<'a> {
 
 /// What [`Review::toggle`] did.
 #[derive(Debug)]
-pub(crate) struct Toggled {
+pub struct Toggled {
     /// Whether it marked, rather than unmarked.
-    pub(crate) marked: bool,
+    pub marked: bool,
 
     /// The number of descriptions and hunks that it marked or unmarked.
-    pub(crate) count: MarkCount,
+    pub count: MarkCount,
 
-    pub(crate) edits: Vec<ReviewEdit>,
+    pub edits: Vec<ReviewEdit>,
 }
 
 /// The marks of a change that the app hasn't loaded from the store yet, which a toggle can't change, because the marks
 /// that load later would replace what it did.
 #[derive(Debug, thiserror::Error)]
 #[error("The review is still loading")]
-pub(crate) struct NotLoaded;
+pub struct NotLoaded;
 
 impl App {
     /// Runs `act` on the review, then gives its writes to the store.
-    pub(super) fn change_review<T>(&mut self, act: impl FnOnce(&mut Review<'_>) -> T) -> T {
+    pub fn change_review<T>(&mut self, act: impl FnOnce(&mut Review<'_>) -> T) -> T {
         let mut review = Review::new(&mut self.marks, &mut self.comments);
         let result = act(&mut review);
 
@@ -555,7 +555,7 @@ impl App {
     }
 
     /// Gives `writes`, the writes of changes of the review, to the store.
-    pub(super) fn write_review(&mut self, writes: Vec<jujuba_store::Write>) {
+    pub fn write_review(&mut self, writes: Vec<jujuba_store::Write>) {
         for write in writes {
             match &write {
                 jujuba_store::Write::Marks { marks, set } => {
@@ -608,7 +608,7 @@ impl App {
     /// Keeps the `edits` that an action, which `summary` describes, made at `place`, for `u`. An action that changed
     /// the review also drops the info notice of the action before it, which may describe the review as it was, as
     /// "Nothing left to review" does before an unmark, so the action must show its own notice after this.
-    pub(super) fn record(&mut self, summary: String, edits: Vec<ReviewEdit>, place: UserPlace) {
+    pub fn record(&mut self, summary: String, edits: Vec<ReviewEdit>, place: UserPlace) {
         if !edits.is_empty() {
             self.drop_info_notice();
         }
@@ -617,7 +617,7 @@ impl App {
     }
 
     /// Where the user is: the selection, the open list with its place, and whether the user extends.
-    pub(super) fn user_place(&self) -> UserPlace {
+    pub fn user_place(&self) -> UserPlace {
         let list = self
             .list()
             .map(|list| list.kind())
@@ -636,7 +636,7 @@ impl App {
     }
 
     /// Keeps where the last review action left the user, once the key that took it is handled.
-    pub(super) fn finish_recording(&mut self) {
+    pub fn finish_recording(&mut self) {
         if self.undo.awaits_place() {
             let place = self.user_place();
             self.undo.finish(place);
@@ -644,12 +644,12 @@ impl App {
     }
 
     /// Undoes the last review action, and goes back to where the user took it.
-    pub(super) fn undo(&mut self) {
+    pub fn undo(&mut self) {
         self.undo_or_redo(true);
     }
 
     /// Redoes the last undone review action, and goes back to where it left the user.
-    pub(super) fn redo(&mut self) {
+    pub fn redo(&mut self) {
         self.undo_or_redo(false);
     }
 

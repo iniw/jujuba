@@ -2,7 +2,7 @@ use itertools::Itertools as _;
 use jujuba_repo_fixture::TestRepo;
 
 /// A repository with two commits on `trunk()`, the newer of which is the working-copy commit.
-pub(super) fn stack() -> TestRepo {
+pub fn stack() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[("src/lib.rs", Some("fn a() {}\n"))]);
@@ -22,7 +22,7 @@ pub(super) fn stack() -> TestRepo {
 /// A repository with two commits on `trunk()`. The older one has a description of two paragraphs, changes the lines 2
 /// and 18 of `src/a.rs`, in two hunks, and adds `src/b.rs`; the newer one, the working-copy commit, changes `src/b.rs`
 /// and adds `c.rs`.
-pub(super) fn round_trips() -> TestRepo {
+pub fn round_trips() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[("src/a.rs", Some(&lines(&[])))]);
@@ -54,7 +54,7 @@ pub(super) fn round_trips() -> TestRepo {
 
 /// A repository whose working-copy commit, on `trunk()`, changes every 20th line of the file `f`, from line 10, in 15
 /// hunks, under an older commit that adds the file `g`.
-pub(super) fn spaced_hunks() -> TestRepo {
+pub fn spaced_hunks() -> TestRepo {
     TestRepo::build_once(|| {
         let text = |changed: bool| {
             (1..=300)
@@ -76,7 +76,7 @@ pub(super) fn spaced_hunks() -> TestRepo {
 }
 
 /// A repository whose working-copy commit, on `trunk()`, adds the file at `path` with `content`.
-pub(super) fn one_file(path: &str, content: &str) -> TestRepo {
+pub fn one_file(path: &str, content: &str) -> TestRepo {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[]);
     repo.set_trunk(&trunk);
@@ -87,7 +87,7 @@ pub(super) fn one_file(path: &str, content: &str) -> TestRepo {
 }
 
 /// A repository whose working-copy commit, on `trunk()`, changes two files.
-pub(super) fn two_files() -> TestRepo {
+pub fn two_files() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
@@ -104,7 +104,7 @@ pub(super) fn two_files() -> TestRepo {
 }
 
 /// A repository whose one commit on `trunk()` adds three files of one line each.
-pub(super) fn three_files() -> TestRepo {
+pub fn three_files() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
@@ -121,7 +121,7 @@ pub(super) fn three_files() -> TestRepo {
 }
 
 /// A repository whose working-copy commit, on `trunk()`, changes the lines 2 and 18 of the file `f`, in two hunks.
-pub(super) fn two_hunks() -> TestRepo {
+pub fn two_hunks() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[("f", Some(&lines(&[])))]);
@@ -139,7 +139,7 @@ pub(super) fn two_hunks() -> TestRepo {
 
 /// A repository whose stack has three commits, `oldest`, `middle` and `newest`, each of which adds one file, `o`, `m`
 /// and `n`, with the short change IDs of the three commits.
-pub(super) fn three_commits() -> (TestRepo, [String; 3]) {
+pub fn three_commits() -> (TestRepo, [String; 3]) {
     let repo = TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
@@ -159,7 +159,7 @@ pub(super) fn three_commits() -> (TestRepo, [String; 3]) {
 
 /// A repository whose working-copy commit, on `trunk()`, changed `a`, and then the agent rewrote it to add `b`, so that
 /// its evolution has two versions.
-pub(super) fn rewritten_commit() -> TestRepo {
+pub fn rewritten_commit() -> TestRepo {
     TestRepo::build_once(build_rewritten_commit)
 }
 
@@ -177,7 +177,7 @@ fn build_rewritten_commit() -> TestRepo {
 /// A series of three commits that change a file that trunk has, `lib.rs`, and a file that the first commit adds,
 /// `a.rs`. In `lib.rs`, the first two change lines close enough to share a hunk, and the third a line far below. In
 /// `a.rs`, the second changes its first line, and the third its last line. The working-copy commit is on the third.
-pub(super) fn series() -> TestRepo {
+pub fn series() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         // The lines `// {name} 1` to `// {name} {count}`, with the changes of `changed` by line number.
@@ -236,7 +236,7 @@ pub(super) fn series() -> TestRepo {
 }
 
 /// A repository whose working-copy commit changes `src/lib.rs` from `old` to `new`.
-pub(super) fn rust_change(old: &str, new: &str) -> TestRepo {
+pub fn rust_change(old: &str, new: &str) -> TestRepo {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[("src/lib.rs", Some(old))]);
     repo.set_trunk(&trunk);
@@ -248,13 +248,13 @@ pub(super) fn rust_change(old: &str, new: &str) -> TestRepo {
 
 /// A repository whose two commits on `trunk()` each change five Rust files, `src/f00.rs` to `src/f04.rs`, of eight
 /// lines, so that each file has removed, added and context rows.
-pub(super) fn rust_files() -> TestRepo {
+pub fn rust_files() -> TestRepo {
     TestRepo::build_once(|| rust_commits(5, 8, &["first", "second"]))
 }
 
 /// A repository with one commit on `trunk()` that changes twelve Rust files, `src/f00.rs` to `src/f11.rs`, more than
 /// the diff pane highlights ahead of the selected one.
-pub(super) fn many_rust_files() -> TestRepo {
+pub fn many_rust_files() -> TestRepo {
     TestRepo::build_once(|| rust_commits(12, 4, &["first"]))
 }
 
@@ -297,7 +297,7 @@ fn rust_commits(files: usize, lines: usize, descriptions: &[&str]) -> TestRepo {
 
 /// A repository with two commits of Rust files on `trunk()`, each rewritten twice, so that each has three evolution
 /// entries.
-pub(super) fn rewritten_rust_files() -> TestRepo {
+pub fn rewritten_rust_files() -> TestRepo {
     let content = |name: &str, version: usize| -> String {
         (0..12)
             .map(|line| format!("fn {name}_{line}() -> u32 {{ {} }}\n", line + 10 * version * (line % 3)))
@@ -331,7 +331,7 @@ pub(super) fn rewritten_rust_files() -> TestRepo {
 
 /// A repository with twelve commits on `trunk()`, the newest of which is the working-copy commit, each adding a Rust
 /// file named after its index.
-pub(super) fn rust_stack() -> TestRepo {
+pub fn rust_stack() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
@@ -352,7 +352,7 @@ pub(super) fn rust_stack() -> TestRepo {
 
 /// A repository whose working-copy commit changes the lines [`CHANGED`] of the file `f` of 120 lines, and the line 5
 /// of the file `a` of 30 lines, above it in the commit.
-pub(super) fn changed_lines() -> TestRepo {
+pub fn changed_lines() -> TestRepo {
     TestRepo::build_once(|| {
         let changed = CHANGED.collect_vec();
         let mut repo = TestRepo::init();
@@ -380,12 +380,12 @@ pub(super) fn changed_lines() -> TestRepo {
 }
 
 /// The lines of `f` that the working-copy commit of [`changed_lines`] changes, in one hunk taller than the diff pane.
-pub(super) const CHANGED: std::ops::RangeInclusive<usize> = 60..=100;
+pub const CHANGED: std::ops::RangeInclusive<usize> = 60..=100;
 
 /// A stack whose older commit, "first", changes `l2` of `f` and adds a line `tmp` after `l15`, and whose newer
 /// commit, "second", removes `tmp` and changes `l18`. Together they change `l2` and `l18`: the older commit's hunk of
 /// `tmp` shows nowhere in their combined diff.
-pub(super) fn added_then_removed() -> TestRepo {
+pub fn added_then_removed() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[("f", Some(&lines(&[])))]);
@@ -405,7 +405,7 @@ pub(super) fn added_then_removed() -> TestRepo {
 /// A repository with one commit on `trunk()` whose files are in nested folders: `Cargo.toml`, then `src/a/x.rs`,
 /// `src/a/y.rs` and `src/b.rs`. Its files pane lists the description, `Cargo.toml`, `src/`, `a/`, `x.rs`, `y.rs` and
 /// `b.rs`, so from the commit, `l` and then `j` once per row selects each row in turn.
-pub(super) fn folders() -> TestRepo {
+pub fn folders() -> TestRepo {
     TestRepo::build_once(|| {
         let mut repo = TestRepo::init();
         let trunk = repo.commit(&[], "trunk", &[]);
@@ -427,7 +427,7 @@ pub(super) fn folders() -> TestRepo {
 }
 
 /// A repository whose working-copy commit makes `changes` on top of a trunk with the file `old`.
-pub(super) fn renaming(changes: &[(&str, Option<&str>)]) -> TestRepo {
+pub fn renaming(changes: &[(&str, Option<&str>)]) -> TestRepo {
     let mut repo = TestRepo::init();
     let trunk = repo.commit(&[], "trunk", &[("old", Some(&ten_lines("old")))]);
     repo.set_trunk(&trunk);
@@ -438,7 +438,7 @@ pub(super) fn renaming(changes: &[(&str, Option<&str>)]) -> TestRepo {
 }
 
 /// Twenty lines, `l1` to `l20`, with the replacements `changes` of some lines, such as `(2, "two")`.
-pub(super) fn lines(changes: &[(usize, &str)]) -> String {
+pub fn lines(changes: &[(usize, &str)]) -> String {
     (1..=20)
         .map(|line| {
             let text = changes
@@ -452,7 +452,7 @@ pub(super) fn lines(changes: &[(usize, &str)]) -> String {
 }
 
 /// The lines `lines` of a file, `line N`, with the lines of `changed` as `line N changed`.
-pub(super) fn numbered_lines(lines: std::ops::RangeInclusive<usize>, changed: &[usize]) -> String {
+pub fn numbered_lines(lines: std::ops::RangeInclusive<usize>, changed: &[usize]) -> String {
     lines
         .map(|line| match changed.contains(&line) {
             true => format!("line {line} changed\n"),
@@ -462,6 +462,6 @@ pub(super) fn numbered_lines(lines: std::ops::RangeInclusive<usize>, changed: &[
 }
 
 /// Ten lines of a file, long enough for jj to tell its copies, each with `marker`.
-pub(super) fn ten_lines(marker: &str) -> String {
+pub fn ten_lines(marker: &str) -> String {
     (1..=10).map(|line| format!("line {line} of {marker}\n")).collect()
 }

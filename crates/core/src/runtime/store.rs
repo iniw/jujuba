@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Starts the task that owns the store, and returns the sender of its commands and its handle.
-pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle<()>) {
+pub fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle<()>) {
     /// How many milliseconds a query waits for another instance of the app to release the database.
     const BUSY_TIMEOUT_MS: u16 = 5000;
 
@@ -84,7 +84,7 @@ pub(super) fn spawn() -> (mpsc::UnboundedSender<(StoreCommand, Job)>, JoinHandle
 }
 
 /// What the app asks of the store.
-pub(super) enum StoreCommand {
+pub enum StoreCommand {
     /// Open the database at this path, and read the comments and the changes with marks.
     Open(PathBuf),
 

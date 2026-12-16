@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Draws the statusline of `app` in `area`.
-pub(super) fn draw(app: &App, frame: &mut Frame, area: Rect) {
+pub fn draw(app: &App, frame: &mut Frame, area: Rect) {
     if app.is_loading() {
         text::write(frame.buffer_mut(), area, " Loading…", |_| theme::DIM);
         return;

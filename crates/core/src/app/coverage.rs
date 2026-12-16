@@ -25,7 +25,7 @@ use crate::{
 /// Active and pending coverage entries for stored combined marks in the current stack, keyed by [`ChangeGroup`] so each
 /// group computes and stores its [`CoveragePlanKey`] once across all of its files.
 #[derive(Default)]
-pub(crate) struct Coverage {
+pub struct Coverage {
     groups: HashMap<ChangeGroup, GroupCoverage>,
 
     /// Number of files across `groups` currently in [`CoverageState::Pending`], keeping
@@ -42,7 +42,7 @@ pub(crate) struct Coverage {
 impl Coverage {
     /// Whether any stored combined mark in the current stack is still waiting for a worker to resolve its combined or
     /// per-commit hunks.
-    pub(crate) fn is_pending(&self) -> bool {
+    pub fn is_pending(&self) -> bool {
         self.pending_count > 0
     }
 
@@ -85,7 +85,7 @@ struct GroupCoverage {
 /// per-commit [`Revision`]s stamped once per reload in [`StackModel::plan_revisions`](super::stack::StackModel), so
 /// steady-state reloads check unchanged ranges with zero allocations or commit clones.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CoveragePlanKey(Box<[Revision]>);
+pub struct CoveragePlanKey(Box<[Revision]>);
 
 impl CoveragePlanKey {
     fn of(revisions: &[Revision]) -> Self {
@@ -107,28 +107,28 @@ enum CoverageState {
 
 /// A request for a worker to resolve the combined and per-commit hunk IDs of stored combined marks in `stack`.
 #[derive(Debug)]
-pub(crate) struct CoverageRequest {
-    pub(crate) stack: Stack,
-    pub(crate) items: Vec<CoverageItem>,
+pub struct CoverageRequest {
+    pub stack: Stack,
+    pub items: Vec<CoverageItem>,
 }
 
 /// One stored `(group, path)` combined mark to resolve against `stack`.
 #[derive(Debug)]
-pub(crate) struct CoverageItem {
-    pub(crate) group: ChangeGroup,
-    pub(crate) path: RepoPath,
-    pub(crate) key: Arc<CoveragePlanKey>,
-    pub(crate) range: RangeInclusive<usize>,
-    pub(crate) waited_for: Weak<()>,
+pub struct CoverageItem {
+    pub group: ChangeGroup,
+    pub path: RepoPath,
+    pub key: Arc<CoveragePlanKey>,
+    pub range: RangeInclusive<usize>,
+    pub waited_for: Weak<()>,
 }
 
 /// The resolved [`CoveredGroup`] of a [`CoverageItem`], or `None` if it does not cover the current stack.
 #[derive(Debug)]
 pub struct FoundCoverage {
-    pub(crate) group: ChangeGroup,
-    pub(crate) path: RepoPath,
-    pub(crate) key: Arc<CoveragePlanKey>,
-    pub(crate) covered: Option<CoveredGroup>,
+    pub group: ChangeGroup,
+    pub path: RepoPath,
+    pub key: Arc<CoveragePlanKey>,
+    pub covered: Option<CoveredGroup>,
 }
 
 impl App {
@@ -137,7 +137,7 @@ impl App {
     /// Queries only stored groups whose canonical lead change is currently in the stack (O(N log M) rather than
     /// scanning repo history), resolves synchronously whenever an already-listed combined document holds the ready
     /// combined and per-commit [`DiffShape`](crate::content::DiffShape)s, and asks a worker for the rest.
-    pub(super) fn update_coverage(&mut self) {
+    pub fn update_coverage(&mut self) {
         if self.store == StoreState::Opening {
             return;
         }
@@ -403,7 +403,7 @@ impl App {
 
     /// Takes the resolved [`CoveredGroup`]s from a worker, installs those whose plan key still matches, and refreshes
     /// progress and lists.
-    pub(super) fn coverage_found(&mut self, found: Vec<FoundCoverage>) {
+    pub fn coverage_found(&mut self, found: Vec<FoundCoverage>) {
         let mut changed = false;
         let mut dirty_changes: HashSet<ChangeId> = HashSet::new();
 

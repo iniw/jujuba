@@ -10,14 +10,14 @@ use crate::view::theme;
 
 /// A window onto the scrollable columns of a row.
 #[derive(Clone, Copy)]
-pub(crate) struct Viewport {
-    pub(crate) area: Rect,
-    pub(crate) column: u16,
+pub struct Viewport {
+    pub area: Rect,
+    pub column: u16,
 }
 
 impl Viewport {
     /// Splits a row into a fixed gutter and a scrollable viewport, and draws the separator between them.
-    pub(crate) fn with_gutter(buffer: &mut Buffer, row: Rect, width: u16, column: u16) -> (Rect, Self) {
+    pub fn with_gutter(buffer: &mut Buffer, row: Rect, width: u16, column: u16) -> (Rect, Self) {
         let fixed = Rect {
             width: width.min(row.width.saturating_sub(1)),
             ..row
@@ -35,7 +35,7 @@ impl Viewport {
     }
 
     /// The visible part of a segment starting at column `left` of the scrollable row, with an offset into the segment.
-    pub(crate) fn segment(self, left: usize, width: usize) -> Option<Self> {
+    pub fn segment(self, left: usize, width: usize) -> Option<Self> {
         let column = usize::from(self.column);
         let start = left.max(column);
         let end = left.saturating_add(width).min(column + usize::from(self.area.width));
@@ -56,22 +56,22 @@ impl Viewport {
 
 /// Tracks the furthest column a pane's scrollable rows can scroll to horizontally during a draw.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct ScrollBound {
+pub struct ScrollBound {
     column: u16,
     max: u16,
 }
 
 impl ScrollBound {
-    pub(crate) fn new(column: u16) -> Self {
+    pub fn new(column: u16) -> Self {
         Self { column, max: 0 }
     }
 
     /// The first column of text that the pane shows.
-    pub(crate) fn column(self) -> u16 {
+    pub fn column(self) -> u16 {
         self.column
     }
 
-    pub(crate) fn max(self) -> u16 {
+    pub fn max(self) -> u16 {
         self.max
     }
 
@@ -89,14 +89,14 @@ impl ScrollBound {
 /// gives its first byte, and returns the column after the text. The text stays within `area` and the buffer, and where
 /// it doesn't fit, it ends with a marker. Control characters show as `^X` or `<XX>`, and characters that reorder text,
 /// such as a right-to-left override, as their code point, so that they can't garble the screen.
-pub(crate) fn write(buffer: &mut Buffer, area: Rect, text: &str, style_at: impl FnMut(usize) -> Style) -> u16 {
+pub fn write(buffer: &mut Buffer, area: Rect, text: &str, style_at: impl FnMut(usize) -> Style) -> u16 {
     write_scrolled(buffer, area, text, 0, None, style_at)
 }
 
 /// Writes the part of `text` from `column` on, keeping tab stops relative to the start of the text. When `bound` is
 /// given, measures up to [`SCROLL_LOOKAHEAD`] columns past the right edge of `area` to record the pane's horizontal
 /// scroll limit without scanning arbitrarily long lines.
-pub(crate) fn write_scrolled(
+pub fn write_scrolled(
     buffer: &mut Buffer,
     area: Rect,
     text: &str,
@@ -203,11 +203,7 @@ pub(crate) fn write_scrolled(
 
 /// Writes each text of `spans` with its style, one after the other, as [`write()`] does, and returns the column after
 /// them.
-pub(crate) fn write_spans<'a>(
-    buffer: &mut Buffer,
-    mut area: Rect,
-    spans: impl IntoIterator<Item = (&'a str, Style)>,
-) -> u16 {
+pub fn write_spans<'a>(buffer: &mut Buffer, mut area: Rect, spans: impl IntoIterator<Item = (&'a str, Style)>) -> u16 {
     for (text, style) in spans {
         area = from_column(area, write(buffer, area, text, |_| style));
     }
@@ -216,7 +212,7 @@ pub(crate) fn write_spans<'a>(
 }
 
 /// Writes styled spans from `column` on. Tab stops count from the start of the text.
-pub(crate) fn write_scrolled_spans<'a>(
+pub fn write_scrolled_spans<'a>(
     buffer: &mut Buffer,
     area: Rect,
     column: u16,
@@ -251,7 +247,7 @@ pub(crate) fn write_scrolled_spans<'a>(
 }
 
 /// The part of `area` from the column `x` on.
-pub(crate) fn from_column(area: Rect, x: u16) -> Rect {
+pub fn from_column(area: Rect, x: u16) -> Rect {
     let x = x.clamp(area.x, area.right());
 
     Rect {
@@ -263,7 +259,7 @@ pub(crate) fn from_column(area: Rect, x: u16) -> Rect {
 
 /// The most bytes per cell that a line may need: a grapheme cluster with combining marks takes several characters, and
 /// the text beyond this many bytes per cell can't fit, so it is never scanned.
-pub(crate) const BYTES_PER_CELL: usize = 32;
+pub const BYTES_PER_CELL: usize = 32;
 
 const TAB_WIDTH: usize = 4;
 

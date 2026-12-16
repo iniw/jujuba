@@ -81,7 +81,7 @@ pub struct PaneFrame {
 impl PaneFrame {
     /// The frame of `pane` in `app`, whose gutter is `gutter_width` columns wide where it fits, and whose scrollbar
     /// marks `position_line`.
-    pub(crate) fn new(app: &App, pane: Pane, gutter_width: u16, position_line: Option<u32>) -> Self {
+    pub fn new(app: &App, pane: Pane, gutter_width: u16, position_line: Option<u32>) -> Self {
         let panes = app.panes();
         let body = panes.body(pane);
         let is_focused = app.focused() == Focused::Pane(pane);
@@ -135,7 +135,7 @@ pub struct Piece<'a, K> {
 }
 
 impl<'a, K> Piece<'a, K> {
-    pub(crate) fn new(text: impl Into<Cow<'a, str>>, kind: K) -> Self {
+    pub fn new(text: impl Into<Cow<'a, str>>, kind: K) -> Self {
         Self {
             text: text.into(),
             kind,
@@ -167,11 +167,11 @@ pub struct PaneComment<'a> {
 impl<'a> PaneComment<'a> {
     /// The line `line` of the text of the comment `id` of `app`, as a pane shows it, or `None` for a comment that is
     /// gone.
-    pub(crate) fn new(app: &'a App, id: CommentId, line: u32) -> Option<Self> {
+    pub fn new(app: &'a App, id: CommentId, line: u32) -> Option<Self> {
         Self::at(app, app.comments().first_target(id)?, line)
     }
 
-    pub(crate) fn at(app: &'a App, target: crate::app::TargetId, line: u32) -> Option<Self> {
+    pub fn at(app: &'a App, target: crate::app::TargetId, line: u32) -> Option<Self> {
         let id = target.comment;
         Some(Self {
             comment: app.comments().get(id)?,

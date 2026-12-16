@@ -543,7 +543,7 @@ impl TestApp {
 
     /// Presses `key` as the event loop gets it, and until the app is idle, adds to `regressions` each frame that is
     /// less complete than the frame before it.
-    pub(super) async fn press_checking_frames(&mut self, key: &str, regressions: &mut Vec<String>) {
+    pub async fn press_checking_frames(&mut self, key: &str, regressions: &mut Vec<String>) {
         let mut complete = self.incompleteness().is_none();
         self.keys_ahead(key);
         let mut check = |app: &mut Self| {

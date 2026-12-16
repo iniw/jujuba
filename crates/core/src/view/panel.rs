@@ -18,17 +18,17 @@ use unicode_width::UnicodeWidthStr as _;
 use crate::view::{draw_pane_border, fields::Field, text, theme};
 
 /// A panel over the panes.
-pub(super) struct Panel<'a> {
+pub struct Panel<'a> {
     /// The fields of the header.
-    pub(super) header: Vec<Field>,
+    pub header: Vec<Field>,
 
-    pub(super) placement: Placement,
-    pub(super) body: Body<'a>,
+    pub placement: Placement,
+    pub body: Body<'a>,
 }
 
 impl Panel<'_> {
     /// Draws the panel on `frame`, with the focus border if `focused`.
-    pub(super) fn draw(self, frame: &mut Frame, focused: bool) {
+    pub fn draw(self, frame: &mut Frame, focused: bool) {
         let area = self.placement.area(frame.area());
         frame.render_widget(Clear, area);
         let body = draw_pane_border(frame, area, self.header, theme::pane_border(focused, false));
@@ -74,7 +74,7 @@ impl Panel<'_> {
 }
 
 /// Where a panel is on the screen.
-pub(super) enum Placement {
+pub enum Placement {
     /// As wide as the screen, with its one row of body above the statusline and its bottom border over it.
     Statusline,
 
@@ -92,7 +92,7 @@ pub(super) enum Placement {
 
 impl Placement {
     /// The area of a panel on a screen of `screen`, whose last row is the statusline.
-    pub(super) fn area(&self, screen: Rect) -> Rect {
+    pub fn area(&self, screen: Rect) -> Rect {
         let statusline = screen.bottom().saturating_sub(1);
 
         match *self {
@@ -151,7 +151,7 @@ impl Placement {
 }
 
 /// What a panel shows inside its border.
-pub(super) enum Body<'a> {
+pub enum Body<'a> {
     /// One line that the user types, with the foreground colours of `colors` over its text, and dim `ghost` text after
     /// it, which the user can accept, where the line fits.
     Input {

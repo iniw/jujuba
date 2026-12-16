@@ -16,7 +16,7 @@ use crate::commits::{CombinedMarkKey, CommitFile, CommitModel, Revision};
 
 /// The progress of every commit of the stack and of its files.
 #[derive(Default)]
-pub(crate) struct ReviewProgress {
+pub struct ReviewProgress {
     commits: Vec<CommitProgress>,
 
     /// The progress of all commits together.
@@ -32,7 +32,7 @@ pub(crate) struct ReviewProgress {
 impl ReviewProgress {
     /// Counts the progress of the commits that changed since the last count, or whose changes are among
     /// `marks_changed`, the changes whose marks changed, and returns whether a count changed.
-    pub(crate) fn update(&mut self, commits: &[CommitModel], marks: &Marks, marks_changed: &HashSet<ChangeId>) -> bool {
+    pub fn update(&mut self, commits: &[CommitModel], marks: &Marks, marks_changed: &HashSet<ChangeId>) -> bool {
         let is_current = marks_changed.is_empty()
             && self.commits.len() == commits.len()
             && self
@@ -70,28 +70,28 @@ impl ReviewProgress {
     }
 
     /// The revision of the counts, which changes when any count changes.
-    pub(crate) fn revision(&self) -> Revision {
+    pub fn revision(&self) -> Revision {
         self.revision
     }
 
     /// The progress of the commit at `index` of the stack.
-    pub(crate) fn commit(&self, index: usize) -> Option<&CommitProgress> {
+    pub fn commit(&self, index: usize) -> Option<&CommitProgress> {
         self.commits.get(index)
     }
 
     /// The progress of the commits of the stack.
-    pub(crate) fn stack(&self) -> Progress {
+    pub fn stack(&self) -> Progress {
         self.stack
     }
 
     /// The largest total of any single commit in the stack.
-    pub(crate) fn max_commit_total(&self) -> usize {
+    pub fn max_commit_total(&self) -> usize {
         self.max_commit_total
     }
 
     /// Whether every constituent commit file in `commit_files` is complete in `self`, or `None` while the marks of any
     /// change in `group` or `commit_files` aren't loaded yet.
-    pub(crate) fn are_commit_files_complete(
+    pub fn are_commit_files_complete(
         &self,
         first: usize,
         group: &ChangeGroup,
@@ -123,19 +123,19 @@ impl ReviewProgress {
 }
 
 /// The progress of a commit and of its parts.
-pub(crate) struct CommitProgress {
+pub struct CommitProgress {
     /// The revision of the commit that the progress counts.
     revision: Revision,
 
     /// The progress of the description and all files together.
-    pub(crate) total: Progress,
+    pub total: Progress,
 
     /// The progress of the description, or `None` for a range of several commits, which shows none. An empty
     /// description has nothing to review, so its progress is `0/0`.
-    pub(crate) description: Option<Progress>,
+    pub description: Option<Progress>,
 
     /// The progress of each file, in the order of the commit's files.
-    pub(crate) files: Vec<Progress>,
+    pub files: Vec<Progress>,
 
     /// The progress of the entries before each entry, the description and then the files, and after the last, of all
     /// entries.
@@ -147,7 +147,7 @@ impl CommitProgress {
     /// multi-commit file counts as reviewed if it is marked in the group's combined marks or if every constituent
     /// commit file is already complete in `stack`. `first` is the index in `commits` and `stack` of the newest commit
     /// of the range.
-    pub(crate) fn combined(
+    pub fn combined(
         model: &CommitModel,
         stack: &ReviewProgress,
         marks: &Marks,
@@ -194,12 +194,12 @@ impl CommitProgress {
     }
 
     /// The progress of the entries at the indices `entries` together, in a time that doesn't grow with their number.
-    pub(crate) fn entries(&self, entries: Range<usize>) -> Progress {
+    pub fn entries(&self, entries: Range<usize>) -> Progress {
         self.sums[entries.end] - self.sums[entries.start]
     }
 
     /// The progress of the entry at `entry` of the commit: the description, or a file after it.
-    pub(crate) fn entry(&self, entry: usize) -> Option<Progress> {
+    pub fn entry(&self, entry: usize) -> Option<Progress> {
         match entry.checked_sub(usize::from(self.description.is_some())) {
             None => self.description,
             Some(file) => self.files.get(file).copied(),

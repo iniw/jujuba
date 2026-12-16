@@ -38,7 +38,7 @@ mod search;
 
 /// The workers' shared state.
 #[derive(Clone)]
-pub(super) struct Diffs {
+pub struct Diffs {
     caches: Arc<Caches>,
     queue: Arc<Mutex<Queue>>,
 
@@ -60,7 +60,7 @@ pub(super) struct Diffs {
 impl Diffs {
     /// Returns the workers' shared state, and spawns the workers on `tasks`, which take the requests until the tasks
     /// end.
-    pub(super) fn spawn(tasks: &mut JoinSet<()>, workspace: Arc<OnceLock<Workspace>>, limits: SizeLimits) -> Self {
+    pub fn spawn(tasks: &mut JoinSet<()>, workspace: Arc<OnceLock<Workspace>>, limits: SizeLimits) -> Self {
         /// The most reads of file versions that run at once. More reads at once wouldn't finish sooner, because they
         /// share the disk, but would keep more contents in memory at once, and repo's reads run on Tokio's pool for
         /// blocking work, which doesn't bound them.
@@ -89,7 +89,7 @@ impl Diffs {
 
     /// Prepares the diffs that `requests` ask for, and sends them to `outbox`: those that the cache has at once, and
     /// the others from a worker once their turn comes.
-    pub(super) fn request(&self, outbox: &Outbox, requests: Vec<DiffRequest>) {
+    pub fn request(&self, outbox: &Outbox, requests: Vec<DiffRequest>) {
         let (mut cached, mut missing) = (Vec::new(), Vec::new());
 
         for DiffRequest { key, path, commit } in requests {
@@ -125,12 +125,7 @@ impl Diffs {
 
     /// The IDs of the hunks of the diff of the versions `key` of the file at `path`, from the cache, or else from a
     /// worker, which takes the request in its turn among those of the commit at `commit`.
-    pub(super) async fn hunk_ids(
-        &self,
-        path: &RepoPath,
-        key: &DiffKey,
-        commit: usize,
-    ) -> Result<Vec<HunkId>, DiffError> {
+    pub async fn hunk_ids(&self, path: &RepoPath, key: &DiffKey, commit: usize) -> Result<Vec<HunkId>, DiffError> {
         let diff = match self.caches.diffs.get(key) {
             Some(diff) => diff,
             None => {
@@ -150,13 +145,13 @@ impl Diffs {
     }
 
     /// Makes the workers take the requests of the commit at `commit` first, then those of the commits nearest to it.
-    pub(super) fn diff_first(&self, commit: usize) {
+    pub fn diff_first(&self, commit: usize) {
         self.lock_queue().selected_commit = commit;
     }
 
     /// Drops the app's requests of `keys` that no worker took yet, because the app no longer needs them. The requests
     /// of the runtime's tasks stay.
-    pub(super) fn forget(&self, keys: &HashSet<DiffKey>) {
+    pub fn forget(&self, keys: &HashSet<DiffKey>) {
         let mut queue = self.lock_queue();
         for requests in queue.requests.values_mut() {
             requests.retain(|request| matches!(request.reply, Reply::Task(_)) || !keys.contains(&request.key));
@@ -167,7 +162,7 @@ impl Diffs {
 
     /// Finds the comments of `request` in the new version of their text: reads the new text and the texts of the
     /// anchors' versions on Tokio's runtime, from the cache or the repository, and diffs them on a rayon thread.
-    pub(super) fn locate(&self, job: Job, request: LocateRequest) {
+    pub fn locate(&self, job: Job, request: LocateRequest) {
         let diffs = self.clone();
         tokio::spawn(async move {
             let new_text = diffs.text(&request.kind, &request.version).await;

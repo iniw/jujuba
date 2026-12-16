@@ -28,7 +28,7 @@ impl Pulse {
 
 /// When a reload changed each node, for the nodes whose pulse still fades.
 #[derive(Default)]
-pub(crate) struct Pulses {
+pub struct Pulses {
     commits: HashMap<ChangeId, Instant>,
     descriptions: HashMap<ChangeId, Instant>,
     files: hashbrown::HashMap<(ChangeId, RepoPath), Instant>,
@@ -43,12 +43,12 @@ pub(crate) struct Pulses {
     /// The number of descriptions and hunks that reloads of the current stack turned from reviewed into unreviewed,
     /// which the notice shows: the descriptions that the agent rewrote, and the new hunks of files that lost a reviewed
     /// hunk. It also holds what earlier stacks turned unreviewed and no notice showed yet.
-    pub(super) unreviewed: MarkCount,
+    pub unreviewed: MarkCount,
 
     /// The new hunks of files that lost a reviewed hunk, by change and path, which count in `unreviewed` if they are
     /// unreviewed once the app knows what reviews the stack's hunks: the changes that jj rewrote into the stack's
     /// commits, and the carried files of those commits.
-    pub(super) new_hunks: Vec<(ChangeId, RepoPath, HunkId)>,
+    pub new_hunks: Vec<(ChangeId, RepoPath, HunkId)>,
 
     /// The count of `unreviewed` that the last notice showed.
     notified: MarkCount,
@@ -57,7 +57,7 @@ pub(crate) struct Pulses {
 impl Pulses {
     /// Starts counting what reloads of a new stack turn unreviewed, on top of what no notice showed yet. The notice of
     /// a stack waits until the app knows what reviews its hunks, so a new stack can arrive before it showed.
-    pub(super) fn start_stack(&mut self) {
+    pub fn start_stack(&mut self) {
         self.unreviewed = MarkCount {
             descriptions: self.unreviewed.descriptions - self.notified.descriptions,
             hunks: self.unreviewed.hunks - self.notified.hunks,
@@ -66,25 +66,25 @@ impl Pulses {
     }
 
     /// Starts a pulse of the commit of `change` at `now`.
-    pub(super) fn start_commit(&mut self, change: ChangeId, now: Instant) {
+    pub fn start_commit(&mut self, change: ChangeId, now: Instant) {
         self.commits.insert(change, now);
         self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the description of the commit of `change` at `now`.
-    pub(super) fn start_description(&mut self, change: ChangeId, now: Instant) {
+    pub fn start_description(&mut self, change: ChangeId, now: Instant) {
         self.descriptions.insert(change, now);
         self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the file at `path` of the commit of `change` at `now`.
-    pub(super) fn start_file(&mut self, change: ChangeId, path: RepoPath, now: Instant) {
+    pub fn start_file(&mut self, change: ChangeId, path: RepoPath, now: Instant) {
         self.files.insert((change, path), now);
         self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
 
     /// Starts a pulse of the hunk `hunk` of the file at `path` of the commit of `change` at `now`.
-    pub(super) fn start_hunk(&mut self, change: ChangeId, path: RepoPath, hunk: HunkId, now: Instant) {
+    pub fn start_hunk(&mut self, change: ChangeId, path: RepoPath, hunk: HunkId, now: Instant) {
         self.hunks.insert((change, path, hunk), now);
         self.next_expiry.get_or_insert(now + PULSE_DURATION);
     }
@@ -120,7 +120,7 @@ impl Pulses {
 
 impl App {
     /// Drops the pulses that faded out, and asks to be woken for the next frame of those that are still fading.
-    pub(super) fn animate_pulses(&mut self, woken: bool) {
+    pub fn animate_pulses(&mut self, woken: bool) {
         let pulses = &mut self.pulses;
 
         if woken {
@@ -134,24 +134,24 @@ impl App {
     }
 
     /// Whether a pulse faded since the last frame, which asked to be woken for the next frame of the fade.
-    pub(super) fn pulses_fade(&self) -> bool {
+    pub fn pulses_fade(&self) -> bool {
         self.pulses.wakes
     }
 
     /// The pulse of the commit of `change`, while it fades.
-    pub(crate) fn commit_pulse(&self, change: &ChangeId) -> Option<Pulse> {
+    pub fn commit_pulse(&self, change: &ChangeId) -> Option<Pulse> {
         self.pulse(*self.pulses.commits.get(change)?)
     }
 
     /// The pulse of the description of the commit of `change`, while it fades.
-    pub(crate) fn description_pulse(&self, change: &ChangeId) -> Option<Pulse> {
+    pub fn description_pulse(&self, change: &ChangeId) -> Option<Pulse> {
         self.pulse(*self.pulses.descriptions.get(change)?)
     }
 
     /// Shows how many descriptions and hunks reloads of the current stack turned from reviewed into unreviewed, if
     /// that grew since the last notice, once the app knows what reviews the stack's hunks. A fold of reviewed commits
     /// thus shows no notice for the hunks that their carried files keep reviewed.
-    pub(super) fn notify_unreviewed(&mut self) {
+    pub fn notify_unreviewed(&mut self) {
         if self.awaits_review() {
             return;
         }
@@ -172,17 +172,17 @@ impl App {
     }
 
     /// The pulse of the file at `path` of the commit of `change`, while it fades.
-    pub(crate) fn file_pulse(&self, change: &ChangeId, path: &RepoPath) -> Option<Pulse> {
+    pub fn file_pulse(&self, change: &ChangeId, path: &RepoPath) -> Option<Pulse> {
         self.pulse(*self.pulses.files.get(&FileRef { change, path })?)
     }
 
     /// The pulse of the hunk `hunk` of the file at `path` of the commit of `change`, while it fades.
-    pub(crate) fn hunk_pulse(&self, change: &ChangeId, path: &RepoPath, hunk: HunkId) -> Option<Pulse> {
+    pub fn hunk_pulse(&self, change: &ChangeId, path: &RepoPath, hunk: HunkId) -> Option<Pulse> {
         self.pulse(*self.pulses.hunks.get(&HunkRef { change, path, hunk })?)
     }
 
     /// Whether the terminal draws 24-bit colours, which the pulses fade through.
-    pub(crate) fn truecolor(&self) -> bool {
+    pub fn truecolor(&self) -> bool {
         self.truecolor
     }
 

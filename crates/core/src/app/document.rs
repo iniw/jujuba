@@ -24,15 +24,15 @@ use crate::{
 /// The app builds the tree and the layout together from the commits when it refreshes, but a new stack replaces the
 /// commits before the refresh. So code that reads the tree and the layout together, such as the node of a row, must
 /// not reach the commits through either of them, because the commits may be newer.
-pub(crate) struct Document {
+pub struct Document {
     /// The commits, which [`set_commits`](Self::set_commits) replaces.
-    pub(crate) commits: Vec<CommitModel>,
+    pub commits: Vec<CommitModel>,
 
-    pub(crate) tree: Tree<HunkId>,
+    pub tree: Tree<HunkId>,
 
-    pub(crate) placements: CommentPlacements,
+    pub placements: CommentPlacements,
 
-    pub(crate) layout: Layout,
+    pub layout: Layout,
 
     /// Changes when the commit models or the order of the commits changes.
     revision: Revision,
@@ -44,7 +44,7 @@ pub(crate) struct Document {
     layout_inputs: Option<(Revision, Option<Revision>, SplitMode)>,
 
     /// Whether the tree must be rebuilt, because a commit changed.
-    pub(super) tree_is_stale: bool,
+    pub tree_is_stale: bool,
 
     /// The revision of each commit of the tree, in order.
     tree_revisions: Vec<Revision>,
@@ -62,14 +62,14 @@ pub(crate) struct Document {
 impl Document {
     /// Whether the document has a description or a file to show. A range of several commits has none until a worker
     /// listed the files that its commits change together.
-    pub(crate) fn has_entries(&self) -> bool {
+    pub fn has_entries(&self) -> bool {
         self.commits
             .iter()
             .any(|commit| commit.description().is_some() || !commit.files().is_empty())
     }
 
     /// Replaces the commits with `commits`, whose files wait for the diffs that they don't have yet.
-    pub(super) fn set_commits(&mut self, commits: Vec<CommitModel>) {
+    pub fn set_commits(&mut self, commits: Vec<CommitModel>) {
         self.waiting.clear();
 
         for (index, commit) in commits.iter().enumerate() {
@@ -97,31 +97,31 @@ impl Document {
         }
     }
 
-    pub(super) fn revision(&self) -> Revision {
+    pub fn revision(&self) -> Revision {
         self.revision
     }
 
     /// Marks the tree, placements, and layout stale after a commit's diff changed.
-    pub(super) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.revision = Revision::next();
         self.tree_is_stale = true;
     }
 
     /// Whether a file of the document waits for the diff of the versions `key`.
-    pub(super) fn waits_for(&self, key: &DiffKey) -> bool {
+    pub fn waits_for(&self, key: &DiffKey) -> bool {
         self.waiting.contains_key(key)
     }
 
     /// Takes the files that wait for the diff of the versions `key`, as the index of their commit and their index in
     /// it, which then wait no more.
-    pub(super) fn take_waiting(&mut self, key: &DiffKey) -> Vec<(usize, usize)> {
+    pub fn take_waiting(&mut self, key: &DiffKey) -> Vec<(usize, usize)> {
         self.waiting.remove(key).unwrap_or_default()
     }
 
     /// Builds the review tree from the commits if a commit changed since the last build, copying the commits that
     /// didn't change from the current tree, and keeps the current tree as the previous one. Returns whether it rebuilt
     /// the tree.
-    pub(super) fn rebuild_tree(&mut self) -> bool {
+    pub fn rebuild_tree(&mut self) -> bool {
         if !std::mem::take(&mut self.tree_is_stale) {
             return false;
         }
@@ -157,7 +157,7 @@ impl Document {
 
     /// Updates domain comment placements for commits whose model or comment placements changed.
     /// Returns whether any commit's placements or order changed.
-    pub(super) fn update_placements(&mut self, comments: Option<&Comments>) -> bool {
+    pub fn update_placements(&mut self, comments: Option<&Comments>) -> bool {
         let inputs = (self.revision, comments.map(PlacedComments::all_placement_revision));
         if self.placement_inputs == Some(inputs) {
             return false;
@@ -170,7 +170,7 @@ impl Document {
 
     /// Lays out the changed commits with `comments` under their nodes and the hunks arranged according to `split`.
     /// Returns whether the layout changed.
-    pub(super) fn update_layout(&mut self, comments: Option<&Comments>, split: SplitMode) -> bool {
+    pub fn update_layout(&mut self, comments: Option<&Comments>, split: SplitMode) -> bool {
         self.update_placements(comments);
 
         let inputs = (self.revision, comments.map(Comments::all_revision), split);
@@ -184,14 +184,14 @@ impl Document {
     }
 
     /// The visual diff-pane rows of the comment `id`, if placed and laid out in this document.
-    pub(crate) fn comment_rows(&self, id: TargetId) -> Option<Range<u32>> {
+    pub fn comment_rows(&self, id: TargetId) -> Option<Range<u32>> {
         let (commit, slot) = self.placements.slot_of(id)?;
 
         self.layout.comment_rows(commit, slot)
     }
 
     /// Gives the diff of the versions `key` to the files that wait for it.
-    pub(super) fn set_diff(&mut self, key: &DiffKey, result: &Result<Arc<PreparedDiff>, Arc<DiffError>>) {
+    pub fn set_diff(&mut self, key: &DiffKey, result: &Result<Arc<PreparedDiff>, Arc<DiffError>>) {
         let files = self.take_waiting(key);
         if files.is_empty() {
             return;
@@ -217,20 +217,20 @@ impl Document {
     }
 
     /// The commit and the file of `node`, a node at or below a file's entry.
-    pub(crate) fn file_of(&self, node: Node<'_, HunkId>) -> Option<(&CommitModel, &FileModel)> {
+    pub fn file_of(&self, node: Node<'_, HunkId>) -> Option<(&CommitModel, &FileModel)> {
         commits::file_of(&self.commits, node)
     }
 
     /// The node that the row `row` shows: the line of a row, the hunk of a hunk's header, or the entry of a
     /// description's or a file's header, or `None` for the row of a comment. Side by side, it is the line on the left,
     /// if the row has one. Each row of a file whose diff isn't known yet shows the file.
-    pub(crate) fn node_at_row(&self, row: u32) -> Option<Node<'_, HunkId>> {
+    pub fn node_at_row(&self, row: u32) -> Option<Node<'_, HunkId>> {
         self.node_at(row, false)
     }
 
     /// The node that the row `row` shows, as [`node_at_row`](Self::node_at_row) finds it, but on its right side if
     /// `right` and the hunks show side by side.
-    pub(crate) fn node_at(&self, row: u32, right: bool) -> Option<Node<'_, HunkId>> {
+    pub fn node_at(&self, row: u32, right: bool) -> Option<Node<'_, HunkId>> {
         let Row { commit, item, offset } = self.layout.row(row)?;
         let commit_node = self.tree.root().child(commit)?;
         let layout = self.layout.commit(commit)?;
@@ -270,7 +270,7 @@ impl Document {
     /// The rows that the diff pane shows of a selection of `node` alone: those of its entry, of its commit above the
     /// entry level, or every row for the root. An entry that shows alone, because it holds `node` or is the only entry
     /// of the commit that holds it, shows without the row that starts it, as [`Layout::rows_after_start`] gives them.
-    pub(crate) fn window_of(&self, node: Node<'_, HunkId>) -> Window {
+    pub fn window_of(&self, node: Node<'_, HunkId>) -> Window {
         let shown = node
             .ancestor(Level::Entry)
             .or_else(|| node.ancestor(Level::Commit))
@@ -294,7 +294,7 @@ impl Document {
 
     /// The rows that the diff pane shows of `entries`, a range of entries of the tree, as
     /// [`window_of`](Self::window_of) gives those of one entry.
-    pub(crate) fn window_of_entries(&self, entries: &jujuba_outline::Selection) -> Window {
+    pub fn window_of_entries(&self, entries: &jujuba_outline::Selection) -> Window {
         let mut runs = entries.runs_at(&self.tree, Level::Entry);
         let Some([first, mut last]) = runs.next() else {
             return Window::default();
@@ -313,7 +313,7 @@ impl Document {
     }
 
     /// The current tree and the one before the last rebuild.
-    pub(super) fn trees(&self) -> impl Iterator<Item = &Tree<HunkId>> {
+    pub fn trees(&self) -> impl Iterator<Item = &Tree<HunkId>> {
         [&self.tree].into_iter().chain(&self.previous_tree)
     }
 }
@@ -340,24 +340,24 @@ impl Default for Document {
 /// whole document. [`index`](Self::index) gives the pane's line of a document's row, and [`row`](Self::row) the other
 /// way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Window {
+pub struct Window {
     rows: Range<u32>,
 }
 
 impl Window {
     /// The number of rows.
-    pub(crate) fn len(&self) -> u32 {
+    pub fn len(&self) -> u32 {
         self.rows.end - self.rows.start
     }
 
     /// The pane's line of the document's row `row`: 0 for a row before the window, or the number of rows for a row
     /// past it.
-    pub(crate) fn index(&self, row: u32) -> u32 {
+    pub fn index(&self, row: u32) -> u32 {
         row.clamp(self.rows.start, self.rows.end) - self.rows.start
     }
 
     /// The document's row at the pane's line `index`, or the last row for an index past it, or 0 without rows.
-    pub(crate) fn row(&self, index: u32) -> u32 {
+    pub fn row(&self, index: u32) -> u32 {
         match self.rows.is_empty() {
             true => 0,
             false => (self.rows.start + index).min(self.rows.end - 1),
@@ -365,7 +365,7 @@ impl Window {
     }
 
     /// The document's rows at the pane's lines `indices`, as far as the window has them.
-    pub(crate) fn rows(&self, indices: Range<u32>) -> Range<u32> {
+    pub fn rows(&self, indices: Range<u32>) -> Range<u32> {
         let row = |index: u32| (self.rows.start + index).min(self.rows.end);
 
         row(indices.start)..row(indices.end)

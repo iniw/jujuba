@@ -25,7 +25,7 @@ use crate::{
 
 /// The spans of `row` of `fields` in `width` columns: the fields of each part in the order of their kinds, those of one
 /// kind in the order of `fields`, as far as they fit, as [`fit`] decides. The parts are at least a separator apart.
-pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(String, Style)> {
+pub fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(String, Style)> {
     // A stable sort keeps the order of the fields of one kind, such as the hints.
     fields.sort_by_key(|field| (field.kind.part(), field.kind));
     let (start, end) = row.ends();
@@ -96,7 +96,7 @@ pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(St
 
 /// How a row lays out its fields.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Row {
+pub enum Row {
     /// The header of a pane or a panel, in its top border, with a space at each end.
     Header,
 
@@ -140,35 +140,35 @@ impl Row {
 
 /// A field of a row: its text in spans, and its kind.
 #[derive(Clone, Debug)]
-pub(crate) struct Field {
+pub struct Field {
     spans: Vec<(String, Style)>,
     kind: Kind,
 }
 
 impl Field {
-    pub(crate) fn new(kind: Kind, spans: Vec<(String, Style)>) -> Self {
+    pub fn new(kind: Kind, spans: Vec<(String, Style)>) -> Self {
         Self { spans, kind }
     }
 
     /// A field of `text` without a style.
-    pub(crate) fn text(kind: Kind, text: impl Into<String>) -> Self {
+    pub fn text(kind: Kind, text: impl Into<String>) -> Self {
         Self::new(kind, vec![(text.into(), Style::new())])
     }
 
-    pub(crate) fn name(name: &str) -> Self {
+    pub fn name(name: &str) -> Self {
         Self::new(Kind::Name, vec![(name.to_owned(), theme::HEADER)])
     }
 
     /// A stack of `modes`, one span each, from the innermost mode to the bottom of the stack, apart by a dim
     /// [`STACK_SEPARATOR`].
-    pub(crate) fn stack(modes: impl IntoIterator<Item = (String, Style)>) -> Self {
+    pub fn stack(modes: impl IntoIterator<Item = (String, Style)>) -> Self {
         let spans = itertools::intersperse_with(modes, || (STACK_SEPARATOR.to_owned(), theme::DIM));
 
         Self::new(Kind::Stack, spans.collect())
     }
 
     /// A state of `spans`, padded to `width` columns, the width of the state's widest value.
-    pub(crate) fn state(mut spans: Vec<(String, Style)>, width: usize) -> Self {
+    pub fn state(mut spans: Vec<(String, Style)>, width: usize) -> Self {
         let padding = width.saturating_sub(width_of(&spans));
 
         if padding > 0 {
@@ -179,7 +179,7 @@ impl Field {
     }
 
     /// A place of `text`, such as `12/34`, right-aligned in the width of the place of the last of `total` things.
-    pub(crate) fn place(text: String, style: Style, total: usize) -> Self {
+    pub fn place(text: String, style: Style, total: usize) -> Self {
         /// The fewest columns of a place, such as `12/34`, so that 1- and 2-digit totals take the same width.
         const MIN_PLACE: usize = 5;
 
@@ -190,13 +190,13 @@ impl Field {
     }
 
     /// The progress of a review, green when it is complete and yellow while it is partial.
-    pub(crate) fn progress(progress: Progress) -> Self {
+    pub fn progress(progress: Progress) -> Self {
         Self::progress_of(progress, progress)
     }
 
     /// The progress of a part of `whole`, padded to the width of `whole`'s total, so that the progress of every part of
     /// a commit, such as its files and folders, has the same width.
-    pub(crate) fn progress_of(progress: Progress, whole: Progress) -> Self {
+    pub fn progress_of(progress: Progress, whole: Progress) -> Self {
         Self::place(
             progress.to_string(),
             theme::progress(progress, Style::new()),
@@ -205,17 +205,17 @@ impl Field {
     }
 
     /// The lines that a diff adds and removes, as [`line_counts`] shows them.
-    pub(crate) fn lines(counts: (u32, u32)) -> Self {
+    pub fn lines(counts: (u32, u32)) -> Self {
         Self::new(Kind::Lines, line_counts(counts))
     }
 
     /// `count` things, such as `1 file` or `8 files`.
-    pub(crate) fn count(count: usize, noun: &str) -> Self {
+    pub fn count(count: usize, noun: &str) -> Self {
         Self::text(Kind::Count, crate::view::plural(count, noun))
     }
 
     /// How long ago `then` was at `now`.
-    pub(crate) fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Self {
+    pub fn age(then: jiff::Timestamp, now: jiff::Timestamp) -> Self {
         Self::text(Kind::Age, age_text(then, now))
     }
 
@@ -244,7 +244,7 @@ impl Field {
 /// part of a row, the fields come in the order of the kinds below, so a kind whose width changes more often comes
 /// later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// The name of a pane or a panel.
     Name,
 
@@ -324,7 +324,7 @@ enum Part {
 
 /// How a field is cut to fit before it drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cut {
+pub enum Cut {
     /// The field keeps its start, and the marker replaces its end, as for a path.
     End,
 
@@ -334,7 +334,7 @@ pub(crate) enum Cut {
 }
 
 /// The spans of the lines that a diff adds and removes, three digits each, such as `+ 12 −  3`.
-pub(crate) fn line_counts((added, removed): (u32, u32)) -> Vec<(String, Style)> {
+pub fn line_counts((added, removed): (u32, u32)) -> Vec<(String, Style)> {
     vec![
         (format!("+{added:>3}"), theme::ADDED),
         (" ".to_owned(), Style::new()),
@@ -344,7 +344,7 @@ pub(crate) fn line_counts((added, removed): (u32, u32)) -> Vec<(String, Style)> 
 
 /// The spans of the first [`CHANGE_ID_LEN`] characters of a change ID, or of its shortest unique prefix, the first
 /// `prefix` characters, where that is longer, with the prefix in `prefix_style`, as `jj log` shows it.
-pub(crate) fn change_id(change: &str, prefix: usize, prefix_style: Style) -> Vec<(String, Style)> {
+pub fn change_id(change: &str, prefix: usize, prefix_style: Style) -> Vec<(String, Style)> {
     let shown = &change[..change.len().min(CHANGE_ID_LEN.max(prefix))];
     let prefix = prefix.min(shown.len());
 
@@ -362,11 +362,7 @@ pub(crate) fn change_id(change: &str, prefix: usize, prefix_style: Style) -> Vec
 ///
 /// One field stays, however narrow `width` is. It stays whole, and what draws the row clips its end, unless it is cut
 /// by its parts, as [`Cut::LastParts`] does: then it is cut to fit, but no narrower than its least width.
-pub(crate) fn fit(
-    fields: impl Iterator<Item = (usize, u8, Option<Cut>)>,
-    gap: usize,
-    width: usize,
-) -> Vec<Option<usize>> {
+pub fn fit(fields: impl Iterator<Item = (usize, u8, Option<Cut>)>, gap: usize, width: usize) -> Vec<Option<usize>> {
     /// The fewest columns that a field cut at its end keeps before its marker, so that it still says something.
     const MIN_CUT: usize = 4;
 
@@ -420,7 +416,7 @@ pub(crate) fn fit(
 }
 
 /// `spans` cut to `width` columns, with the marker at their end, if they are wider.
-pub(crate) fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Style)> {
+pub fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Style)> {
     if width_of(&spans) <= width {
         return spans;
     }
@@ -450,7 +446,7 @@ pub(crate) fn cut(spans: Vec<(String, Style)>, width: usize) -> Vec<(String, Sty
 }
 
 /// The trailing graphemes of `spans` that fit in `width` columns with a marker at their start.
-pub(crate) fn cut_start<'a>(
+pub fn cut_start<'a>(
     spans: impl DoubleEndedIterator<Item = (&'a str, Style)>,
     width: usize,
 ) -> impl Iterator<Item = (&'a str, Style)> {
@@ -503,7 +499,7 @@ fn width_of(spans: &[(String, Style)]) -> usize {
 }
 
 /// The separator between the parts of a path, such as the levels of the selection.
-pub(crate) const PATH_SEPARATOR: &str = " › ";
+pub const PATH_SEPARATOR: &str = " › ";
 
 /// The separator between the modes of a stack, which points from each mode to the mode that opened over it.
 const STACK_SEPARATOR: &str = " ‹ ";

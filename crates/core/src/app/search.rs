@@ -68,7 +68,7 @@ pub struct SearchQuery {
 
 /// The pattern of a query that a worker matches: the text of a fuzzy query, or a compiled regex.
 #[derive(Clone, Debug)]
-pub(crate) enum SearchPattern {
+pub enum SearchPattern {
     Fuzzy(String),
     Regex(Regex),
 }
@@ -78,7 +78,7 @@ impl SearchPattern {
     /// of a regex that doesn't compile. Both kinds ignore case unless the query has an upper-case letter, as smart case
     /// in editors does, and the letters of a regex's escapes, such as `\W`, don't count. A regex matches within one
     /// line, so `^` and `$` match at the start and the end of each line.
-    pub(crate) fn new(query: &SearchQuery) -> Result<Option<Self>, regex::Error> {
+    pub fn new(query: &SearchQuery) -> Result<Option<Self>, regex::Error> {
         match query.kind {
             SearchKind::Fuzzy if fuzzy_pattern(&query.text).atoms.is_empty() => Ok(None),
             SearchKind::Fuzzy => Ok(Some(Self::Fuzzy(query.text.clone()))),
@@ -94,14 +94,14 @@ impl SearchPattern {
 
 /// The fuzzy pattern of `text`, as the search and the pickers match it: every character is literal, and each word
 /// matches on its own, with smart case.
-pub(crate) fn fuzzy_pattern(text: &str) -> Pattern {
+pub fn fuzzy_pattern(text: &str) -> Pattern {
     Pattern::new(text, CaseMatching::Smart, Normalization::Smart, AtomKind::Fuzzy)
 }
 
 /// The queries that the user searched, oldest first, and the one that the search prompt shows while the user steps
 /// through them.
 #[derive(Default)]
-pub(crate) struct SearchHistory {
+pub struct SearchHistory {
     queries: Vec<SearchQuery>,
 
     /// The index of the query that the prompt shows, or `None` while the prompt shows a query that isn't from the
@@ -130,7 +130,7 @@ impl SearchHistory {
 
 /// What a search looks through: what the pane where it started shows, as an expression that follows reloads.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum SearchScope {
+pub enum SearchScope {
     /// The descriptions of the stack's commits, which the stack pane lists. A match leads to its commit.
     Stack,
 
@@ -156,7 +156,7 @@ pub(crate) enum SearchScope {
 
 impl SearchScope {
     /// The name of the pane whose content the search looks through, as its header names it.
-    pub(crate) fn pane(&self) -> &'static str {
+    pub fn pane(&self) -> &'static str {
         match self {
             Self::Stack => "Stack",
             Self::Files { .. } => "Files",
@@ -181,7 +181,7 @@ impl SearchScope {
 
 /// A text that a search looks through, and what its matches lead to.
 #[derive(Debug, Hash)]
-pub(crate) enum Source {
+pub enum Source {
     /// The lines of the description of the entry `entry`, a node of the search's document.
     Description { entry: NodeRef, text: Arc<str> },
 
@@ -219,7 +219,7 @@ impl Source {
     }
 
     /// The text of a source of one line, or `None` for the lines of a description or a diff.
-    pub(crate) fn line(&self) -> Option<std::borrow::Cow<'_, str>> {
+    pub fn line(&self) -> Option<std::borrow::Cow<'_, str>> {
         match self {
             Self::Path { path, .. } => Some(path.as_ref().into()),
             Self::Folder { key, .. } => Some(format!("{key}/").into()),
@@ -230,7 +230,7 @@ impl Source {
 }
 
 /// A search: the last one, whose matches the search list lists, or the one of the query that the prompt shows.
-pub(crate) struct Search {
+pub struct Search {
     query: SearchQuery,
     scope: SearchScope,
 
@@ -332,7 +332,7 @@ impl Drop for Search {
 /// The place of a match, or of a node such as the focus: the path to its node, whose keys outlast a reload, and the
 /// byte where the match starts in the node's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MatchPlace {
+pub struct MatchPlace {
     path: Vec<Step<HunkId>>,
     start: u32,
 }
@@ -341,15 +341,15 @@ pub(crate) struct MatchPlace {
 /// commit, an entry, a hunk and a line. A description has one hunk, at index 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeRef {
-    pub(crate) commit: u32,
-    pub(crate) entry: Option<u32>,
-    pub(crate) hunk: Option<u32>,
-    pub(crate) line: Option<u32>,
+    pub commit: u32,
+    pub entry: Option<u32>,
+    pub hunk: Option<u32>,
+    pub line: Option<u32>,
 }
 
 impl NodeRef {
     /// The line at `line` of the hunk `hunk` of the entry `entry`.
-    pub(crate) fn line(commit: u32, entry: u32, hunk: u32, line: u32) -> Self {
+    pub fn line(commit: u32, entry: u32, hunk: u32, line: u32) -> Self {
         Self {
             commit,
             entry: Some(entry),
@@ -359,7 +359,7 @@ impl NodeRef {
     }
 
     /// The entry at `entry` of the commit at `commit`.
-    pub(crate) fn entry(commit: u32, entry: u32) -> Self {
+    pub fn entry(commit: u32, entry: u32) -> Self {
         Self {
             commit,
             entry: Some(entry),
@@ -373,18 +373,18 @@ impl NodeRef {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SearchMatch {
     /// The index of the source among the search's sources.
-    pub(crate) source: u32,
+    pub source: u32,
 
     /// The hunk and the row of the match in a diff, or the line of a description, or 0 in a text of one line.
-    pub(crate) hunk: u32,
-    pub(crate) line: u32,
+    pub hunk: u32,
+    pub line: u32,
 
     /// The bytes of the line that the match covers, in order: one range for each match of a regex, and the runs of the
     /// matched characters for a fuzzy query.
-    pub(crate) ranges: Arc<[Range<u32>]>,
+    pub ranges: Arc<[Range<u32>]>,
 
     /// The rank of the match, higher for a better fuzzy match, and 0 for a regex.
-    pub(crate) score: u32,
+    pub score: u32,
 }
 
 /// The commit or range of commits that a [`SearchTarget`] belongs to.
@@ -501,12 +501,7 @@ impl SearchResults {
     /// The results of `found`, the first matches of a search in `sources`, at most [`MAX_MATCHES`], in the order of the
     /// sources. The list has one item per row that the matches are on, or per source with the best rank of its matches
     /// if `one_item_per_source`. `is_truncated` says that the search found more matches.
-    pub(crate) fn new(
-        sources: &[Source],
-        found: &[SearchMatch],
-        one_item_per_source: bool,
-        is_truncated: bool,
-    ) -> Self {
+    pub fn new(sources: &[Source], found: &[SearchMatch], one_item_per_source: bool, is_truncated: bool) -> Self {
         let highlights = found
             .iter()
             .filter_map(|found| {
@@ -539,14 +534,14 @@ impl SearchResults {
 
 /// A match in a line: the bytes that it covers and its rank, as in [`SearchMatch`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TextMatch {
-    pub(crate) ranges: Vec<Range<u32>>,
-    pub(crate) score: u32,
+pub struct TextMatch {
+    pub ranges: Vec<Range<u32>>,
+    pub score: u32,
 }
 
 /// The text that a pane draws, for [`App::matches_on`], which shows the matches only if they were found in it.
 #[derive(Clone, Copy)]
-pub(crate) enum MatchText<'a> {
+pub enum MatchText<'a> {
     Description(&'a str),
     File(&'a DiffKey),
     Path(&'a RepoPath),
@@ -554,22 +549,22 @@ pub(crate) enum MatchText<'a> {
 
 /// A request to find `pattern` in `sources`, ranking the starts of path components higher if `paths`.
 #[derive(Debug)]
-pub(crate) struct SearchRequest {
-    pub(crate) id: u64,
-    pub(crate) pattern: SearchPattern,
-    pub(crate) paths: bool,
+pub struct SearchRequest {
+    pub id: u64,
+    pub pattern: SearchPattern,
+    pub paths: bool,
 
     /// Whether the search list has one item per source, rather than one per row.
-    pub(crate) one_item_per_source: bool,
+    pub one_item_per_source: bool,
 
-    pub(crate) sources: Arc<[Source]>,
-    pub(crate) cancel: Arc<AtomicBool>,
+    pub sources: Arc<[Source]>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 /// The search prompt: the query that the user types, how it matches, and the search of the query.
-pub(crate) struct SearchPrompt {
-    pub(crate) query: TextArea<'static>,
-    pub(crate) kind: SearchKind,
+pub struct SearchPrompt {
+    pub query: TextArea<'static>,
+    pub kind: SearchKind,
     preview: Preview,
 }
 
@@ -644,7 +639,7 @@ impl SearchPrompt {
 
 impl App {
     /// The open search prompt.
-    pub(crate) fn search_prompt(&self) -> Option<&SearchPrompt> {
+    pub fn search_prompt(&self) -> Option<&SearchPrompt> {
         match self.modes.input() {
             Some(OverlayState::Search(prompt)) => Some(prompt),
             Some(OverlayState::Editor(_) | OverlayState::Picker(_)) | None => None,
@@ -654,7 +649,7 @@ impl App {
     /// Opens an empty search prompt, as a regex, which searches the open list (or the current search's scope while in
     /// the search list) or else what the focused pane shows, and whose up and down keys step through the history of the
     /// search.
-    pub(super) fn open_search_prompt(&mut self) {
+    pub fn open_search_prompt(&mut self) {
         let scope = match self.list().map(|list| list.kind()) {
             Some(ListKind::Search) => self
                 .search
@@ -675,7 +670,7 @@ impl App {
     /// Edits the prompt's query with `key`. Up and down step through the history of the search, and right at the end of
     /// the query takes the rest of the newest query in the history that starts with it, which the prompt shows after
     /// the cursor.
-    pub(super) fn input_in_prompt(&mut self, key: KeyEvent) {
+    pub fn input_in_prompt(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Up => return self.step_through_history(true),
             KeyCode::Down => return self.step_through_history(false),
@@ -700,7 +695,7 @@ impl App {
 
     /// The rest of the newest query in the history of the search that starts with the prompt's query, of the same
     /// kind, while the cursor is at the end of the query.
-    pub(crate) fn search_completion(&self) -> Option<&str> {
+    pub fn search_completion(&self) -> Option<&str> {
         let prompt = self.search_prompt()?;
         let [text] = prompt.query.lines() else {
             return None;
@@ -713,7 +708,7 @@ impl App {
     }
 
     /// Switches the prompt between a fuzzy query and a regex.
-    pub(super) fn toggle_search_kind(&mut self) {
+    pub fn toggle_search_kind(&mut self) {
         let Some(prompt) = self.search_prompt_mut() else {
             return;
         };
@@ -726,7 +721,7 @@ impl App {
 
     /// Searches the prompt's query as it is now. The search that the previous query started stops, and its matches
     /// stay until the new ones arrive, so that the highlights don't flash while the user types.
-    pub(super) fn preview_search(&mut self) {
+    pub fn preview_search(&mut self) {
         let Some(prompt) = self.search_prompt_mut() else {
             return;
         };
@@ -747,7 +742,7 @@ impl App {
     /// panes stay where they are. The list opens over the open list, as [`open_list`](Self::open_list) describes. A
     /// query without matches says so, and its list stays empty. An empty query closes the prompt as `esc` does, and a
     /// regex that doesn't compile keeps the prompt open.
-    pub(super) fn run_search(&mut self) {
+    pub fn run_search(&mut self) {
         let Some(prompt) = self.search_prompt_mut() else {
             return;
         };
@@ -794,14 +789,14 @@ impl App {
     }
 
     /// Opens the search list of the last search at its place, and searches again if its document is gone.
-    pub(super) fn open_search_list(&mut self) {
+    pub fn open_search_list(&mut self) {
         self.open_list(ListKind::Search);
         self.search_again_without_its_document();
     }
 
     /// Searches again if the document of the last search is gone, as after the selection left the range that it looks
     /// through, once the search list brings the document back, so that its matches lead to the document's nodes.
-    pub(super) fn search_again_without_its_document(&mut self) {
+    pub fn search_again_without_its_document(&mut self) {
         let is_gone = self
             .search
             .as_ref()
@@ -814,14 +809,14 @@ impl App {
     }
 
     /// The query of the last search, if there is one.
-    pub(crate) fn search_query(&self) -> Option<&SearchQuery> {
+    pub fn search_query(&self) -> Option<&SearchQuery> {
         self.search.as_ref().map(|search| &search.query)
     }
 
     /// Resolves the range of the commits that the last search and the prompt look through in the new stack, which
     /// replaced `old`, as [`CommitRange::carry`] carries a range. A search keeps its version only while its range keeps
     /// its ends, and looks through the stack pane instead when the new stack has no commits.
-    pub(super) fn carry_search_scope(&mut self, old: &StackModel) {
+    pub fn carry_search_scope(&mut self, old: &StackModel) {
         let Some(new) = &self.stack else {
             return;
         };
@@ -858,7 +853,7 @@ impl App {
     /// A search of a list's rows waits while the list panel shows neither the list nor the matches, so that a reload
     /// doesn't format every row of a list that nothing shows. Its fingerprint is that of what the rows show rather than
     /// of their texts, which it formats only to search them.
-    pub(super) fn search_again(&mut self) {
+    pub fn search_again(&mut self) {
         self.search_waits = false;
         let current = |app: &Self, search: &Search| match search.scope {
             SearchScope::List(kind) => Some(app.rows_fingerprint(kind)),
@@ -902,7 +897,7 @@ impl App {
 
     /// Takes the matches that a worker found so far for the search request `id`, unless a newer search replaced it, and
     /// returns whether it took them. The worker found all of them if `done`.
-    pub(super) fn searched(&mut self, id: u64, results: SearchResults, done: bool) -> bool {
+    pub fn searched(&mut self, id: u64, results: SearchResults, done: bool) -> bool {
         let comments = &self.comments;
         if let Some(OverlayState::Search(prompt)) = self.modes.input_mut()
             && let Preview::Search(preview) = &mut prompt.preview
@@ -925,7 +920,7 @@ impl App {
 
     /// Whether a search that the prompt or the search list shows, which is still running, started to take long enough
     /// that it says that it is searching after `since`.
-    pub(super) fn search_turned_slow(&self, since: Instant) -> bool {
+    pub fn search_turned_slow(&self, since: Instant) -> bool {
         let preview = self.search_prompt().and_then(|prompt| match &prompt.preview {
             Preview::Search(search) => Some(&**search),
             Preview::Idle(_) | Preview::Invalid { .. } => None,
@@ -940,12 +935,12 @@ impl App {
 
     /// Whether the matches of the last search wait for the worker to find them all before the search list goes
     /// to the search's destination.
-    pub(super) fn has_search_destination(&self) -> bool {
+    pub fn has_search_destination(&self) -> bool {
         self.search.as_ref().is_some_and(|search| search.destination.is_some())
     }
 
     /// The place of `found`, which outlasts a reload, if its document has its node.
-    pub(super) fn match_place(&self, found: &SearchMatch) -> Option<MatchPlace> {
+    pub fn match_place(&self, found: &SearchMatch) -> Option<MatchPlace> {
         Some(MatchPlace {
             path: Step::path_to(self.match_part(found)?).collect(),
             start: found.ranges.first().map_or(0, |range| range.start),
@@ -954,7 +949,7 @@ impl App {
 
     /// The index of the first of `matches` at `place` or after it, in document order, if there is one. The node of
     /// `place` is the one that the search's document has at its path, or the nearest one.
-    pub(super) fn match_at_or_after<'a>(
+    pub fn match_at_or_after<'a>(
         &self,
         matches: impl IntoIterator<Item = &'a SearchMatch>,
         place: &MatchPlace,
@@ -976,13 +971,13 @@ impl App {
 
     /// Whether the panes highlight the matches of a search whose worker hasn't sent any matches of the texts that it
     /// looks through now, so that the matches that it keeps are those of the texts before.
-    pub(super) fn highlights_stale_matches(&self) -> bool {
+    pub fn highlights_stale_matches(&self) -> bool {
         self.highlighted_search().is_some_and(|search| search.pending.is_some())
     }
 
     /// The bytes of the matches in the text of the node `node` of the document of `document`, whose text is `text`, if
     /// the matches were found in that text.
-    pub(crate) fn matches_on(&self, document: &DocumentKey, node: NodeRef, text: MatchText<'_>) -> &[Range<u32>] {
+    pub fn matches_on(&self, document: &DocumentKey, node: NodeRef, text: MatchText<'_>) -> &[Range<u32>] {
         let Some((_, source, bytes)) = self.highlights_of(Some(document), &Highlighted::Node(node)) else {
             return &[];
         };
@@ -997,14 +992,14 @@ impl App {
 
     /// The bytes of the matches in the path of the folder of the directory `key` of the commit at `commit` of the
     /// document of `document`, followed by a `/`.
-    pub(crate) fn folder_matches(&self, document: &DocumentKey, commit: u32, key: &RepoPath) -> &[Range<u32>] {
+    pub fn folder_matches(&self, document: &DocumentKey, commit: u32, key: &RepoPath) -> &[Range<u32>] {
         self.highlights_of(Some(document), &Highlighted::Folder(commit, key.clone()))
             .map_or(&[], |(_, _, bytes)| bytes)
     }
 
     /// The searched text and byte ranges of the matches in the row of the item at `index` of the open list while the
     /// prompt searches the list.
-    pub(crate) fn row_matches(&self, index: usize) -> Option<(&str, &[Range<u32>])> {
+    pub fn row_matches(&self, index: usize) -> Option<(&str, &[Range<u32>])> {
         let index = u32::try_from(index).ok()?;
         match self.highlights_of(None, &Highlighted::Item(index)) {
             Some((_, Source::Item { text, .. }, bytes)) if !bytes.is_empty() => Some((text, bytes)),
@@ -1018,25 +1013,25 @@ impl App {
     }
 
     /// The document of the last search, if the app has it.
-    pub(super) fn search_document(&self) -> Option<&Document> {
+    pub fn search_document(&self) -> Option<&Document> {
         self.document_with_key(self.search.as_ref()?.sources.document.as_ref()?)
     }
 
     /// Whether the matches of the last search lead to the nodes of the stack's document.
-    pub(super) fn searches_stack(&self) -> bool {
+    pub fn searches_stack(&self) -> bool {
         self.search
             .as_ref()
             .is_some_and(|search| search.sources.document == Some(DocumentKey::Stack))
     }
 
     /// The scope of the last search, if there is one.
-    pub(super) fn search_scope(&self) -> Option<&SearchScope> {
+    pub fn search_scope(&self) -> Option<&SearchScope> {
         self.search.as_ref().map(|search| &search.scope)
     }
 
     /// The starting stack commit index and combined document of the last search, when it searched a combined document
     /// that is still loaded.
-    pub(super) fn search_combined_document(&self) -> Option<(usize, &Document)> {
+    pub fn search_combined_document(&self) -> Option<(usize, &Document)> {
         let Some(DocumentKey::Combined(range)) = self.search.as_ref()?.sources.document else {
             return None;
         };
@@ -1045,7 +1040,7 @@ impl App {
     }
 
     /// Whether the last search targets a multi-commit files or diff scope (not a historical version).
-    pub(super) fn searches_combined(&self) -> bool {
+    pub fn searches_combined(&self) -> bool {
         matches!(
             self.search_scope(),
             Some(SearchScope::Files { range, version: None } | SearchScope::Diff { range, version: None, .. })
@@ -1054,7 +1049,7 @@ impl App {
     }
 
     /// Whether a combined files/diff search is still waiting for its document or re-search results after a reload.
-    pub(super) fn is_combined_search_loading(&self) -> bool {
+    pub fn is_combined_search_loading(&self) -> bool {
         self.searches_combined()
             && (self.search_waits
                 || self
@@ -1064,7 +1059,7 @@ impl App {
     }
 
     /// Whether any comment match in `range` of the current comments-list search is markable, in O(1).
-    pub(super) fn has_markable_in_search(&self, range: Range<usize>) -> bool {
+    pub fn has_markable_in_search(&self, range: Range<usize>) -> bool {
         let Some(search) = &self.search else {
             return false;
         };
@@ -1075,21 +1070,21 @@ impl App {
     }
 
     /// Whether the last search looks through the comments list.
-    pub(super) fn searches_comments(&self) -> bool {
+    pub fn searches_comments(&self) -> bool {
         self.search
             .as_ref()
             .is_some_and(|search| search.scope == SearchScope::List(ListKind::Comments))
     }
 
     /// The source of `found`, a match of the last search.
-    pub(crate) fn match_source(&self, found: &SearchMatch) -> Option<&Source> {
+    pub fn match_source(&self, found: &SearchMatch) -> Option<&Source> {
         self.search.as_ref()?.sources.texts.get(found.source as usize)
     }
 
     /// The node or the folder that `found`, a match of the last search, leads to, in the search's document, if it has
     /// it: the commit of a description in the stack pane's search, and else the line, the file or the folder of the
     /// match, or the part of a list's item.
-    pub(crate) fn match_part(&self, found: &SearchMatch) -> Option<Part<'_, HunkId>> {
+    pub fn match_part(&self, found: &SearchMatch) -> Option<Part<'_, HunkId>> {
         let search = self.search.as_ref()?;
         let source = search.sources.texts.get(found.source as usize)?;
         if let Source::Item { item, .. } = source {
@@ -1134,7 +1129,7 @@ impl App {
 
     /// The selection of `part`, the part of a match of the last search in the search's document: its commit for a
     /// search of the stack pane, or the range of a search of the files or the diff pane with the part inside it.
-    pub(super) fn matches_selection(&self, part: Part<'_, HunkId>) -> Option<Selection> {
+    pub fn matches_selection(&self, part: Part<'_, HunkId>) -> Option<Selection> {
         let scope = &self.search.as_ref()?.scope;
         let Some(range) = scope.range_selection() else {
             return Some(self.stack_part_selection(part));
@@ -1146,7 +1141,7 @@ impl App {
 
     /// The selection of the range and the entries that the last search looks through. The search list selects it while
     /// the search's document is gone.
-    pub(super) fn search_scope_selection(&self) -> Option<Selection> {
+    pub fn search_scope_selection(&self) -> Option<Selection> {
         let scope = &self.search.as_ref()?.scope;
         let inside = match scope {
             SearchScope::Diff {
@@ -1162,7 +1157,7 @@ impl App {
     }
 
     /// The item of a list that `item`, an item of the search list, found in a search of the list, or `item` itself.
-    pub(super) fn searched_item<'a>(&'a self, item: &'a ListItem) -> &'a ListItem {
+    pub fn searched_item<'a>(&'a self, item: &'a ListItem) -> &'a ListItem {
         match item {
             ListItem::Match(found) => match self.match_source(found) {
                 Some(Source::Item { item, .. }) => item,
@@ -1173,7 +1168,7 @@ impl App {
     }
 
     /// The key that finds the item of `found` among the matches of a later search of the same scope.
-    pub(super) fn match_key(&self, found: &SearchMatch) -> Option<ItemKey> {
+    pub fn match_key(&self, found: &SearchMatch) -> Option<ItemKey> {
         match self.match_source(found)? {
             Source::Item { item, .. } => self.item_key(item),
             _ => self.match_place(found).map(ItemKey::Match),
@@ -1186,7 +1181,7 @@ impl App {
     }
 
     /// The revision of the matches of the search, while there is one.
-    pub(super) fn search_revision(&self) -> Option<Revision> {
+    pub fn search_revision(&self) -> Option<Revision> {
         self.search.as_ref().map(|search| search.revision)
     }
 
@@ -1561,7 +1556,7 @@ impl App {
 }
 
 /// The most matches that a search finds, so that a query such as `e` can't fill the memory.
-pub(crate) const MAX_MATCHES: usize = 10_000;
+pub const MAX_MATCHES: usize = 10_000;
 
 /// The texts that a search looks through, in the order of the rows, and the document whose nodes their matches lead
 /// to, or `None` for the rows of a list.

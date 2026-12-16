@@ -85,7 +85,7 @@ pub enum PathStep {
 
 /// The one selection.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Selection {
+pub enum Selection {
     /// Nothing, while the stack has no commits.
     Empty,
 
@@ -97,7 +97,7 @@ impl Selection {
     /// The selection of `commits` at their evolution entry `entry`, with the parts `inside` them and the keys in the
     /// pane of `depth`, or in the deepest pane before it that has a part. A range of several commits has no evolution
     /// entries, so it drops `entry`.
-    pub(super) fn new(commits: CommitRange, entry: Option<EntryId>, inside: Option<Inside>, depth: Depth) -> Self {
+    pub fn new(commits: CommitRange, entry: Option<EntryId>, inside: Option<Inside>, depth: Depth) -> Self {
         let reach = match &inside {
             None => Depth::Stack,
             Some(Inside { diff: None, .. }) => Depth::Files,
@@ -113,11 +113,11 @@ impl Selection {
     }
 
     /// The commit at `index` of `stack`, as a whole.
-    pub(super) fn commit(stack: &StackModel, index: usize) -> Self {
+    pub fn commit(stack: &StackModel, index: usize) -> Self {
         Self::new(CommitRange::one(stack, index), None, None, Depth::Stack)
     }
 
-    pub(crate) fn commits(&self) -> Option<&CommitRange> {
+    pub fn commits(&self) -> Option<&CommitRange> {
         match self {
             Self::Empty => None,
             Self::Commits(selected) => Some(&selected.commits),
@@ -125,7 +125,7 @@ impl Selection {
     }
 
     /// The evolution entry of the one selected commit that the panes show instead of the commit.
-    pub(crate) fn entry(&self) -> Option<&EntryId> {
+    pub fn entry(&self) -> Option<&EntryId> {
         match self {
             Self::Empty => None,
             Self::Commits(selected) => selected.entry.as_ref(),
@@ -134,7 +134,7 @@ impl Selection {
 
     /// The selection of the same commit and parts inside it, at the evolution entry `entry` of the commit, or in the
     /// commit itself if `entry` is `None`. A range of several commits has no evolution entries.
-    pub(super) fn with_entry(&self, entry: Option<EntryId>) -> Self {
+    pub fn with_entry(&self, entry: Option<EntryId>) -> Self {
         match self {
             Self::Empty => Self::Empty,
             Self::Commits(selected) => Self::new(
@@ -146,7 +146,7 @@ impl Selection {
         }
     }
 
-    pub(crate) fn inside(&self) -> Option<&Inside> {
+    pub fn inside(&self) -> Option<&Inside> {
         match self {
             Self::Empty => None,
             Self::Commits(selected) => selected.inside.as_deref(),
@@ -154,7 +154,7 @@ impl Selection {
     }
 
     /// The pane whose part the keys move.
-    pub(crate) fn depth(&self) -> Depth {
+    pub fn depth(&self) -> Depth {
         match self {
             Self::Empty => Depth::Stack,
             Self::Commits(selected) => selected.depth,
@@ -162,7 +162,7 @@ impl Selection {
     }
 
     /// The entries that the files pane selects, while the keys are in them or below, once they are found.
-    pub(crate) fn entries(&self) -> Option<&jujuba_outline::Selection> {
+    pub fn entries(&self) -> Option<&jujuba_outline::Selection> {
         match (self.depth(), self.inside()?) {
             (Depth::Stack, _) => None,
             (Depth::Files | Depth::Diff, inside) => inside.files.found(),
@@ -171,7 +171,7 @@ impl Selection {
 
     /// The nodes of the part that the keys move inside the range, the entries or the diff pane's nodes, once they
     /// are found. `None` while the keys move the commits.
-    pub(crate) fn nodes(&self) -> Option<&jujuba_outline::Selection> {
+    pub fn nodes(&self) -> Option<&jujuba_outline::Selection> {
         let inside = self.inside()?;
 
         match self.depth() {
@@ -183,14 +183,14 @@ impl Selection {
 
     /// The deepest part of the selection that is found: the diff pane's nodes, or else the files pane's entries, also
     /// while the keys move a part above it.
-    pub(crate) fn deepest(&self) -> Option<&jujuba_outline::Selection> {
+    pub fn deepest(&self) -> Option<&jujuba_outline::Selection> {
         let inside = self.inside()?;
 
         inside.diff.as_ref().and_then(Nodes::found).or(inside.files.found())
     }
 
     /// Whether a part of the selection waits for its document to find its nodes.
-    pub(crate) fn is_awaiting(&self) -> bool {
+    pub fn is_awaiting(&self) -> bool {
         self.inside().is_some_and(|inside| {
             [Some(&inside.files), inside.diff.as_ref()]
                 .into_iter()
@@ -202,7 +202,7 @@ impl Selection {
     /// The selection of `part`, a node or a folder below the commit node of the document of `commits`. The files pane's
     /// part is the entry or the folder that holds `part`, and the diff pane's part is `part` itself when it is below an
     /// entry. The keys move the part of the pane of `part`'s level.
-    pub(super) fn of_part(commits: &CommitRange, part: Part<'_, HunkId>) -> Selection {
+    pub fn of_part(commits: &CommitRange, part: Part<'_, HunkId>) -> Selection {
         let diff = (part.level() > Level::Entry).then(|| Nodes::Found(jujuba_outline::Selection::part(part)));
         let depth = if diff.is_some() { Depth::Diff } else { Depth::Files };
         let inside = Inside {
@@ -215,7 +215,7 @@ impl Selection {
 
     /// The selection of the same commits and evolution entry with `inside` inside them, and the keys in the pane of
     /// `depth`, as [`new`](Self::new) limits it.
-    pub(super) fn with_inside(&self, inside: Option<Inside>, depth: Depth) -> Self {
+    pub fn with_inside(&self, inside: Option<Inside>, depth: Depth) -> Self {
         match self {
             Self::Empty => Self::Empty,
             Self::Commits(selected) => Self::new(selected.commits.clone(), selected.entry.clone(), inside, depth),
@@ -224,7 +224,7 @@ impl Selection {
 
     /// The head of the part that the keys move in `scope`, its document, which may be a folder, or the bound of the
     /// scope while the keys move the commits, or until the part is found.
-    pub(crate) fn head_in<'a>(&self, scope: Scope<'a>) -> Part<'a, HunkId> {
+    pub fn head_in<'a>(&self, scope: Scope<'a>) -> Part<'a, HunkId> {
         match self.nodes() {
             Some(nodes) if nodes.is_in(&scope.document.tree) => nodes.head_part(&scope.document.tree),
             _ => Part::Node(scope.bound),
@@ -237,7 +237,7 @@ impl Selection {
 /// Its fields are private, so that only [`Selection::new`] makes it, which keeps the keys in a pane that has a part,
 /// and an evolution entry only on one commit.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CommitsSelection {
+pub struct CommitsSelection {
     commits: CommitRange,
 
     /// The evolution entry of the one commit of the range that the panes show instead of the commit, whose interdiff
@@ -253,7 +253,7 @@ pub(crate) struct CommitsSelection {
 
 /// The pane of the tree whose part of the selection the keys move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Depth {
+pub enum Depth {
     /// The stack pane, whose part is the range of commits.
     Stack,
 
@@ -286,7 +286,7 @@ impl CommitRange {
     /// # Panics
     ///
     /// If `stack` has no commit at `index`.
-    pub(super) fn one(stack: &StackModel, index: usize) -> Self {
+    pub fn one(stack: &StackModel, index: usize) -> Self {
         Self::between(stack, index, index)
     }
 
@@ -295,7 +295,7 @@ impl CommitRange {
     /// # Panics
     ///
     /// If `stack` has no commit at one of them.
-    pub(super) fn between(stack: &StackModel, anchor: usize, head: usize) -> Self {
+    pub fn between(stack: &StackModel, anchor: usize, head: usize) -> Self {
         Self {
             anchor: stack.change(anchor).clone(),
             head: stack.change(head).clone(),
@@ -306,47 +306,47 @@ impl CommitRange {
     }
 
     /// The commits of `stack` between the commits of the changes `anchor` and `head`, or `None` if the stack lacks one.
-    pub(super) fn find(stack: &StackModel, anchor: &ChangeId, head: &ChangeId) -> Option<Self> {
+    pub fn find(stack: &StackModel, anchor: &ChangeId, head: &ChangeId) -> Option<Self> {
         Some(Self::between(stack, stack.index_of(anchor)?, stack.index_of(head)?))
     }
 
     /// The indices of the commits in `stack`, the stack that the range belongs to.
-    pub(super) fn indices(&self, stack: &StackModel) -> RangeInclusive<usize> {
+    pub fn indices(&self, stack: &StackModel) -> RangeInclusive<usize> {
         self.check(stack);
 
         self.anchor_index.min(self.head_index)..=self.anchor_index.max(self.head_index)
     }
 
     /// The index of the end that the movements move.
-    pub(super) fn head_index(&self, stack: &StackModel) -> usize {
+    pub fn head_index(&self, stack: &StackModel) -> usize {
         self.check(stack);
 
         self.head_index
     }
 
-    pub(super) fn anchor_index(&self, stack: &StackModel) -> usize {
+    pub fn anchor_index(&self, stack: &StackModel) -> usize {
         self.check(stack);
 
         self.anchor_index
     }
 
     /// Whether the range has the same ends as `other`, by their changes.
-    pub(crate) fn has_ends_of(&self, other: &Self) -> bool {
+    pub fn has_ends_of(&self, other: &Self) -> bool {
         (&self.anchor, &self.head) == (&other.anchor, &other.head)
     }
 
     /// Whether the range is one commit, whose ends are the same.
-    pub(crate) fn is_one(&self) -> bool {
+    pub fn is_one(&self) -> bool {
         self.anchor_index == self.head_index
     }
 
     /// The change of the end that the movements move.
-    pub(crate) fn head(&self) -> &ChangeId {
+    pub fn head(&self) -> &ChangeId {
         &self.head
     }
 
     /// The changes of the anchor and the head of the range.
-    pub(crate) fn ends(&self) -> (&ChangeId, &ChangeId) {
+    pub fn ends(&self) -> (&ChangeId, &ChangeId) {
         (&self.anchor, &self.head)
     }
 
@@ -356,7 +356,7 @@ impl CommitRange {
     /// follow [`StackModel::carry_ends`]. A single commit that `new` doesn't have is replaced by the commit that took
     /// its place: its child, which jj rebased onto its parent, else its parent. A range none of whose commits `new`
     /// has is replaced in the same way, from its head.
-    pub(super) fn carry(&self, old: &StackModel, new: &StackModel) -> Option<Self> {
+    pub fn carry(&self, old: &StackModel, new: &StackModel) -> Option<Self> {
         let head = self.head_index(old);
 
         match old.carry_ends(new, self.anchor_index(old), head) {
@@ -366,7 +366,7 @@ impl CommitRange {
     }
 
     /// The range of comments that names the same commits: each commit of the range, newest first.
-    pub(super) fn to_change_range(&self, stack: &StackModel) -> ChangeRange {
+    pub fn to_change_range(&self, stack: &StackModel) -> ChangeRange {
         ChangeRange::new(
             self.indices(stack)
                 .map(|index| stack.change(index).clone())
@@ -385,18 +385,18 @@ impl CommitRange {
 
 /// The parts of a selection inside its range of commits, in the range's document.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Inside {
+pub struct Inside {
     /// The files pane's part: the entries and folders that it selects, under the range's commit node.
-    pub(crate) files: Nodes,
+    pub files: Nodes,
 
     /// The diff pane's part: the hunks, lines or tokens that it selects under the entries, once the keys went into
     /// them. A file without hunks, such as one whose diff is pending, counts as one hunk.
-    pub(crate) diff: Option<Nodes>,
+    pub diff: Option<Nodes>,
 }
 
 /// A part of a selection inside its range.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Nodes {
+pub enum Nodes {
     /// The positions and nodes, in the current tree of the range's document.
     Found(jujuba_outline::Selection),
 
@@ -405,7 +405,7 @@ pub(crate) enum Nodes {
 }
 
 impl Nodes {
-    pub(crate) fn found(&self) -> Option<&jujuba_outline::Selection> {
+    pub fn found(&self) -> Option<&jujuba_outline::Selection> {
         match self {
             Self::Found(nodes) => Some(nodes),
             Self::Awaiting(_) => None,
@@ -415,7 +415,7 @@ impl Nodes {
 
 /// The positions of a part of a selection by their keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Keys {
+pub enum Keys {
     /// Keys of the range's document, which it finds once it has listed its files.
     Document(SelectionKeys<HunkId>),
 
@@ -427,7 +427,7 @@ pub(crate) enum Keys {
 /// A selection by the keys of its nodes, which outlasts the stack, so that undo can go back to it. It names no
 /// evolution entry, because no action that undo records is available while the panes show one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum SavedSelection {
+pub enum SavedSelection {
     #[default]
     Empty,
     Commits {
@@ -444,22 +444,22 @@ pub(crate) enum SavedSelection {
 /// The document whose tree holds the nodes of a selection, and the node that bounds them there, the commit node of its
 /// range.
 #[derive(Clone, Copy)]
-pub(crate) struct Scope<'a> {
-    pub(crate) document: &'a Document,
-    pub(crate) bound: Node<'a, HunkId>,
+pub struct Scope<'a> {
+    pub document: &'a Document,
+    pub bound: Node<'a, HunkId>,
 
     /// The document with what a worker listed of it, unless it is the stack's document. Without its files, it has no
     /// rows below its description, and the keys of awaiting nodes can't be found in it.
-    pub(crate) listed: Option<&'a ListedDocument>,
+    pub listed: Option<&'a ListedDocument>,
 }
 
 impl<'a> Scope<'a> {
-    pub(crate) fn key(self) -> &'a DocumentKey {
+    pub fn key(self) -> &'a DocumentKey {
         self.listed.map_or(&DocumentKey::Stack, |listed| &listed.key)
     }
 
     /// Whether a worker is listing the document's files.
-    pub(crate) fn is_listing(self) -> bool {
+    pub fn is_listing(self) -> bool {
         self.listed
             .is_some_and(|listed| matches!(listed.loading, Loading::Listing { .. }))
     }
@@ -473,7 +473,7 @@ impl<'a> Scope<'a> {
 impl App {
     /// The document whose tree holds the nodes of `selection`, and the node that bounds them, if the app holds the
     /// document that `selection` names.
-    pub(crate) fn scope(&self, selection: &Selection) -> Option<Scope<'_>> {
+    pub fn scope(&self, selection: &Selection) -> Option<Scope<'_>> {
         let indices = self.indices_of(selection)?;
         if indices.start() == indices.end() && selection.entry().is_none() {
             let document = &self.stack_document;
@@ -498,12 +498,12 @@ impl App {
     }
 
     /// The indices in the stack of the commits of `selection`'s range.
-    pub(crate) fn indices_of(&self, selection: &Selection) -> Option<RangeInclusive<usize>> {
+    pub fn indices_of(&self, selection: &Selection) -> Option<RangeInclusive<usize>> {
         Some(selection.commits()?.indices(self.stack.as_ref()?))
     }
 
     /// The tree, current or previous, of any document, that `nodes` were made in.
-    pub(super) fn tree_holding(&self, nodes: &jujuba_outline::Selection) -> Option<&Tree<HunkId>> {
+    pub fn tree_holding(&self, nodes: &jujuba_outline::Selection) -> Option<&Tree<HunkId>> {
         self.documents()
             .flat_map(Document::trees)
             .find(|tree| nodes.is_in(tree))
@@ -514,7 +514,7 @@ impl App {
     /// its commit. Nodes that are gone from the tree fall to the nearest nodes that survive. Entries that no longer fit
     /// in their range leave the selection at the commits, and the diff pane's nodes that no longer fit in the entries
     /// leave it at the entries.
-    pub(super) fn resolve_insides(&mut self) {
+    pub fn resolve_insides(&mut self) {
         let selection = &self.selection;
         let Some(inside) = selection.inside() else {
             return;
@@ -561,7 +561,7 @@ impl App {
 
     /// Turns the parts inside the selection that the trees of the documents of `keys` hold into their keys, before
     /// those documents go away, so that the document that the selection names finds them.
-    pub(super) fn detach_insides(&mut self, keys: &[DocumentKey]) {
+    pub fn detach_insides(&mut self, keys: &[DocumentKey]) {
         let trees = keys
             .iter()
             .filter_map(|key| self.documents.get(key))
@@ -591,13 +591,13 @@ impl App {
 
     /// The node that the keys act on: the head of the selection's part that the keys move, in the document that the
     /// panes show, or the first entry of a folder.
-    pub(crate) fn head_node(&self) -> Node<'_, HunkId> {
+    pub fn head_node(&self) -> Node<'_, HunkId> {
         self.head_part().node()
     }
 
     /// The head of the selection's part that the keys move, in the document that the panes show: a node, or a folder
     /// of the files pane.
-    pub(crate) fn head_part(&self) -> Part<'_, HunkId> {
+    pub fn head_part(&self) -> Part<'_, HunkId> {
         match self.scope(self.selection()) {
             Some(scope) => self.selection().head_in(scope),
             None => Part::Node(self.stack_document.tree.root()),
@@ -654,7 +654,7 @@ impl App {
     /// The position of the selection, which every pane keeps in view: the head of its deepest found part, in the
     /// document that the panes show, also while the keys move a part above it. So once the keys went into the entries,
     /// the files pane keeps in view the entry of the diff that the user reads, also while the stack pane has the focus.
-    pub(crate) fn position(&self) -> Part<'_, HunkId> {
+    pub fn position(&self) -> Part<'_, HunkId> {
         let Some(scope) = self.scope(&self.selection) else {
             return Part::Node(self.stack_document.tree.root());
         };
@@ -671,7 +671,7 @@ impl App {
     /// document of a range of several commits, it is the commits that change a file or a file under a directory's
     /// folder, and the commits that changed the lines of a hunk, once a worker traced them, or else those that change
     /// its file. It takes time in proportion to the number of commits of the range.
-    pub(crate) fn position_commits(&self) -> Vec<usize> {
+    pub fn position_commits(&self) -> Vec<usize> {
         let position = self.position();
         let Some(indices) = self.indices_of(&self.selection) else {
             return Vec::new();
@@ -733,7 +733,7 @@ impl App {
 
     /// The entry that holds the position while the position is below the entries, whose row the files pane highlights
     /// with the rows of the folders that hold it.
-    pub(crate) fn position_entry(&self) -> Option<Node<'_, HunkId>> {
+    pub fn position_entry(&self) -> Option<Node<'_, HunkId>> {
         let position = self.position();
 
         position
@@ -746,7 +746,7 @@ impl App {
     /// selection while the keys move it or the nodes under it, or `None` while the keys move the commits, when
     /// the panes show every entry of the range. The parts below the keys' depth, which the selection keeps for `l` and
     /// `L`, decide where the panes scroll but never what they show, so the diff pane's header and rows both read this.
-    pub(crate) fn selected_entries(&self) -> Option<&jujuba_outline::Selection> {
+    pub fn selected_entries(&self) -> Option<&jujuba_outline::Selection> {
         let tree = &self.document().tree;
 
         self.selection.entries().filter(|entries| entries.is_in(tree))
@@ -754,7 +754,7 @@ impl App {
 
     /// The nodes of the selection's part that the keys move, with the tree of the document that the panes show, which
     /// holds them.
-    pub(crate) fn selected_nodes(&self) -> Option<(&jujuba_outline::Selection, &Tree<HunkId>)> {
+    pub fn selected_nodes(&self) -> Option<(&jujuba_outline::Selection, &Tree<HunkId>)> {
         let tree = &self.document().tree;
 
         Some((self.selection.nodes().filter(|nodes| nodes.is_in(tree))?, tree))
@@ -762,7 +762,7 @@ impl App {
 
     /// Whether `node`, a node of the document that the panes show, is selected or under a selected node of the
     /// selection's part that the keys move, as the diff pane shows it.
-    pub(crate) fn is_selected(&self, node: Node<'_, HunkId>) -> bool {
+    pub fn is_selected(&self, node: Node<'_, HunkId>) -> bool {
         match self.selection.depth() {
             Depth::Stack => self.is_in_range(node),
             Depth::Files | Depth::Diff => self.selection.nodes().is_some_and(|nodes| nodes.covers(node)),
@@ -771,7 +771,7 @@ impl App {
 
     /// Whether `node`, a node of the document that the panes show, is an entry that the files pane's part of the
     /// selection selects or reaches into, or is in its range while the keys move the commits.
-    pub(crate) fn holds_selected(&self, node: Node<'_, HunkId>) -> bool {
+    pub fn holds_selected(&self, node: Node<'_, HunkId>) -> bool {
         match self.selection.depth() {
             Depth::Stack => self.is_in_range(node),
             Depth::Files | Depth::Diff => self.selection.entries().is_some_and(|entries| entries.meets(node)),
@@ -780,7 +780,7 @@ impl App {
 
     /// Whether `folder`, a folder of the document that the panes show, is selected by the files pane's part of the
     /// selection, as [`jujuba_outline::Selection::selects_folder`] says, or is in its range while the keys move the commits.
-    pub(crate) fn is_folder_selected(&self, folder: Folder<'_, HunkId>) -> bool {
+    pub fn is_folder_selected(&self, folder: Folder<'_, HunkId>) -> bool {
         match self.selection.depth() {
             Depth::Stack => self.is_in_range(folder.first()),
             Depth::Files | Depth::Diff => self
@@ -791,7 +791,7 @@ impl App {
     }
 
     /// Whether the panes show the commit at `index` of the stack as selected.
-    pub(crate) fn is_commit_selected(&self, index: usize) -> bool {
+    pub fn is_commit_selected(&self, index: usize) -> bool {
         match (self.selection.commits(), &self.stack) {
             (Some(commits), Some(stack)) => commits.indices(stack).contains(&index),
             _ => false,
@@ -799,13 +799,13 @@ impl App {
     }
 
     /// The index in the stack of the commit that the keys act on: the head of the selected range.
-    pub(crate) fn head_commit(&self) -> Option<usize> {
+    pub fn head_commit(&self) -> Option<usize> {
         Some(self.selection.commits()?.head_index(self.stack.as_ref()?))
     }
 
     /// The rows that the diff pane shows of `scope`'s document for `selection`: those of the entries that the files
     /// pane selects, or those of the whole range while the keys move the commits.
-    pub(crate) fn window(&self, selection: &Selection, scope: Scope<'_>) -> Window {
+    pub fn window(&self, selection: &Selection, scope: Scope<'_>) -> Window {
         let document = scope.document;
 
         match selection.entries().filter(|entries| entries.is_in(&document.tree)) {
@@ -816,7 +816,7 @@ impl App {
 
     /// What the pane of the keys shows, which its movements stay within: every commit in the stack pane, the entries of
     /// the selection's commit or range in the files pane, and the entries that the files pane selects in the diff pane.
-    pub(super) fn pane_within(&self) -> Option<Within<'_, '_, HunkId>> {
+    pub fn pane_within(&self) -> Option<Within<'_, '_, HunkId>> {
         match self.selection.depth() {
             Depth::Stack => Some(Within::Node(self.stack_document.tree.root())),
             Depth::Files => Some(Within::Node(self.scope(&self.selection)?.bound)),
@@ -833,7 +833,7 @@ impl App {
     /// the movement did. `h` at the top of a pane's part and `l` from the stack or the files pane move the keys to the
     /// pane before or after it, and `L` to the deepest part, at the level of its position. So `h` and `l` move between
     /// the panes as they move between the levels inside the diff pane.
-    pub(super) fn go(&mut self, movement: Movement, extending: bool) -> Moved {
+    pub fn go(&mut self, movement: Movement, extending: bool) -> Moved {
         let depth = self.selection.depth();
         let at_top = |selection: &Selection| selection.nodes().is_some_and(|nodes| nodes.level() <= Level::Hunk);
 
@@ -858,7 +858,7 @@ impl App {
     }
 
     /// Moves the keys to the pane of `depth`, as far as the selection's parts reach, and returns whether they moved.
-    pub(super) fn go_to_depth(&mut self, depth: Depth) -> Moved {
+    pub fn go_to_depth(&mut self, depth: Depth) -> Moved {
         let moved = self.selection.with_inside(self.selection.inside().cloned(), depth);
         if moved.depth() == self.selection.depth() {
             return Moved::Unchanged;
@@ -872,14 +872,14 @@ impl App {
     /// Selects every node at the level of the part that the keys move within its parent: every commit in the stack
     /// pane, every row of the files pane, or every hunk of the entries in the diff pane, or the siblings of its
     /// head below them.
-    pub(super) fn select_level(&mut self) {
+    pub fn select_level(&mut self) {
         self.move_part(|nodes, within, folds| nodes.select_level(within, folds));
     }
 
     /// The part of the selection that the keys move, as nodes of the stack's document: the commits of a range from its
     /// anchor to its head, or the entries or nodes inside one commit. `None` while the nodes aren't found yet, or when
     /// they are nodes of another document.
-    pub(super) fn selected_in_stack(&self) -> Option<jujuba_outline::Selection> {
+    pub fn selected_in_stack(&self) -> Option<jujuba_outline::Selection> {
         match self.selection.depth() {
             Depth::Stack => self.commits_in_stack(self.selection.commits()?),
             Depth::Files | Depth::Diff => {
@@ -894,7 +894,7 @@ impl App {
     /// click does: a commit of the stack pane, an entry or a folder in the files pane, or a node in the diff pane,
     /// within the entries that the files pane selects, or within all of them while the keys move the commits. Returns
     /// whether the selection changed.
-    pub(super) fn select_part(&mut self, part: PartId) -> bool {
+    pub fn select_part(&mut self, part: PartId) -> bool {
         let Some(stack) = &self.stack else {
             return false;
         };
@@ -952,7 +952,7 @@ impl App {
     /// Moves the head of the part of the selection that the keys move to `part`, a node or a folder of the document
     /// that the panes show, and unless `extending`, the anchor with it, as a drag in the diff pane does. The selection
     /// keeps its level. Returns whether it changed.
-    pub(super) fn go_to_part(&mut self, part: PartId, extending: bool) -> bool {
+    pub fn go_to_part(&mut self, part: PartId, extending: bool) -> bool {
         self.move_part(|nodes, within, _| {
             within
                 .tree()
@@ -965,7 +965,7 @@ impl App {
     /// The selection of `part`, a node or a folder of the stack's document: its commit, and inside it the entry or the
     /// folder that holds the part and the part itself, with the keys in the pane of the part's level, or the commit
     /// alone for a commit node.
-    pub(super) fn stack_part_selection(&self, part: Part<'_, HunkId>) -> Selection {
+    pub fn stack_part_selection(&self, part: Part<'_, HunkId>) -> Selection {
         let stack = self.stack.as_ref().expect("a node of the stack's document has a stack");
         let Some(commit) = part.node().ancestor(Level::Commit) else {
             return Selection::Empty;
@@ -980,7 +980,7 @@ impl App {
 
     /// `selection` with the entries that the files pane selects now, if it is in the same range and they hold its
     /// nodes, so that the diff pane goes on showing them, as `j` keeps them.
-    pub(super) fn keeping_entries(&self, selection: Selection) -> Selection {
+    pub fn keeping_entries(&self, selection: Selection) -> Selection {
         let (Some(commits), Some(inside), Some(entries)) =
             (selection.commits(), selection.inside(), self.selection.entries())
         else {
@@ -1006,7 +1006,7 @@ impl App {
     }
 
     /// The selection by the keys of its nodes.
-    pub(super) fn saved(&self, selection: &Selection) -> SavedSelection {
+    pub fn saved(&self, selection: &Selection) -> SavedSelection {
         let Selection::Commits(CommitsSelection {
             commits, inside, depth, ..
         }) = selection
@@ -1036,7 +1036,7 @@ impl App {
 
     /// The selection that `saved` names in the current stack: its ends, or else the newest commit if the stack lacks
     /// one of them, and then its parts inside, once its document can find them.
-    pub(super) fn restored(&self, saved: &SavedSelection) -> Selection {
+    pub fn restored(&self, saved: &SavedSelection) -> Selection {
         let Some(stack) = self.stack.as_ref().filter(|stack| !stack.stack.commits().is_empty()) else {
             return Selection::Empty;
         };

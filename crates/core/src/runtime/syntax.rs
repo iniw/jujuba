@@ -27,13 +27,13 @@ use crate::{
 
 /// The caches of the workers' trees and semantic diffs, each bounded by an estimate of its memory.
 #[derive(Clone)]
-pub(super) struct Parser {
+pub struct Parser {
     trees: Arc<Cache<(ContentId, Language), Arc<Tree>, ByTreeWeight>>,
     semantic: Arc<Cache<SemanticKey, CachedSemantic, BySemanticWeight>>,
 }
 
 impl Parser {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             trees: Arc::new(super::cache(1024, 512 << 20, ByTreeWeight)),
             semantic: Arc::new(super::cache(1024, 256 << 20, BySemanticWeight)),
@@ -41,7 +41,7 @@ impl Parser {
     }
 
     /// Parses the versions that `request` asks for, and sends their trees to `job`.
-    pub(super) fn parse(&self, job: Job, request: ParseRequest) {
+    pub fn parse(&self, job: Job, request: ParseRequest) {
         let parser = self.clone();
         rayon::spawn(move || {
             // A panic on a rayon thread would abort the process, so a text that makes the parser panic only shows as
@@ -58,7 +58,7 @@ impl Parser {
 
     /// Computes the semantic diff that `request` asks for, or takes it from the cache, and sends it to `job`. A
     /// cancelled diff sends nothing, since the app dropped its request.
-    pub(super) fn semantic(&self, job: Job, request: SemanticRequest) {
+    pub fn semantic(&self, job: Job, request: SemanticRequest) {
         let parser = self.clone();
         rayon::spawn(move || {
             let Some(result) = parser.semantic_of(&request) else {
@@ -73,7 +73,7 @@ impl Parser {
     }
 
     /// Highlights the rows of the chunk that `request` asks for, and sends the spans to `job`.
-    pub(super) fn highlight(job: Job, request: HighlightRequest) {
+    pub fn highlight(job: Job, request: HighlightRequest) {
         rayon::spawn(move || {
             let spans = |tree: &Option<Arc<Tree>>, range: &Range<usize>| match tree {
                 Some(tree) if !range.is_empty() => tree.highlights(range.clone()).collect(),
@@ -93,7 +93,7 @@ impl Parser {
     }
 
     /// Drops `trees` on a worker.
-    pub(super) fn drop_trees(trees: Vec<Arc<FileTrees>>) {
+    pub fn drop_trees(trees: Vec<Arc<FileTrees>>) {
         rayon::spawn(move || drop(trees));
     }
 

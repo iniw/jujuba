@@ -25,7 +25,7 @@ use crate::{
 
 impl Diffs {
     /// Finds the matches that `request` asks for, and sends them to `job` as it finds them.
-    pub(in crate::runtime) fn search(&self, job: Job, request: SearchRequest) {
+    pub fn search(&self, job: Job, request: SearchRequest) {
         let diffs = self.clone();
         tokio::spawn(async move { diffs.find(&job, request).await });
     }

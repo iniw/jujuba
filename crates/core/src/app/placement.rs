@@ -125,27 +125,27 @@ impl CommentPlacements {
     }
 
     /// The placements of the commit at `index`.
-    pub(crate) fn commit(&self, index: usize) -> Option<&CommitPlacements> {
+    pub fn commit(&self, index: usize) -> Option<&CommitPlacements> {
         self.commits.get(index)
     }
 
     /// The placed comment in `slot` of the commit at `commit`.
-    pub(crate) fn comment(&self, commit: usize, slot: usize) -> &PlacedComment {
+    pub fn comment(&self, commit: usize, slot: usize) -> &PlacedComment {
         &self.commits[commit].comments[slot]
     }
 
     /// The commit index and slot of `id`, if the document places it.
-    pub(crate) fn slot_of(&self, id: TargetId) -> Option<(usize, usize)> {
+    pub fn slot_of(&self, id: TargetId) -> Option<(usize, usize)> {
         self.comments.get(&id).copied()
     }
 
     /// The commit of `id` and the node that it attaches under, if the document places it.
-    pub(crate) fn place_of(&self, id: TargetId) -> Option<(usize, Under)> {
+    pub fn place_of(&self, id: TargetId) -> Option<(usize, Under)> {
         self.placed(id).map(|(commit, placed)| (commit, placed.under))
     }
 
     /// The commit of `id` and how it is placed there, if the document places it.
-    pub(crate) fn placed(&self, id: TargetId) -> Option<(usize, &PlacedComment)> {
+    pub fn placed(&self, id: TargetId) -> Option<(usize, &PlacedComment)> {
         let (commit, slot) = self.slot_of(id)?;
 
         Some((commit, self.comment(commit, slot)))
@@ -153,7 +153,7 @@ impl CommentPlacements {
 
     /// The comments placed under the entry at `entry` of the commit at `commit` and its lines, in canonical document
     /// order.
-    pub(crate) fn entry_comments(&self, commit: usize, entry: usize) -> &[PlacedComment] {
+    pub fn entry_comments(&self, commit: usize, entry: usize) -> &[PlacedComment] {
         self.commits.get(commit).map_or(&[], |placed| {
             placed
                 .entries
@@ -164,7 +164,7 @@ impl CommentPlacements {
 
     /// The bytes of `line` on `side` of `entry` in `commit`, which is `len` bytes long, covered by placed comments'
     /// anchored text. Outdated comments cover another version of the line and therefore none of its bytes.
-    pub(crate) fn commented_bytes(
+    pub fn commented_bytes(
         &self,
         commit: usize,
         entry: usize,
@@ -201,7 +201,7 @@ impl CommentPlacements {
 
 /// Comment placements of one commit.
 #[derive(Default)]
-pub(crate) struct CommitPlacements {
+pub struct CommitPlacements {
     change: ChangeId,
 
     /// The revisions of the commit and its comment placements.
@@ -218,18 +218,18 @@ pub(crate) struct CommitPlacements {
 
 impl CommitPlacements {
     /// All comments placed in this commit, indexed by slot.
-    pub(crate) fn comments(&self) -> &[PlacedComment] {
+    pub fn comments(&self) -> &[PlacedComment] {
         &self.comments
     }
 
     /// The placement ranges of `entry`, if present.
-    pub(crate) fn entry(&self, entry: usize) -> Option<&EntryPlacements> {
+    pub fn entry(&self, entry: usize) -> Option<&EntryPlacements> {
         self.entries.get(entry)
     }
 
     /// The slot range in [`comments`](Self::comments) of comments attached to individual lines of `entry`, sorted by
     /// `(hunk, line)`.
-    pub(crate) fn entry_line_slots(&self, entry: usize) -> Range<usize> {
+    pub fn entry_line_slots(&self, entry: usize) -> Range<usize> {
         self.entries.get(entry).map_or(0..0, EntryPlacements::line_comments)
     }
 
@@ -361,15 +361,15 @@ impl CommitPlacements {
 
 /// Slot and text ranges of comments placed on one entry of a commit.
 #[derive(Clone, Debug)]
-pub(crate) struct EntryPlacements {
+pub struct EntryPlacements {
     /// All comment slots belonging to this entry, in canonical document order.
     comments: Range<usize>,
 
     /// Comments placed at the start of the entry, before its hunks or lines.
-    pub(crate) before: Range<usize>,
+    pub before: Range<usize>,
 
     /// Comments placed at the end of the entry, because their target lines are not in any hunk.
-    pub(crate) after: Range<usize>,
+    pub after: Range<usize>,
 
     /// The anchored text spans of the entry's comments in [`CommitPlacements::texts`], sorted by `(side, last)`.
     texts: Range<usize>,
@@ -387,19 +387,19 @@ impl EntryPlacements {
 
 /// A comment target placed in a commit, and the nodes where its anchored text starts and where it attaches.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PlacedComment {
-    pub(crate) id: TargetId,
+pub struct PlacedComment {
+    pub id: TargetId,
 
     /// The first line of the comment's text that the commit shows, or `under` where it shows none.
-    pub(crate) first: Under,
+    pub first: Under,
 
-    pub(crate) under: Under,
+    pub under: Under,
 }
 
 /// The node of a commit that an inline comment attaches under: the entry (for a comment at the start of its text or on
 /// a line that no hunk shows) or a hunk line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Under {
+pub enum Under {
     Entry(usize),
 
     /// A line of a hunk of an entry. `line` is the line's index among the hunk's lines.

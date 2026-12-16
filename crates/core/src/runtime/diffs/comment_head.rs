@@ -19,7 +19,7 @@ use crate::{
 };
 
 impl Diffs {
-    pub(crate) fn check_comment_head(&self, job: Job, check: HeadCheck) {
+    pub fn check_comment_head(&self, job: Job, check: HeadCheck) {
         let diffs = self.clone();
         tokio::spawn(async move {
             let files = check.files.get_or_init(|| review_files(&check.stack)).await;

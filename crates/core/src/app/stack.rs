@@ -21,47 +21,47 @@ use crate::{
 
 /// A stack, with what the app derives from it, such as the index of each commit and the diffs that its files wait
 /// for. The models of its commits are in the stack's document.
-pub(super) struct StackModel {
-    pub(super) stack: Stack,
+pub struct StackModel {
+    pub stack: Stack,
 
     /// The number of the stack, which grows with each new stack, and which the commit ranges of the stack keep.
-    pub(super) generation: u64,
+    pub generation: u64,
 
     /// The index of each commit in the stack, by its change, which for a divergent change is the index of its
     /// oldest copy.
-    pub(super) indices: HashMap<ChangeId, usize>,
+    pub indices: HashMap<ChangeId, usize>,
 
     /// The indices of the copies of each divergent change that the stack has several of, newest first.
     copies: HashMap<ChangeId, Vec<usize>>,
 
     /// The versions whose diffs a worker is preparing.
-    pub(super) requested: HashSet<DiffKey>,
+    pub requested: HashSet<DiffKey>,
 
     /// The commits whose files keep their full diffs, by their indices, in order.
-    pub(super) full_diff_commits: Vec<usize>,
+    pub full_diff_commits: Vec<usize>,
 
     /// The commit whose files the workers diff first.
     selected_commit: Option<usize>,
 
     /// The graph of the stack pane.
-    pub(super) graph: Graph,
+    pub graph: Graph,
 
     /// Whether the stack pane shows rows for the base of the review range.
-    pub(super) shows_base: bool,
+    pub shows_base: bool,
 
     /// Per-commit revision stamped once per reload, reused when a commit's ID, version, relative parent offsets, and
     /// file/copy metadata are unchanged so `app::coverage` checks range plans in O(1) without cloning commits.
-    pub(super) plan_revisions: Vec<Revision>,
+    pub plan_revisions: Vec<Revision>,
 }
 
 impl StackModel {
     /// The index in the stack of the commit of `change`, unless it isn't in the stack.
-    pub(super) fn index_of(&self, change: &ChangeId) -> Option<usize> {
+    pub fn index_of(&self, change: &ChangeId) -> Option<usize> {
         self.indices.get(change).copied()
     }
 
     /// All indices in the stack of commits belonging to `change` (including every copy of a divergent change).
-    pub(super) fn indices_of(&self, change: &ChangeId) -> impl Iterator<Item = usize> + '_ {
+    pub fn indices_of(&self, change: &ChangeId) -> impl Iterator<Item = usize> + '_ {
         match self.copies.get(change) {
             Some(copies) => Either::Left(copies.iter().copied()),
             None => Either::Right(self.index_of(change).into_iter()),
@@ -70,7 +70,7 @@ impl StackModel {
 
     /// The index of the copy of the commit of `change` whose ID is `id`, where the stack has several copies of a
     /// divergent change, or else of the commit of `change`.
-    pub(super) fn copy_index(&self, change: &ChangeId, id: &CommitId) -> Option<usize> {
+    pub fn copy_index(&self, change: &ChangeId, id: &CommitId) -> Option<usize> {
         let copies = self.copies.get(change).into_iter().flatten();
 
         copies
@@ -82,7 +82,7 @@ impl StackModel {
     /// The index in `new`, the stack that replaces this one, of the commit at `index`: the same commit, or else
     /// the commit of its change. Of several copies of a divergent change, a rewritten copy takes the copy at its place
     /// among them, if `new` has as many copies.
-    pub(super) fn index_in(&self, new: &StackModel, index: usize) -> Option<usize> {
+    pub fn index_in(&self, new: &StackModel, index: usize) -> Option<usize> {
         let change = self.change(index);
         let Some(new_copies) = new.copies.get(change) else {
             return new.index_of(change);
@@ -106,7 +106,7 @@ impl StackModel {
     /// # Panics
     ///
     /// If the stack has no commit at `index`.
-    pub(super) fn commit_id(&self, index: usize) -> &CommitId {
+    pub fn commit_id(&self, index: usize) -> &CommitId {
         &self.stack.commits()[index].metadata.commit_id
     }
 
@@ -115,14 +115,14 @@ impl StackModel {
     /// # Panics
     ///
     /// If the stack has no commit at `index`.
-    pub(super) fn change(&self, index: usize) -> &ChangeId {
+    pub fn change(&self, index: usize) -> &ChangeId {
         &self.stack.commits()[index].metadata.change_id
     }
 }
 
 impl DiffKey {
     /// The versions that the diff of `change` compares.
-    pub(crate) fn of(change: &FileChange) -> Self {
+    pub fn of(change: &FileChange) -> Self {
         Self {
             before: change.before().cloned(),
             after: change.after().cloned(),
@@ -140,7 +140,7 @@ impl App {
     /// Best-effort cursors such as the selection and search resolve their commit ranges again via
     /// [`CommitRange::carry`](super::CommitRange::carry). It also asks which changes jj rewrote into the stack, so
     /// marks and comments of squashed or rewritten changes carry over cleanly.
-    pub(super) fn set_stack(&mut self, stack: Stack) {
+    pub fn set_stack(&mut self, stack: Stack) {
         let document = self.key_of(&self.selection);
         let mut old_models = mem::take(&mut self.stack_document.commits)
             .into_iter()
@@ -324,7 +324,7 @@ impl App {
     /// Gives the files with the versions of each of `diffs` the diff that a worker prepared. A file whose diff wasn't
     /// ready gets its shape, which changes its commit, and a file near the selected commit keeps the full diff for
     /// drawing.
-    pub(super) fn set_diffs(&mut self, diffs: Vec<(DiffKey, Result<Arc<PreparedDiff>, DiffError>)>) {
+    pub fn set_diffs(&mut self, diffs: Vec<(DiffKey, Result<Arc<PreparedDiff>, DiffError>)>) {
         if self.stack.is_none() {
             return;
         }
@@ -406,7 +406,7 @@ impl App {
 
     /// Keeps the full diffs of the files of the commits around the selected commit, fetches those that are missing, and
     /// makes the workers diff the selected commit first.
-    pub(super) fn update_full_diffs(&mut self) {
+    pub fn update_full_diffs(&mut self) {
         let commit_of = |node: jujuba_outline::Node<'_, jujuba_model::HunkId>| {
             node.ancestor(Level::Commit).map(|commit| commit.index_in_parent())
         };
@@ -511,7 +511,7 @@ impl App {
 /// The models of `files`, given `old`, the models of the same commit or document before. A file keeps the diff that
 /// `old` has for its versions, and the others show the diff that `old` shows for their paths until `requests` brings
 /// their new ones.
-pub(super) fn file_models(
+pub fn file_models(
     old: &[FileModel],
     files: &[jujuba_repo::ChangedFile],
     requests: &mut DiffRequests<'_>,
@@ -522,7 +522,7 @@ pub(super) fn file_models(
 /// Like [`file_models`], also reusing ready diffs from `cached` (such as matching single-commit files in the stack
 /// document) when the cached entry already has its full text diff or doesn't show text lines. Checking `cached` before
 /// recording `requests` avoids queueing redundant diff jobs or leaking keys in `requests.requested`.
-pub(super) fn file_models_with_cache<'a>(
+pub fn file_models_with_cache<'a>(
     old: &[FileModel],
     cached: impl IntoIterator<Item = &'a FileModel>,
     files: &[jujuba_repo::ChangedFile],
@@ -594,14 +594,14 @@ pub(super) fn file_models_with_cache<'a>(
 }
 
 /// The diffs that a new stack, or a document whose files a worker listed, asks the workers for.
-pub(super) struct DiffRequests<'a> {
+pub struct DiffRequests<'a> {
     /// The index of the commit whose files ask.
-    pub(super) commit: usize,
+    pub commit: usize,
 
     /// The versions whose diffs a worker is preparing, which aren't asked for again.
-    pub(super) requested: &'a mut HashSet<DiffKey>,
+    pub requested: &'a mut HashSet<DiffKey>,
 
-    pub(super) new: &'a mut Vec<DiffRequest>,
+    pub new: &'a mut Vec<DiffRequest>,
 }
 
 /// The diff that a file of the previous stack showed, the full diff that it kept, and their versions.

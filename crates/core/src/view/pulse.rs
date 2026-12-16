@@ -6,7 +6,7 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
 /// Blends a pulse into the background of each cell of `area`, `progress` of the way through its fade from 0 to 1, in
 /// 24-bit colours if `truecolor`, and else in the colour of the palette of 256 colours nearest to the blend.
-pub(super) fn draw(buffer: &mut Buffer, area: Rect, progress: f32, truecolor: bool) {
+pub fn draw(buffer: &mut Buffer, area: Rect, progress: f32, truecolor: bool) {
     for position in area.positions() {
         if let Some(cell) = buffer.cell_mut(position) {
             cell.bg = blend(cell.bg, progress, truecolor);

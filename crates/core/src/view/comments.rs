@@ -14,7 +14,7 @@ use crate::{
 
 /// Draws `comment`, a line of a comment's text, in `viewport`, a line of a pane, after `indent`. The bar before the
 /// text is brighter on the comment that the next `cd` deletes.
-pub(super) fn draw_line(
+pub fn draw_line(
     buffer: &mut Buffer,
     viewport: text::Viewport,
     comment: &PaneComment<'_>,
@@ -79,7 +79,7 @@ pub(super) fn draw_line(
 /// Draws the comment editor: a panel next to the selected rows of the focused pane, which are what the comment is on.
 /// Its header says what the comment is on, shows `i/n` when editing several comments in a batch, shows `yanked` for a
 /// yanked comment (because saving opens it again), and ends with the editor's keys.
-pub(super) fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, frame: &mut Frame) {
+pub fn draw_editor(app: &App, editor: &CommentEditor, panes: &Panes, frame: &mut Frame) {
     let pane = app.focus_pane();
     let body = panes.body(pane);
     let row = |line: u32| body.y + u16::try_from(line).expect("a line of a pane's body fits in a row");

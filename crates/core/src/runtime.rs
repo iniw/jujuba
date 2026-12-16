@@ -56,7 +56,7 @@ mod syntax;
 
 /// Performs effects: the work on the repository and on the store on tasks of their own, and the work that needs the
 /// CPU on rayon's threads. The UI thread never waits for any of it.
-pub(crate) struct Runtime {
+pub struct Runtime {
     outbox: Outbox,
     events: mpsc::UnboundedReceiver<Event>,
 
@@ -88,12 +88,7 @@ pub(crate) struct Runtime {
 impl Runtime {
     /// Returns a runtime that opens the workspace at `path` with jj's `config`, and diffs within `limits`. It must be
     /// created inside a Tokio runtime, on which it spawns its tasks.
-    pub(crate) fn new(
-        path: PathBuf,
-        config: jujuba_repo::Config,
-        limits: SizeLimits,
-        clock: Clock,
-    ) -> (Self, Shutdown) {
+    pub fn new(path: PathBuf, config: jujuba_repo::Config, limits: SizeLimits, clock: Clock) -> (Self, Shutdown) {
         let (events, receiver) = mpsc::unbounded_channel();
         let outbox = Outbox {
             events,
@@ -130,7 +125,7 @@ impl Runtime {
     ///
     /// Called by [`crate::Session::handle`] and [`crate::Session::draw`] so that [`crate::app::App`] never touches I/O
     /// or worker threads directly.
-    pub(crate) fn perform(&mut self, effect: Effect) -> Option<HostRequest> {
+    pub fn perform(&mut self, effect: Effect) -> Option<HostRequest> {
         // The tasks only end after the runtime is gone, so their channels stay open.
         match effect {
             Effect::Review(range) => {
@@ -279,13 +274,13 @@ impl Runtime {
     }
 
     /// Reads the app's clock.
-    pub(crate) fn now(&self) -> Now {
+    pub fn now(&self) -> Now {
         self.virtual_now.unwrap_or_else(Now::read)
     }
 
     /// Waits for the next event from the runtime's work, or for the next timer. A task that panicked becomes an event
     /// too, so that the app can show that the work stopped.
-    pub(crate) async fn next_event(&mut self) -> Event {
+    pub async fn next_event(&mut self) -> Event {
         loop {
             // A virtual clock moves only when the host skips to a timer, so its timers never fire on their own.
             let next_timer = match self.virtual_now {
@@ -308,13 +303,13 @@ impl Runtime {
 
     /// Whether the app waits for a timer of [`Effect::WakeAfter`], which a host that waits until the app is idle must
     /// wait for too.
-    pub(crate) fn awaits_timer(&self) -> bool {
+    pub fn awaits_timer(&self) -> bool {
         self.timers.iter().any(|timer| timer.is_awaited)
     }
 
     /// Moves a virtual clock ahead to the next timer, and returns the event of the timers that fire then, or `None`
     /// without a timer or on the system's clock, which can't move.
-    pub(crate) fn skip_to_next_timer(&mut self) -> Option<Event> {
+    pub fn skip_to_next_timer(&mut self) -> Option<Event> {
         let next_timer = self.timers.iter().map(|timer| timer.at).min()?;
         let now = self.virtual_now.as_mut()?;
         now.instant = now.instant.max(next_timer);
@@ -323,7 +318,7 @@ impl Runtime {
     }
 
     /// Waits for the next event from the runtime's work, or returns `None` when no work is running anymore.
-    pub(crate) async fn next_event_or_idle(&mut self) -> Option<Event> {
+    pub async fn next_event_or_idle(&mut self) -> Option<Event> {
         if let Ok(event) = self.events.try_recv() {
             return Some(event);
         }
@@ -342,7 +337,7 @@ impl Runtime {
     /// The results of the runtime's work that wait to be handled, as many as wait now, without waiting for more. The
     /// diffs that wait one after the other are one event, so that a burst of diffs, such as those of a commit of many
     /// files, costs the app one update rather than one per file.
-    pub(crate) fn queued_events(&mut self) -> Vec<Event> {
+    pub fn queued_events(&mut self) -> Vec<Event> {
         let mut events: Vec<Event> = Vec::new();
         for _ in 0..self.events.len() {
             let Ok(event) = self.events.try_recv() else {
@@ -358,7 +353,7 @@ impl Runtime {
     }
 
     /// Whether no work is running and no result is waiting to be handled. The timers don't count as work.
-    pub(crate) fn is_idle(&self) -> bool {
+    pub fn is_idle(&self) -> bool {
         self.outbox.running.load(Ordering::Acquire) == 0 && self.events.is_empty()
     }
 
@@ -409,7 +404,7 @@ impl Shutdown {
 
 /// Where the runtime's work sends its results, and the count of the work that is still running.
 #[derive(Clone)]
-pub(crate) struct Outbox {
+pub struct Outbox {
     events: mpsc::UnboundedSender<Event>,
     running: Arc<AtomicUsize>,
 
@@ -419,7 +414,7 @@ pub(crate) struct Outbox {
 
 impl Outbox {
     /// Counts a new piece of work as running.
-    pub(crate) fn start(&self) -> Job {
+    pub fn start(&self) -> Job {
         self.running.fetch_add(1, Ordering::AcqRel);
 
         Job { outbox: self.clone() }
@@ -428,13 +423,13 @@ impl Outbox {
 
 /// Work that the runtime started, which counts as running until it is dropped. It sends its results before it is
 /// dropped, so that a caller that sees no running work and no queued event knows that nothing is coming.
-pub(crate) struct Job {
+pub struct Job {
     outbox: Outbox,
 }
 
 impl Job {
     /// Sends a result of the work to the app.
-    pub(crate) fn send(&self, event: Event) {
+    pub fn send(&self, event: Event) {
         // The receiver only goes away with the runtime, when nobody waits for the result anymore.
         let _ = self.outbox.events.send(event);
     }

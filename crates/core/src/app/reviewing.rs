@@ -10,7 +10,7 @@ use crate::app::{App, Effect};
 
 /// What the app reviews: the range from `base` to `head`, and the bookmark whose branch the range is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Reviewing {
+pub struct Reviewing {
     base: Revset,
     head: Head,
 
@@ -20,7 +20,7 @@ pub(crate) struct Reviewing {
 
 impl Reviewing {
     /// The range from `base` to `head`, which default to `trunk()` and the tips of the working-copy commit's branch.
-    pub(crate) fn new(base: Option<Revset>, head: Option<Revset>) -> Self {
+    pub fn new(base: Option<Revset>, head: Option<Revset>) -> Self {
         let mut reviewing = Self::default();
 
         if let Some(base) = base {
@@ -35,7 +35,7 @@ impl Reviewing {
     }
 
     /// The branch of the local bookmark `name`, as [`Range::branch`] names it.
-    pub(crate) fn branch(name: &str) -> Self {
+    pub fn branch(name: &str) -> Self {
         let Range { base, head } = Range::branch(name);
 
         Self {
@@ -46,7 +46,7 @@ impl Reviewing {
     }
 
     /// The range under review.
-    pub(crate) fn range(&self) -> Range {
+    pub fn range(&self) -> Range {
         match &self.head {
             Head::WorkingCopy => Range {
                 base: self.base.clone(),
@@ -60,7 +60,7 @@ impl Reviewing {
     }
 
     /// The revset of `end` as the user would type it.
-    pub(crate) fn end(&self, end: RangeEnd) -> Revset {
+    pub fn end(&self, end: RangeEnd) -> Revset {
         match (end, &self.head) {
             (RangeEnd::Base, _) => self.base.clone(),
             (RangeEnd::Head, Head::WorkingCopy) => Range::default().head,
@@ -69,12 +69,12 @@ impl Reviewing {
     }
 
     /// The bookmark whose branch the range is.
-    pub(crate) fn branch_name(&self) -> Option<&str> {
+    pub fn branch_name(&self) -> Option<&str> {
         self.branch.as_deref()
     }
 
     /// Makes `revset` the `end` of the range. The default head follows the working-copy commit's branch again.
-    pub(crate) fn pick_end(&mut self, end: RangeEnd, revset: Revset) {
+    pub fn pick_end(&mut self, end: RangeEnd, revset: Revset) {
         match end {
             RangeEnd::Base => self.base = revset,
             RangeEnd::Head if revset == Range::default().head => self.head = Head::WorkingCopy,
@@ -85,7 +85,7 @@ impl Reviewing {
     }
 
     /// Reviews the branch of the local bookmark `name`.
-    pub(crate) fn pick_branch(&mut self, name: &str) {
+    pub fn pick_branch(&mut self, name: &str) {
         *self = Self::branch(name);
     }
 }
@@ -107,7 +107,7 @@ impl App {
     ///
     /// The app asks the jj task for the shown stack's range, unless the jj task still reviews it, which
     /// `still_under_review` names: the jj task may review a range whose stack the app dropped as stale.
-    pub(super) fn load_failed(&mut self, error: LoadError, still_under_review: Option<&Range>) {
+    pub fn load_failed(&mut self, error: LoadError, still_under_review: Option<&Range>) {
         if let Some(shown) = self.shown_stack_review.clone()
             && self.reviewing != shown
         {
@@ -123,7 +123,7 @@ impl App {
     }
 
     /// What is under review.
-    pub(crate) fn reviewing(&self) -> &Reviewing {
+    pub fn reviewing(&self) -> &Reviewing {
         &self.reviewing
     }
 }

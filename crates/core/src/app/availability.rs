@@ -9,7 +9,7 @@ use crate::app::App;
 
 impl App {
     /// Whether `action` applies in the app's state: used by [`jujuba_keymap::ModeStack::press`], input hints, and menus.
-    pub(crate) fn applies(&self, action: Action) -> bool {
+    pub fn applies(&self, action: Action) -> bool {
         match action {
             // `enter` opens items when a list is focused and falls back to `OpenFolder` in the panes.
             Action::GoToItems => self.list().is_some(),
@@ -23,7 +23,7 @@ impl App {
     /// are `Ok(())` and quietly do nothing when run; only genuine semantic blocks return `Err`. The hints and the `?`
     /// menu ask it for their keys on every frame, so each answer stays a constant-time check of the state (see
     /// [`super`]).
-    pub(crate) fn availability(&self, action: Action) -> Result<(), Unavailability> {
+    pub fn availability(&self, action: Action) -> Result<(), Unavailability> {
         let shows_version = self.selection.entry().is_some();
         let in_list = self.list().is_some();
         let require = |condition: bool, reason| if condition { Ok(()) } else { Err(reason) };

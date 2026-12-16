@@ -34,7 +34,7 @@ impl App {
     /// Whether the hunk `hunk` of the file at `path` of the commit of `change` is reviewed. The hunk of a version of
     /// the commit counts as reviewed when the commit has a mark for the same lines of the same file, since marks belong
     /// to content.
-    pub(crate) fn is_hunk_reviewed(
+    pub fn is_hunk_reviewed(
         &self,
         change: &ChangeId,
         path: &jujuba_model::RepoPath,
@@ -47,7 +47,7 @@ impl App {
 
     /// Whether `hunk` of the file at `file_index` in `model` (either a single commit or a combined diff) is reviewed,
     /// or `None` while the marks of one of a combined diff's commits aren't loaded yet.
-    pub(crate) fn is_commit_hunk_reviewed(&self, model: &CommitModel, file_index: usize, hunk: HunkId) -> Option<bool> {
+    pub fn is_commit_hunk_reviewed(&self, model: &CommitModel, file_index: usize, hunk: HunkId) -> Option<bool> {
         if model.is_combined() {
             self.is_combined_hunk_reviewed(model, file_index, hunk)
         } else {
@@ -59,12 +59,7 @@ impl App {
 
     /// Whether `hunk` of the file at `file_index` in a combined `model` is reviewed, or `None` while the marks of one
     /// of its commits aren't loaded yet.
-    pub(crate) fn is_combined_hunk_reviewed(
-        &self,
-        model: &CommitModel,
-        file_index: usize,
-        hunk: HunkId,
-    ) -> Option<bool> {
+    pub fn is_combined_hunk_reviewed(&self, model: &CommitModel, file_index: usize, hunk: HunkId) -> Option<bool> {
         let first = model.combined_first()?;
         let combined_file = model.combined_files()?.get(file_index)?;
         let file = model.files().get(file_index)?;
@@ -109,7 +104,7 @@ impl App {
         }
     }
 
-    pub(super) fn review_loaded(&mut self, result: Result<StoredReview, jujuba_store::Error>) {
+    pub fn review_loaded(&mut self, result: Result<StoredReview, jujuba_store::Error>) {
         match result {
             Ok(review) => {
                 self.named_changes = Arc::new(
@@ -139,7 +134,7 @@ impl App {
         self.update_coverage();
     }
 
-    pub(super) fn changes_loaded(&mut self, result: Result<ChangesReview, jujuba_store::Error>) {
+    pub fn changes_loaded(&mut self, result: Result<ChangesReview, jujuba_store::Error>) {
         match result {
             Ok(review) => {
                 self.marks.load(
@@ -157,7 +152,7 @@ impl App {
 
     /// Asks the store for the marks of the changes of the stack that it didn't ask for yet.
     /// Without a store, which failed to open, the review is only in memory, so the changes start without marks.
-    pub(super) fn load_changes(&mut self) {
+    pub fn load_changes(&mut self) {
         if self.store == StoreState::Opening {
             return;
         }
@@ -187,7 +182,7 @@ impl App {
 
     /// Records that the marks of `changes` changed or loaded, which changes the progress of their commits, of the
     /// commits that jj rewrote them into, and of the commits with carried files that have a step in them.
-    pub(super) fn marks_changed_in(&mut self, changes: impl IntoIterator<Item = ChangeId>) {
+    pub fn marks_changed_in(&mut self, changes: impl IntoIterator<Item = ChangeId>) {
         for change in changes {
             self.marks_changed
                 .extend(self.rewritten.get(&change).into_iter().flatten().cloned());
@@ -198,7 +193,7 @@ impl App {
 
     /// Asks a worker which of the changes that the review names jj rewrote into the commits of the stack, once the
     /// store read which changes those are.
-    pub(super) fn find_rewrites(&mut self) {
+    pub fn find_rewrites(&mut self) {
         let Some(stack) = &self.stack else { return };
         if self.store == StoreState::Opening || self.named_changes.is_empty() {
             return;
@@ -214,7 +209,7 @@ impl App {
 
     /// Makes the marks and the comments of the changes that jj rewrote into the commits of the stack of `generation`,
     /// which `result` holds, count for those commits, or reports why the worker couldn't find them.
-    pub(super) fn rewrites_found(
+    pub fn rewrites_found(
         &mut self,
         generation: u64,
         result: Result<Vec<(ChangeId, ChangeId)>, jujuba_repo::RewritesError>,
@@ -276,7 +271,7 @@ impl App {
     ///
     /// On an empty description, which has nothing to review, it moves to the next unreviewed node without marking
     /// anything.
-    pub(super) fn toggle_reviewed(&mut self) {
+    pub fn toggle_reviewed(&mut self) {
         let Ok(scope) = self.mark_scope() else {
             return;
         };
@@ -346,7 +341,7 @@ impl App {
     /// that the keys move in the stack's document.
     ///
     /// Marks belong to the full commit, so nothing is marked on a historical version of a commit.
-    pub(super) fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
+    pub fn mark_scope(&self) -> Result<MarkScope, Unavailability> {
         if self.selection.entry().is_some() {
             return Err(Unavailability::MarkOnVersion);
         }
@@ -392,7 +387,7 @@ impl App {
     /// newest commit to the oldest. After the files pane's commit comes the next newer commit, and after the entries
     /// that the diff pane shows come the later entries of their commit, then the earlier entries, then the newer
     /// commits. The search stops at the first node that isn't reviewed.
-    pub(super) fn next_unreviewed(&self) -> Option<Node<'_, HunkId>> {
+    pub fn next_unreviewed(&self) -> Option<Node<'_, HunkId>> {
         let selection = self.selected_in_stack()?;
         let within = self.pane_within()?;
         let tree = &self.stack_document.tree;
@@ -475,7 +470,7 @@ impl App {
     }
 
     /// Switches every file to the next diff mode: semantic, then word, then line.
-    pub(super) fn cycle_diff_mode(&mut self) {
+    pub fn cycle_diff_mode(&mut self) {
         let mode = match self.diff_mode() {
             DiffMode::Semantic => DiffMode::Word,
             DiffMode::Word => DiffMode::Line,
@@ -682,7 +677,7 @@ impl App {
     }
 
     /// The nodes of the combined search document selected in the open search list.
-    pub(super) fn combined_search_selected_nodes(&self) -> impl Iterator<Item = Node<'_, HunkId>> {
+    pub fn combined_search_selected_nodes(&self) -> impl Iterator<Item = Node<'_, HunkId>> {
         self.list().into_iter().flat_map(|list| {
             list.selected().flat_map(|item| {
                 let ListItem::Match(found) = self.searched_item(&item) else {
@@ -1093,7 +1088,7 @@ impl App {
 
 /// Where `r` takes what it marks from, as [`App::mark_scope`] finds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MarkScope {
+pub enum MarkScope {
     /// Everything under the selected items of the open list.
     ListItems,
 
@@ -1112,7 +1107,7 @@ pub struct MarkCount {
 }
 
 impl MarkCount {
-    pub(crate) fn total(self) -> usize {
+    pub fn total(self) -> usize {
         self.descriptions + self.hunks
     }
 }
@@ -1138,7 +1133,7 @@ impl fmt::Display for MarkCount {
 /// as a binary file or a file that is only renamed, has one hunk for the whole file. These are the units that `r` marks
 /// and that the progress counts, so the unreviewed list, which holds those of each commit from the oldest, holds
 /// everything that is left to review.
-pub(super) fn unreviewed_in_commit<'t>(
+pub fn unreviewed_in_commit<'t>(
     commit: Node<'t, HunkId>,
     commits: &[CommitModel],
     marks: &Marks,

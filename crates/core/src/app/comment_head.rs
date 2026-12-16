@@ -16,7 +16,7 @@ use crate::{
 };
 
 #[derive(Default)]
-pub(super) struct CommentHead {
+pub struct CommentHead {
     generation: u64,
     placements: Option<Revision>,
     draft: Option<CommentId>,
@@ -32,7 +32,7 @@ struct HeadComment {
 }
 
 impl CommentHead {
-    pub(super) fn reset_for(&mut self, generation: u64) {
+    pub fn reset_for(&mut self, generation: u64) {
         if self.generation != generation {
             *self = Self {
                 generation,
@@ -41,15 +41,15 @@ impl CommentHead {
         }
     }
 
-    pub(super) fn status(&self, id: TargetId) -> Option<&HeadStatus> {
+    pub fn status(&self, id: TargetId) -> Option<&HeadStatus> {
         self.comments.get(&id.comment)?.statuses.get(id.index)?.as_ref()
     }
 
-    pub(super) fn awaits_workers(&self) -> bool {
+    pub fn awaits_workers(&self) -> bool {
         self.pending != 0
     }
 
-    pub(super) fn checks_pending(&self, ids: impl IntoIterator<Item = CommentId>) -> bool {
+    pub fn checks_pending(&self, ids: impl IntoIterator<Item = CommentId>) -> bool {
         self.pending != 0
             && ids
                 .into_iter()
@@ -118,31 +118,31 @@ pub enum HeadStatus {
 }
 
 impl HeadStatus {
-    pub(super) fn is_outdated(&self) -> bool {
+    pub fn is_outdated(&self) -> bool {
         matches!(self, Self::Outdated)
     }
 }
 
 #[derive(Debug)]
-pub(crate) struct HeadCheck {
-    pub(crate) stack: Stack,
-    pub(crate) generation: u64,
-    pub(crate) files: Arc<OnceCell<Option<Vec<ChangedFile>>>>,
-    pub(crate) targets: Vec<HeadTarget>,
+pub struct HeadCheck {
+    pub stack: Stack,
+    pub generation: u64,
+    pub files: Arc<OnceCell<Option<Vec<ChangedFile>>>>,
+    pub targets: Vec<HeadTarget>,
 }
 
 #[derive(Debug)]
-pub(crate) struct HeadTarget {
-    pub(crate) id: TargetId,
-    pub(crate) written_on: CommitId,
-    pub(crate) path: RepoPath,
-    pub(crate) side: Side,
-    pub(crate) anchor: Anchor,
-    pub(crate) level: jujuba_review::TextLevel,
+pub struct HeadTarget {
+    pub id: TargetId,
+    pub written_on: CommitId,
+    pub path: RepoPath,
+    pub side: Side,
+    pub anchor: Anchor,
+    pub level: jujuba_review::TextLevel,
 }
 
 impl App {
-    pub(super) fn check_comment_head(&mut self) {
+    pub fn check_comment_head(&mut self) {
         let Some(stack) = &self.stack else { return };
         let draft = match self.modes.input() {
             Some(OverlayState::Editor(editor)) => editor.draft(),
@@ -190,7 +190,7 @@ impl App {
         }
     }
 
-    pub(super) fn comment_head_checked(&mut self, generation: u64, statuses: Vec<(TargetId, HeadStatus)>) {
+    pub fn comment_head_checked(&mut self, generation: u64, statuses: Vec<(TargetId, HeadStatus)>) {
         if self.generation != generation {
             return;
         }
@@ -216,7 +216,7 @@ impl App {
         self.comment_head_changed(changed);
     }
 
-    pub(crate) fn comment_target_outdated(&self, id: TargetId) -> bool {
+    pub fn comment_target_outdated(&self, id: TargetId) -> bool {
         match self.comment_head.status(id) {
             Some(HeadStatus::Current(_)) => false,
             Some(HeadStatus::Outdated) => true,
@@ -224,7 +224,7 @@ impl App {
         }
     }
 
-    pub(crate) fn comment_outdated_count(&self, id: CommentId) -> usize {
+    pub fn comment_outdated_count(&self, id: CommentId) -> usize {
         if self.comments.get(id).is_some() {
             self.comments.outdated_count(id)
         } else {
@@ -235,7 +235,7 @@ impl App {
         }
     }
 
-    pub(super) fn markdown_target<'a>(&'a self, comment: &'a Comment, id: TargetId) -> MarkdownTarget<'a> {
+    pub fn markdown_target<'a>(&'a self, comment: &'a Comment, id: TargetId) -> MarkdownTarget<'a> {
         let outdated = self.comment_target_outdated(id);
         let target = match self.comment_head.status(id) {
             Some(HeadStatus::Current(target)) => target,
