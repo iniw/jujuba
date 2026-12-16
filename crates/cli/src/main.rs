@@ -47,28 +47,25 @@ async fn run(cli: Cli) -> Result<(), Error> {
     Ok(())
 }
 
-/// Reviews what AI agents write in a jj repository.
-///
-/// Without `--base`, `--head` and `--branch`, jujuba reviews `trunk()..heads(@::)`.
+/// Terminal app for reviewing AI agent work in a jj repository.
 #[derive(Parser)]
 #[command(name = "jjb", version)]
 struct Cli {
-    /// A directory inside the workspace to review.
+    /// Path to a jj workspace.
     #[arg(default_value = ".")]
     path: PathBuf,
 
-    /// The revset that the range under review starts after, as in `base..head`. When only `--head` is set, the base is
-    /// `trunk()`.
+    /// Exclusive start of the review range (default: `trunk()`).
     #[arg(long, value_name = "REVSET")]
     base: Option<String>,
 
-    /// The revset that the range under review ends at. When only `--base` is set, the head is `heads(@::)`, the tips
-    /// of the working-copy commit's branch.
+    /// Inclusive end of the review range (default: `heads(@::)`).
     #[arg(long, value_name = "REVSET")]
     head: Option<String>,
 
-    /// The local bookmark whose branch to review, as its pull request shows it: from the bookmark down to, and without,
-    /// the nearest ancestors that carry a bookmark or are in `trunk()`.
+    /// Local bookmark to review instead of `--base`/`--head`.
+    ///
+    /// The branch starts after the nearest ancestor bookmarks or `trunk()`.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["base", "head"])]
     branch: Option<String>,
 }
