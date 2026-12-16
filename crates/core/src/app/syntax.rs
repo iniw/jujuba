@@ -33,9 +33,6 @@ use crate::{
     content::{PreparedDiff, ShapeBody, TextDiff},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The syntax trees of the files around the visible rows, and the highlights of the chunks around them.
 #[derive(Default)]
 pub(crate) struct Highlighting {
@@ -771,7 +768,7 @@ struct AskedFor {
 impl PreparedDiff {
     /// The language of the file at `path` with this diff, or why the file has no highlighting: `None` when no language
     /// matches it.
-    fn language(&self, path: &RepoPath, limit: usize) -> Result<Language, Option<PlainReason>> {
+    pub fn language(&self, path: &RepoPath, limit: usize) -> Result<Language, Option<PlainReason>> {
         let Some(text) = &self.text else {
             return Err(None);
         };

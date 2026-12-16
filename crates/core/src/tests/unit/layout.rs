@@ -5,13 +5,14 @@ use jujuba_model::{ChangeId, HunkId};
 use jujuba_outline::{Level, Node, Tree};
 use rstest::rstest;
 
+use super::commits::file;
 use crate::{
     app::{
         Comments, SplitMode,
         layout::{Item, Layout, Row},
         placement::CommentPlacements,
     },
-    commits::{CommitDetails, CommitModel, tests::file},
+    commits::{CommitDetails, CommitModel},
     content::SizeLimits,
 };
 

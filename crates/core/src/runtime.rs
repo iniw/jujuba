@@ -50,7 +50,7 @@ use crate::{
 
 mod diffs;
 mod jj;
-mod query;
+pub mod query;
 mod store;
 mod syntax;
 

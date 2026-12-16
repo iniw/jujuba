@@ -18,9 +18,6 @@ use crate::{
     content::{DiffShape, HunkShape, ShapeBody, TextShape},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The visual row layouts of the commits of a document, with the row where each starts.
 #[derive(Default)]
 pub(crate) struct Layout {

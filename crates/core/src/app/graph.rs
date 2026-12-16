@@ -7,9 +7,6 @@ use std::iter;
 use itertools::Itertools as _;
 use jujuba_repo::Parent;
 
-#[cfg(test)]
-mod tests;
-
 /// The graph of a stack: for each line of the stack pane, the commits first and then the base, the cells of the
 /// columns, two characters each, with the commit's own column marked by `@`.
 #[derive(Debug, Default)]

@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use tempfile::TempDir;
 
 use crate::app::{
-    Comments, SavedSelection,
+    Comments,
     undo::{Review, ReviewEdit, Toggled, UndoStack, UserPlace},
 };
 
@@ -53,11 +53,7 @@ fn comment(body: &str, yanked: bool) -> Comment {
 
 /// A place with no selection and no list, since these tests don't go anywhere.
 fn place() -> UserPlace {
-    UserPlace {
-        selection: SavedSelection::Empty,
-        list: None,
-        extending: false,
-    }
+    UserPlace::default()
 }
 
 /// The marks and the comments, which the tests change through [`Review`] and compare.
@@ -86,10 +82,9 @@ impl State {
         };
         state.marks.load((0..CHANGES.len()).map(change), Vec::new(), []);
 
-        for comment in comments {
-            state.ids.push(comment.id);
-            state.comments.insert(comment);
-        }
+        let comments = comments.into_iter().collect_vec();
+        state.ids = comments.iter().map(|comment| comment.id).collect();
+        state.comments.replace(comments);
 
         state
     }
@@ -226,7 +221,7 @@ fn a_toggle_of_marks_that_arent_loaded_changes_nothing() {
 fn the_stack_keeps_only_the_last_actions() {
     let mut state = State::with_comments([]);
     let mut undo = UndoStack::default();
-    for hunk in 0..=super::MAX_ACTIONS {
+    for hunk in 0..=crate::app::undo::MAX_ACTIONS {
         let toggled = state
             .review()
             .toggle(vec![hunks(&[hunk as u128])], Vec::new(), Vec::new())
@@ -240,7 +235,7 @@ fn the_stack_keeps_only_the_last_actions() {
         undone += 1;
     }
 
-    assert_eq!(undone, super::MAX_ACTIONS);
+    assert_eq!(undone, crate::app::undo::MAX_ACTIONS);
     let reviewed = state.marks.of(&change(0)).unwrap();
     assert!(reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]), 0));
     assert!(!reviewed.is_hunk_reviewed(&RepoPath::new(PATHS[0]), 1));

@@ -20,9 +20,6 @@ use jujuba_review::DescriptionHash;
 
 use crate::content::{DescriptionDiff, DiffShape, PreparedDiff, ShapeBody, SizeLimits};
 
-#[cfg(test)]
-pub(crate) mod tests;
-
 /// A commit as a document shows it: a commit of the stack, the files that an evolution entry changed, or a selection of
 /// several commits, which shows as one commit with the files that they change together.
 #[derive(Debug)]

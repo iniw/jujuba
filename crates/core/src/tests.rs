@@ -85,6 +85,7 @@ mod side_by_side;
 mod snapshots;
 mod statusline;
 mod support;
+mod unit;
 mod versions;
 
 /// The app on a test backend.

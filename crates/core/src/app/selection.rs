@@ -426,8 +426,9 @@ pub(crate) enum Keys {
 
 /// A selection by the keys of its nodes, which outlasts the stack, so that undo can go back to it. It names no
 /// evolution entry, because no action that undo records is available while the panes show one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SavedSelection {
+    #[default]
     Empty,
     Commits {
         anchor: ChangeId,

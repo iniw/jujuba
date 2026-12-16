@@ -23,9 +23,6 @@ use crate::{
     view::{CHANGE_ID_LEN, theme},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// The spans of `row` of `fields` in `width` columns: the fields of each part in the order of their kinds, those of one
 /// kind in the order of `fields`, as far as they fit, as [`fit`] decides. The parts are at least a separator apart.
 pub(crate) fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(String, Style)> {

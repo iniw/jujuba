@@ -11,11 +11,8 @@ use crate::{
     content::RowsText,
 };
 
-#[cfg(test)]
-mod tests;
-
 /// A query, ready to match texts on any thread. Each thread makes its own [`TextMatcher`] from it.
-pub(super) enum Query {
+pub enum Query {
     Fuzzy {
         pattern: Pattern,
         config: Config,
@@ -34,7 +31,7 @@ pub(super) enum Query {
 impl Query {
     /// The query of `pattern`. A fuzzy query ranks the starts of path components higher if `paths`, and the starts of
     /// words otherwise, and ignores case unless it has an upper-case letter.
-    pub(super) fn new(pattern: SearchPattern, paths: bool) -> Self {
+    pub fn new(pattern: SearchPattern, paths: bool) -> Self {
         match pattern {
             SearchPattern::Fuzzy(text) => {
                 let config = if paths {
@@ -76,7 +73,7 @@ impl Query {
         }
     }
 
-    pub(super) fn matcher(&self) -> TextMatcher<'_> {
+    pub fn matcher(&self) -> TextMatcher<'_> {
         match self {
             Self::Fuzzy {
                 pattern,
@@ -98,7 +95,7 @@ impl Query {
 }
 
 /// Matches a [`Query`] in texts, reusing its buffers from one text to the next.
-pub(super) enum TextMatcher<'q> {
+pub enum TextMatcher<'q> {
     Fuzzy {
         pattern: &'q Pattern,
         minimum: u32,
@@ -119,7 +116,7 @@ pub(super) enum TextMatcher<'q> {
 
 impl TextMatcher<'_> {
     /// Finds the ranges of the match in one row, merging adjacent occurrences of a regex.
-    pub(super) fn find(&mut self, text: &str) -> Option<TextMatch> {
+    pub fn find(&mut self, text: &str) -> Option<TextMatch> {
         match self {
             Self::Fuzzy {
                 pattern,
@@ -160,7 +157,7 @@ impl TextMatcher<'_> {
     /// The matches of the query in the rows at `indices` of `rows`, one per matching row, in order. A regex can scan
     /// the joined text unless its assertions need the exact row boundaries. Rows touched by a match that consumes a
     /// line feed are searched again on their own because that match may have hidden matches within those rows.
-    pub(super) fn find_in_rows(&mut self, rows: &RowsText, indices: Range<usize>) -> Vec<(usize, TextMatch)> {
+    pub fn find_in_rows(&mut self, rows: &RowsText, indices: Range<usize>) -> Vec<(usize, TextMatch)> {
         let mut found: Vec<(usize, TextMatch)> = Vec::new();
         let text = rows.text.as_str();
         let end = |row: usize| rows.rows.get(row).map_or(text.len(), |row| row.start as usize);

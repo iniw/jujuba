@@ -1,7 +1,7 @@
 use ratatui::style::Style;
 use rstest::rstest;
 
-use super::{Field, Kind, Row, lay_out};
+use crate::view::fields::{Field, Kind, Row, lay_out};
 
 /// A header of a commit's files, its fields out of order.
 fn header() -> Vec<Field> {

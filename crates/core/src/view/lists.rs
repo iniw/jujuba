@@ -741,7 +741,7 @@ fn highlight_pieces(pieces: Vec<Piece<'static, ListText>>, matches: &[Range<u32>
 }
 
 /// Unions the `is_matched` flags of two identically-structured cell lists (outer search match + live prompt preview).
-fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCell> {
+pub fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCell> {
     base.into_iter()
         .zip(extra)
         .map(|(cell, extra)| {
@@ -761,15 +761,15 @@ fn merge_matched_cells(base: Vec<ListCell>, extra: Vec<ListCell>) -> Vec<ListCel
 
 /// A cell of a row of the list panel, which drops with its column, as [`Columns`] decides.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct ListCell {
-    text: Vec<Piece<'static, ListText>>,
+pub struct ListCell {
+    pub text: Vec<Piece<'static, ListText>>,
 
     /// Whether the cell's column is cut to fit before it drops.
     cuts: bool,
 }
 
 impl ListCell {
-    fn new(text: impl IntoIterator<Item = (Cow<'static, str>, ListPart)>) -> Self {
+    pub fn new(text: impl IntoIterator<Item = (Cow<'static, str>, ListPart)>) -> Self {
         Self {
             text: text
                 .into_iter()
@@ -794,7 +794,7 @@ impl ListCell {
         self
     }
 
-    fn highlighted(mut self, matches: &[Range<u32>]) -> Self {
+    pub fn highlighted(mut self, matches: &[Range<u32>]) -> Self {
         self.text = highlight_pieces(self.text, matches);
 
         self
@@ -851,16 +851,16 @@ impl ListCell {
 
 /// What a piece of a cell's text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ListText {
-    part: ListPart,
+pub struct ListText {
+    pub part: ListPart,
 
     /// Whether a match of a search covers the piece.
-    is_matched: bool,
+    pub is_matched: bool,
 }
 
 /// The part of a list's row that a piece of text belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ListPart {
+pub enum ListPart {
     /// The prefix of a change ID that names its commit.
     ChangePrefix,
 
@@ -931,46 +931,5 @@ impl Columns {
     /// For each column, its width before any are cut or dropped, and whether it is cut to fit before it drops.
     fn iter(&self) -> impl Iterator<Item = (usize, bool)> + '_ {
         self.0.iter().copied()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn highlight_pieces_preserves_parts_and_merges_matches() {
-        let base = ListCell::new([
-            (Cow::Borrowed("ab"), ListPart::ChangePrefix),
-            (Cow::Borrowed("cd"), ListPart::ChangeRest),
-        ])
-        .highlighted(std::slice::from_ref(&(1..3)));
-        assert_eq!(
-            base.text
-                .iter()
-                .map(|piece| (piece.text.as_ref(), piece.kind.part, piece.kind.is_matched))
-                .collect_vec(),
-            [
-                ("a", ListPart::ChangePrefix, false),
-                ("b", ListPart::ChangePrefix, true),
-                ("c", ListPart::ChangeRest, true),
-                ("d", ListPart::ChangeRest, false),
-            ]
-        );
-
-        let extra = ListCell::new([
-            (Cow::Borrowed("ab"), ListPart::ChangePrefix),
-            (Cow::Borrowed("cd"), ListPart::ChangeRest),
-        ])
-        .highlighted(std::slice::from_ref(&(3..4)));
-        let merged = merge_matched_cells(vec![base], vec![extra]);
-        assert_eq!(
-            merged[0]
-                .text
-                .iter()
-                .map(|piece| (piece.text.as_ref(), piece.kind.is_matched))
-                .collect_vec(),
-            [("a", false), ("b", true), ("c", true), ("d", true)]
-        );
     }
 }

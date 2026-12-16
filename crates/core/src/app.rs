@@ -146,9 +146,9 @@ mod editor;
 mod evolution;
 mod folders;
 mod folds;
-mod graph;
-mod layout;
-mod list_fields;
+pub mod graph;
+pub mod layout;
+pub mod list_fields;
 pub mod lists;
 mod marks;
 mod mouse;
@@ -156,7 +156,7 @@ pub mod notice;
 mod open;
 mod panes;
 mod pickers;
-mod placement;
+pub mod placement;
 mod progress;
 mod pulse;
 mod reviewing;
@@ -167,7 +167,7 @@ mod stack;
 mod startup;
 mod syntax;
 pub mod text;
-mod undo;
+pub mod undo;
 
 /// The app's state.
 pub struct App {

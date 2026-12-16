@@ -6,9 +6,10 @@ use jujuba_outline::{EntryKey, Key, Level, Tree};
 use jujuba_repo::FileKind;
 use rstest::rstest;
 
+use super::content::content_of;
 use crate::{
     commits::{CommitDetails, CommitModel, DiffKey, DiffState, FileModel, FileStatus},
-    content::{PreparedDiff, SizeLimits, Version, tests::content_of},
+    content::{PreparedDiff, SizeLimits, Version},
 };
 
 /// Returns a modified file at `path` whose diff from `old` to `new` is ready.

@@ -3,7 +3,8 @@ use jujuba_repo::FileKind;
 use jujuba_syntax::Language;
 use rstest::rstest;
 
-use crate::content::{PreparedDiff, SizeLimits, Version, tests::content_of};
+use super::content::content_of;
+use crate::content::{PreparedDiff, SizeLimits, Version};
 
 #[rstest]
 #[case::python("script", "#!/usr/bin/env python3\nprint('hello')\n", Language::Python)]
