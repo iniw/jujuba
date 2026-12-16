@@ -3,48 +3,46 @@
 use diff::RowKind;
 use model::RepoPath;
 
+#[cfg(test)]
+use crate::app::SearchQuery;
 use crate::{
-    app::{App, ListItem, SearchMatch, SearchQuery, Source},
+    app::{App, ListItem, SearchMatch, Source},
     commits::Entry,
 };
 
 /// The last search, whose matches the search list lists.
+#[cfg(test)]
 #[derive(Clone, Copy)]
-pub struct SearchModel<'a> {
-    #[cfg(test)]
+pub(crate) struct SearchModel<'a> {
     app: &'a App,
-
-    pub query: &'a SearchQuery,
 
     /// The matches that the search found so far, in the order of the search list.
     pub matches: &'a [SearchMatch],
 }
 
+#[cfg(test)]
 impl<'a> SearchModel<'a> {
     /// The last search of `app`, if the user searched.
-    pub fn last(app: &'a App) -> Option<Self> {
+    pub(crate) fn last(app: &'a App) -> Option<Self> {
+        let _: &SearchQuery = app.search_query()?;
+
         Some(Self {
-            #[cfg(test)]
             app,
-            query: app.search_query()?,
             matches: app.search_matches(),
         })
     }
 
     /// Whether the search stopped at its match limit.
-    #[cfg(test)]
     pub(crate) fn is_truncated(&self) -> bool {
         self.app.search_is_truncated()
     }
 
     /// What `found` points to in the search's scope, if its source is still available.
-    #[cfg(test)]
     pub(crate) fn resolve(&self, found: &SearchMatch) -> Option<SearchTarget<'a>> {
         SearchTarget::resolve(self.app, found)
     }
 
     /// The resolved targets of [`matches`](Self::matches), in order.
-    #[cfg(test)]
     pub(crate) fn targets(&self) -> impl Iterator<Item = SearchTarget<'a>> + '_ {
         self.matches.iter().filter_map(|found| self.resolve(found))
     }

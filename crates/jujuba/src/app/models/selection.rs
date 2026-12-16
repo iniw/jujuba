@@ -43,6 +43,7 @@ pub struct Path(pub Vec<PathStep>);
 
 impl Path {
     /// The change ID of the path's commit step, if it starts with one.
+    #[cfg(test)]
     pub fn commit(&self) -> Option<&ChangeId> {
         match self.0.first() {
             Some(PathStep::Commit { id, .. }) => Some(id),
@@ -51,6 +52,7 @@ impl Path {
     }
 
     /// The steps of the path after its commit step.
+    #[cfg(test)]
     pub fn after_commit(&self) -> &[PathStep] {
         match self.0.first() {
             Some(PathStep::Commit { .. }) => &self.0[1..],

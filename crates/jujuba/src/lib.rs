@@ -54,15 +54,16 @@
 //! `crates/jujuba/benches/` guard those bounds.
 //!
 //! Fourth, the UI is treated strictly as data. [`App`] owns all state and derived domain data; every action operates on
-//! that data rather than on widgets. [`view::draw`] projects [`App`] through [`models`] and [`view::panes`]. The view
-//! owns layout, glyphs, styles, column caches and labels, keeping elements from jumping as the user moves around (see
-//! [`view`]). State that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in
+//! that data rather than on widgets. [`view::draw`] projects [`App`] through [`app::models`] and [`view::panes`]. The
+//! view owns layout, glyphs, styles, column caches and labels, keeping elements from jumping as the user moves around
+//! (see [`view`]). State that only affects rendering, such as [`view::Hold`] or [`view::SideScrolls`], lives in
 //! [`view::ViewState`]. Nothing in [`app`] depends on [`view`].
 //!
-//! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and
-//! [`tests::TestApp`] drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test
-//! suite cleanly. Behaviour tests drive [`TestApp`] and assert on [`models`], while appearance tests snapshot rendered
-//! frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see [`tests`]).
+//! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and the test
+//! harness (`TestApp`) drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test
+//! suite cleanly. Behaviour tests drive `TestApp` and assert on [`app::models`], while appearance tests snapshot
+//! rendered frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see
+//! `tests`).
 
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};
 
@@ -71,29 +72,32 @@ use model::TextPosition;
 use ratatui::{Terminal, backend::Backend};
 use review::CommentId;
 
-pub use crate::tests::{Screen, TestApp};
-use crate::{app::Effect, runtime::Runtime};
+use crate::{
+    app::{App, Effect},
+    runtime::Runtime,
+};
 pub use crate::{
-    app::{
-        App, ChangesReview, EditorError, ErrorChain, Event, HeadStatus, LoadFailure, StoredReview, TargetId,
-        WorkspaceInfo, YankError, models,
-    },
-    app::{
-        Emptied, EvolutionPlace, Focused, HighlightedRevset, HunkRef, Info, ListItem, MarkCount, Notice,
-        OpenInEditorError, Pane, Pulse, ReviewTarget, SearchKind, SearchMatch, SearchQuery, SplitMode, TargetError,
-        Unavailability, ViewOptions, Warning,
-    },
-    commits::FileStatus,
+    app::{EditorError, ErrorChain, Event, YankError},
     content::SizeLimits,
     runtime::{Clock, Shutdown},
+};
+#[cfg(test)]
+use crate::{
+    app::{
+        Emptied, EvolutionPlace, Focused, HunkRef, Info, ListItem, Notice, OpenInEditorError, Pane, ReviewTarget,
+        Unavailability, Warning, models,
+    },
+    commits::FileStatus,
 };
 
 mod app;
 mod commits;
 mod content;
 mod runtime;
-pub mod tests;
-pub mod view;
+mod view;
+
+#[cfg(test)]
+mod tests;
 
 /// The app, its runtime and the terminal that it draws on.
 pub struct Session<B: Backend> {
@@ -279,7 +283,8 @@ impl<B: Backend> Session<B> {
     }
 
     /// The app's state as of the last event, whose derived data is up to date as of the last frame.
-    pub fn app(&self) -> &App {
+    #[cfg(test)]
+    pub(crate) fn app(&self) -> &App {
         &self.app
     }
 

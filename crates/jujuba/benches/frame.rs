@@ -9,10 +9,13 @@
 //! and about 16,000 rows in the diff pane.
 
 use divan::Bencher;
-use jujuba::TestApp;
 use jujuba::{Options, SizeLimits};
 use repo_fixture::TestRepo;
 use tempfile::TempDir;
+
+use crate::harness::BenchApp;
+
+mod harness;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -89,12 +92,12 @@ fn next_hunk_and_draw(bencher: Bencher) {
 
 /// The repository, the state directory, and the app on it with a line of the file selected and its highlights drawn,
 /// on the runtime that runs the app's work.
-fn launch() -> (TestRepo, TempDir, tokio::runtime::Runtime, TestApp) {
+fn launch() -> (TestRepo, TempDir, tokio::runtime::Runtime, BenchApp) {
     launch_with(SizeLimits::default())
 }
 
 /// [`launch`], with the size limits `limits`.
-fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtime, TestApp) {
+fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtime, BenchApp) {
     let line = |index: usize, changed: bool| {
         let marker = if changed { "changed" } else { "line" };
 
@@ -115,9 +118,9 @@ fn launch_with(limits: SizeLimits) -> (TestRepo, TempDir, tokio::runtime::Runtim
         .expect("the runtime starts");
     let state_dir = TempDir::new().expect("the temporary directory can be created");
     let harness = runtime.block_on(async {
-        let mut harness = TestApp::launch_with(Options {
+        let mut harness = BenchApp::launch_with(Options {
             limits,
-            ..TestApp::options(repo.root(), state_dir.path())
+            ..BenchApp::options(repo.root(), state_dir.path())
         })
         .await;
         // From the commit to its description, the file, its first hunk, and the hunk's first line.

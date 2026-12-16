@@ -67,7 +67,7 @@ use std::{
 };
 
 use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind};
-use keymap::{Action, Focus, Input, ListKind, Menu, Mode, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
+use keymap::{Action, Focus, Input, ListKind, Menu, ModeStack, Overlay, Picker, Pressed, VerticalDirection};
 use model::{ChangeId, CommitId, DiffMode, RepoPath};
 use outline::{EntryKey, FileLayout, Level, Moved, Movement, Node};
 use ratatui::layout::{Position, Rect, Size};
@@ -82,15 +82,14 @@ use crate::{
 };
 
 use self::notice::ShownNotice;
+#[cfg(test)]
+pub(crate) use self::{availability::Unavailability, lists::HunkRef, notice::Emptied};
 pub use self::{
-    availability::Unavailability,
     comment_head::HeadStatus,
     comments::TargetId,
-    editor::TargetError,
     evolution::EvolutionPlace,
-    lists::{HunkRef, ListItem, ReviewTarget},
-    marks::MarkCount,
-    notice::{Emptied, Info, Notice, Warning},
+    lists::{ListItem, ReviewTarget},
+    notice::{Info, Notice, Warning},
     open::OpenInEditorError,
     pulse::Pulse,
     revset::HighlightedRevset,
@@ -840,7 +839,8 @@ impl App {
     }
 
     /// The open modes, from the tree at the bottom to the innermost mode, which receives the keys.
-    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = Mode> + '_ {
+    #[cfg(test)]
+    pub fn open_modes(&self) -> impl DoubleEndedIterator<Item = keymap::Mode> + '_ {
         self.modes.iter()
     }
 
@@ -850,6 +850,7 @@ impl App {
     }
 
     /// The progress of the review of the whole stack.
+    #[cfg(test)]
     pub fn review_progress(&self) -> review::Progress {
         self.progress.stack()
     }

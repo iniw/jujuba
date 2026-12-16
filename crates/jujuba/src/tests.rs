@@ -26,7 +26,7 @@
 //! that the app waits for is pending. Like the binary, the harness handles each result with the results that wait
 //! behind it, does what they ask of the host through the same worklist, and draws a frame whenever the app's state
 //! changed. Work that the app didn't ask for, such as a change that the watcher reports after the test wrote a file,
-//! can arrive later, so [`TestApp::wait_for`] waits until the screen shows a text.
+//! can arrive later, so [`TestApp::wait_until_state`] waits until the app reaches the expected state.
 //!
 //! The app runs on a virtual clock, which stands still while the app works, so that no test depends on how fast the
 //! machine runs. The harness doesn't wait for the app's timers, such as the delay before the app says that a search is
@@ -42,7 +42,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(test)]
 use crate::view::panes::{DiffPane, FilesPane, StackPane};
 use crate::{
     App, Clock, EditorError, Event, Notice, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest,
@@ -59,47 +58,26 @@ use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
 use review::Progress;
 use tempfile::TempDir;
 
-#[cfg(test)]
 mod comment_anchors;
-#[cfg(test)]
 mod comment_deletion;
-#[cfg(test)]
 mod comments;
-#[cfg(test)]
 mod content;
-#[cfg(test)]
 mod editor;
-#[cfg(test)]
 mod frames;
-#[cfg(test)]
 mod lists;
-#[cfg(test)]
 mod marks;
-#[cfg(test)]
 mod menus;
-#[cfg(test)]
 mod movement;
-#[cfg(test)]
 mod pickers;
-#[cfg(test)]
 mod ranges;
-#[cfg(test)]
 mod reloads;
-#[cfg(test)]
 mod restarts;
-#[cfg(test)]
 mod rewrites;
-#[cfg(test)]
 mod search;
-#[cfg(test)]
 mod side_by_side;
-#[cfg(test)]
 mod snapshots;
-#[cfg(test)]
 mod statusline;
-#[cfg(test)]
 mod support;
-#[cfg(test)]
 mod versions;
 
 /// The app on a test backend.
@@ -234,36 +212,6 @@ impl TestApp {
         }
     }
 
-    /// Handles the events that arrive until the screen shows `text`, and returns the screen.
-    ///
-    /// # Panics
-    ///
-    /// If the screen doesn't show `text` within the timeout.
-    pub async fn wait_for(&mut self, text: &str) -> Screen {
-        self.wait_until(|screen| screen.contains(text)).await
-    }
-
-    /// Handles the events that arrive until `done` accepts the screen, and returns the screen.
-    ///
-    /// # Panics
-    ///
-    /// If `done` doesn't accept the screen within the timeout.
-    pub async fn wait_until(&mut self, mut done: impl FnMut(&Screen) -> bool) -> Screen {
-        let deadline = Instant::now() + TIMEOUT;
-
-        loop {
-            let screen = self.screen();
-            if done(&screen) {
-                return screen;
-            }
-
-            let Some(event) = self.next_event(deadline).await else {
-                panic!("the screen didn't change as expected in time:\n{screen}");
-            };
-            self.handle_queued(event);
-        }
-    }
-
     /// Handles the events that arrive until `done` accepts the app's state, as the last frame showed it.
     ///
     /// # Panics
@@ -384,14 +332,6 @@ impl TestApp {
         }
     }
 
-    /// Handles the events that wait now, if any, and draws a frame if the state changed, as the binary does with a
-    /// burst of results, such as the diffs that the cache has for a key's requests.
-    pub fn handle_waiting(&mut self) {
-        if let Some(event) = self.session.next_event().now_or_never() {
-            self.handle_queued(event);
-        }
-    }
-
     /// Waits for the next result of the app's work, and returns it without handling it, for example to time how long
     /// the app takes to handle it.
     ///
@@ -429,19 +369,16 @@ impl TestApp {
     }
 
     /// The pane projection of the stack pane, for header and visible-viewport checks (see the [module docs](self)).
-    #[cfg(test)]
     pub(crate) fn stack_pane(&self) -> StackPane<'_> {
         StackPane::new(self.state())
     }
 
     /// The pane projection of the files pane, for header and visible-viewport checks (see the [module docs](self)).
-    #[cfg(test)]
     pub(crate) fn files_pane(&self) -> FilesPane<'_> {
         FilesPane::new(self.state())
     }
 
     /// The pane projection of the diff pane, for header and visible-viewport checks (see the [module docs](self)).
-    #[cfg(test)]
     pub(crate) fn diff_pane(&self) -> DiffPane<'_> {
         DiffPane::new(self.state())
     }
@@ -458,7 +395,6 @@ impl TestApp {
 
     /// Where the first inline comment with `body` attaches in the currently shown commit of the shown document, if
     /// placed there.
-    #[cfg(test)]
     pub(crate) fn shown_comment_under(&self, body: &str) -> Option<crate::app::Under> {
         let state = self.state();
         let (shown_commit, _) = state.shown_commit()?;
@@ -472,7 +408,6 @@ impl TestApp {
     }
 
     /// The hunk index and line text under which the inline comment with `body` attaches in the currently shown commit.
-    #[cfg(test)]
     pub(crate) fn shown_comment_line(&self, body: &str) -> Option<(usize, &str)> {
         let crate::app::Under::Line { entry, hunk, line } = self.shown_comment_under(body)? else {
             return None;
@@ -503,7 +438,6 @@ impl TestApp {
     }
 
     /// Whether the files pane currently attaches a comment with `body` to any file or folder in the shown commit.
-    #[cfg(test)]
     pub(crate) fn files_pane_has_comment(&self, body: &str) -> bool {
         let state = self.state();
         let Some(lines) = crate::app::FilesPaneLines::new(state) else {
@@ -520,7 +454,6 @@ impl TestApp {
     }
 
     /// The title of the stack commit under which the stack pane attaches a comment with `body`, if any.
-    #[cfg(test)]
     pub(crate) fn stack_pane_comment_commit(&self, body: &str) -> Option<&str> {
         let state = self.state();
         let lines = state.stack_pane_lines();
@@ -537,7 +470,6 @@ impl TestApp {
     }
 
     /// The comment that the next `cd` deletes, if any.
-    #[cfg(test)]
     pub(crate) fn next_deleted_comment(&self) -> Option<CommentModel<'_>> {
         let id = self.state().next_deleted()?;
         let comment = self.state().comments().get(id)?;
@@ -550,7 +482,6 @@ impl TestApp {
         SearchModel::last(self.state())
     }
 
-    #[cfg(test)]
     pub(crate) fn comment_editor(&self) -> Option<&crate::app::CommentEditor> {
         match self.state().modes().input() {
             Some(crate::app::OverlayState::Editor(editor)) => Some(editor),
@@ -558,7 +489,6 @@ impl TestApp {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn picker(&self) -> Option<&crate::app::PickerState> {
         match self.state().modes().input() {
             Some(crate::app::OverlayState::Picker(picker)) => Some(picker),
@@ -566,7 +496,6 @@ impl TestApp {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn menu_rows(&self, menu: keymap::Menu) -> Vec<keymap::MenuRow> {
         let state = self.state();
 
@@ -701,19 +630,16 @@ impl TestApp {
     }
 
     /// Whether the diff pane's shown entries include the commit's description.
-    #[cfg(test)]
     pub(crate) fn diff_shows_description(&self) -> bool {
         self.diff_shows_entry(|model| model.description().map(|_| 0))
     }
 
     /// The commit whose entries are listed: the position's commit, combined range, or evolution version.
-    #[cfg(test)]
     pub(crate) fn shown_commit(&self) -> Option<&crate::commits::CommitModel> {
         self.state().shown_commit().map(|(_, model)| model)
     }
 
     /// The file at `path` in [`shown_commit`](Self::shown_commit), if present.
-    #[cfg(test)]
     pub(crate) fn shown_file(&self, path: &str) -> Option<&crate::commits::FileModel> {
         self.shown_commit()?
             .files()
@@ -722,7 +648,6 @@ impl TestApp {
     }
 
     /// The text of the currently selected diff line, if the selection head is on a loaded diff line.
-    #[cfg(test)]
     pub(crate) fn selected_line_text(&self) -> Option<&str> {
         let state = self.state();
         let line = state.head_node();
@@ -746,7 +671,6 @@ impl TestApp {
 
     /// All loaded diff rows of the entries currently shown by the diff pane (both file diffs and description
     /// interdiffs), in document order.
-    #[cfg(test)]
     pub(crate) fn diff_rows(&self) -> Vec<diff::Row<'_>> {
         let state = self.state();
         let document = state.document();
@@ -806,9 +730,8 @@ impl TestApp {
 
     /// Draws a frame and returns the rendered [`Screen`].
     ///
-    /// Intended for appearance snapshots (as in the `snapshots` submodule) and for waiting on rendered output in
-    /// [`wait_for`](Self::wait_for); behaviour assertions belong on domain accessors such as
-    /// [`selection`](Self::selection) and [`state`](Self::state) (see the [module docs](self)).
+    /// Intended for appearance snapshots (as in the `snapshots` submodule); behaviour assertions belong on domain
+    /// accessors such as [`selection`](Self::selection) and [`state`](Self::state) (see the [module docs](self)).
     pub fn screen(&mut self) -> Screen {
         self.draw();
 

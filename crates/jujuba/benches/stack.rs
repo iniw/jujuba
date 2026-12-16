@@ -13,9 +13,12 @@ use divan::Bencher;
 use indoc::formatdoc;
 use itertools::Itertools as _;
 use jujuba::Event;
-use jujuba::TestApp;
 use repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
 use repo_fixture::TestRepo;
+
+use crate::harness::BenchApp;
+
+mod harness;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -142,12 +145,12 @@ fn build() -> TestRepo {
 }
 
 /// The app on the fixture's repository, with its diffs ready, on the runtime that runs the app's work.
-fn launch() -> (tokio::runtime::Runtime, TestApp) {
+fn launch() -> (tokio::runtime::Runtime, BenchApp) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("the runtime starts");
-    let mut harness = runtime.block_on(TestApp::launch(&fixture().root));
+    let mut harness = runtime.block_on(BenchApp::launch(&fixture().root));
     harness.draw();
 
     (runtime, harness)

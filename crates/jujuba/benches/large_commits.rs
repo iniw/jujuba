@@ -17,9 +17,12 @@ use crossterm::event::{Event as TerminalEvent, KeyCode, KeyEvent, KeyModifiers};
 use divan::Bencher;
 use itertools::Itertools as _;
 use jujuba::Event;
-use jujuba::TestApp;
 use repo::{ChangedPaths, Config, Notification, Range, Stack, Workspace};
 use repo_fixture::{Commit, TestRepo};
+
+use crate::harness::BenchApp;
+
+mod harness;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -176,7 +179,7 @@ fn reload_after_a_wide_snapshot(bencher: Bencher) {
 }
 
 /// A copy of the repository, and the app on it with its diffs ready, on the runtime that runs the app's work.
-fn launch() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
+fn launch() -> (TestRepo, tokio::runtime::Runtime, BenchApp) {
     let repo = TestRepo::build_once(build);
     let runtime = runtime();
     let harness = runtime.block_on(launch_on(&repo));
@@ -185,7 +188,7 @@ fn launch() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
 }
 
 /// [`launch`], with a comment on each of the first [`COMMENTS`] hunks of the large diff, and the last of them selected.
-fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
+fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, BenchApp) {
     let (repo, runtime, mut harness) = launch();
     runtime.block_on(async {
         // From the working-copy commit to the first hunk of the large diff.
@@ -205,7 +208,7 @@ fn launch_with_comments() -> (TestRepo, tokio::runtime::Runtime, TestApp) {
 
 /// A copy of the repository, and the app on it with its diffs ready, on the runtime that runs the app's work, with two
 /// stacks of the repository in which the working copy changes all of the 2,000 files, each in another version.
-fn launch_with_wide_snapshots() -> (TestRepo, tokio::runtime::Runtime, TestApp, [Stack; 2]) {
+fn launch_with_wide_snapshots() -> (TestRepo, tokio::runtime::Runtime, BenchApp, [Stack; 2]) {
     let repo = TestRepo::build_once(build);
     let runtime = runtime();
     let stacks = runtime.block_on(async {
@@ -235,8 +238,8 @@ fn launch_with_wide_snapshots() -> (TestRepo, tokio::runtime::Runtime, TestApp, 
 }
 
 /// The app on `repo`, with its diffs ready, on a screen of 200 columns and 60 rows.
-async fn launch_on(repo: &TestRepo) -> TestApp {
-    let mut harness = TestApp::launch(repo.root()).await;
+async fn launch_on(repo: &TestRepo) -> BenchApp {
+    let mut harness = BenchApp::launch(repo.root()).await;
     harness.resize(200, 60);
     harness.settle().await;
 
