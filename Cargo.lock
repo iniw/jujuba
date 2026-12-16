@@ -3074,16 +3074,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "jujuba"
+name = "jujuba-cli"
 version = "0.1.0"
 dependencies = [
  "arboard",
  "clap",
  "crossterm",
+ "etcetera",
+ "futures",
+ "itertools 0.15.0",
+ "jujuba-core",
+ "model",
+ "ratatui",
+ "repo",
+ "rstest",
+ "rustix",
+ "shlex",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "unicode-segmentation",
+ "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "jujuba-core"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
  "derive_more",
  "diff",
  "divan",
- "etcetera",
  "futures",
  "hashbrown 0.17.2",
  "humansize",
@@ -3108,9 +3129,7 @@ dependencies = [
  "repo-fixture",
  "review",
  "rstest",
- "rustix",
  "semantic",
- "shlex",
  "sqlx",
  "store",
  "strum",

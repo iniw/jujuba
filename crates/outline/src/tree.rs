@@ -607,8 +607,8 @@ pub struct Folder<'t, H> {
 }
 
 impl<'t, H> Folder<'t, H> {
-    /// Returns the directory that the folder holds the files under, such as `crates/jujuba` for
-    /// `crates/jujuba/src/lib.rs`. It names the folder in every commit, so the files pane keeps a folder closed across
+    /// Returns the directory that the folder holds the files under, such as `crates/core` for
+    /// `crates/core/src/lib.rs`. It names the folder in every commit, so the files pane keeps a folder closed across
     /// commits, and a comment on a folder follows it across rewrites.
     pub fn key(self) -> &'t RepoPath {
         &self.data().key

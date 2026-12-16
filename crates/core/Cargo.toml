@@ -1,0 +1,64 @@
+[package]
+name = "jujuba-core"
+version.workspace = true
+edition.workspace = true
+description = "Core TUI session, state, and rendering for jujuba."
+publish.workspace = true
+autobenches = false
+
+[dependencies]
+crossterm.workspace = true
+derive_more.workspace = true
+diff.workspace = true
+futures.workspace = true
+hashbrown.workspace = true
+humansize.workspace = true
+itertools.workspace = true
+jiff.workspace = true
+keymap.workspace = true
+memchr.workspace = true
+model.workspace = true
+nucleo-matcher.workspace = true
+outline.workspace = true
+quick_cache.workspace = true
+ratatui.workspace = true
+ratatui-textarea.workspace = true
+rayon.workspace = true
+regex.workspace = true
+regex-syntax.workspace = true
+repo.workspace = true
+review.workspace = true
+semantic.workspace = true
+store.workspace = true
+strum.workspace = true
+syntax.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+indoc.workspace = true
+insta.workspace = true
+postcard.workspace = true
+proptest.workspace = true
+repo-fixture.workspace = true
+rstest.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "frame"
+harness = false
+
+[[bench]]
+name = "large_commits"
+harness = false
+
+[[bench]]
+name = "stack"
+harness = false
+
+[lints]
+workspace = true
