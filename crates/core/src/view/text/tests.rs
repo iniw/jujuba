@@ -1,7 +1,7 @@
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use rstest::rstest;
 
-use crate::view::text::{write, write_scrolled};
+use crate::view::text::{write, write_scrolled, write_wrapped};
 
 /// The text of the first row of `buffer`, without trailing spaces.
 fn row(buffer: &Buffer) -> String {
@@ -58,4 +58,15 @@ fn horizontal_scrolling_counts_display_columns(#[case] text: &str, #[case] colum
     write_scrolled(&mut buffer, area, text, column, None, |_| Style::new());
 
     assert_eq!(row(&buffer), shown);
+}
+
+#[test]
+fn write_wrapped_skips_zero_width_clusters_at_area_edge_without_panicking() {
+    let area = Rect::new(0, 0, 10, 1);
+    let mut buffer = Buffer::empty(area);
+
+    let x = write_wrapped(&mut buffer, area, "aaaaaaaaaa\u{200b}", false, |_| Style::new());
+
+    assert_eq!(x, 10);
+    assert_eq!(row(&buffer), "aaaaaaaaaa");
 }

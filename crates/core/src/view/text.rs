@@ -4,9 +4,12 @@
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
-use crate::view::theme;
+pub use crate::wrap::{BYTES_PER_CELL, from_column};
+use crate::{
+    view::theme,
+    wrap::{grapheme_cells, is_plain_ascii},
+};
 
 #[cfg(test)]
 mod tests;
@@ -96,6 +99,74 @@ pub fn write(buffer: &mut Buffer, area: Rect, text: &str, style_at: impl FnMut(u
     write_scrolled(buffer, area, text, 0, None, style_at)
 }
 
+/// Writes one wrapped visual row `text` into `area`, styling each grapheme cluster with `style_at` and placing the cut
+/// marker at the right edge if `truncated` is true or if a single wide grapheme exceeds `area.width`. Returns the
+/// column after the text.
+pub fn write_wrapped(
+    buffer: &mut Buffer,
+    area: Rect,
+    text: &str,
+    truncated: bool,
+    mut style_at: impl FnMut(usize) -> Style,
+) -> u16 {
+    let area = area.intersection(buffer.area);
+    if area.is_empty() {
+        return area.x;
+    }
+
+    if is_plain_ascii(text) {
+        let mut x = area.x;
+        let mut last = x;
+
+        for byte in 0..text.len() {
+            if x >= area.right() {
+                return cut(buffer, area, x, last);
+            }
+
+            last = x;
+            buffer[(x, area.y)]
+                .set_symbol(&text[byte..=byte])
+                .set_style(style_at(byte));
+            x += 1;
+        }
+
+        if truncated {
+            return cut(buffer, area, x, last);
+        }
+
+        return x;
+    }
+
+    let mut position = 0usize;
+    let mut x = area.x;
+    let mut last = x;
+    let mut escaped = [0u8; 16];
+
+    for (byte, cluster) in text.grapheme_indices(true) {
+        let first = cluster.chars().next().unwrap_or_default();
+        let (cells, replacement) = grapheme_cells(cluster, position, &mut escaped);
+        position += cells;
+
+        if cells == 0 {
+            continue;
+        }
+
+        if cells > usize::from(area.right() - x) {
+            return cut(buffer, area, x, last);
+        }
+
+        let style = style_at(byte);
+        last = x;
+        x = write_cluster(buffer, area.y, x, first, cluster, cells, 0, replacement, style);
+    }
+
+    if truncated {
+        return cut(buffer, area, x, last);
+    }
+
+    x
+}
+
 /// Writes the part of `text` from `column` on, keeping tab stops relative to the start of the text. When `bound` is
 /// given, measures up to [`SCROLL_LOOKAHEAD`] columns past the right edge of `area` to record the pane's horizontal
 /// scroll limit without scanning arbitrarily long lines.
@@ -126,15 +197,7 @@ pub fn write_scrolled(
 
     for (byte, cluster) in text[..limit].grapheme_indices(true) {
         let first = cluster.chars().next().unwrap_or_default();
-        let (cells, replacement) = if first == '\t' {
-            let cells = TAB_WIDTH - position % TAB_WIDTH;
-
-            (cells, Some(&"    "[..cells]))
-        } else if let Some(escaped) = escape(first, &mut escaped) {
-            (escaped.len(), Some(escaped))
-        } else {
-            (cluster.width(), None)
-        };
+        let (cells, replacement) = grapheme_cells(cluster, position, &mut escaped);
 
         let hidden = column.saturating_sub(position);
         position += cells;
@@ -157,34 +220,9 @@ pub fn write_scrolled(
             continue;
         }
 
-        let shown = shown as u16;
         let style = style_at(byte);
         last = x;
-
-        if let Some(replacement) = replacement {
-            let style = if first == '\t' {
-                style
-            } else {
-                style.patch(theme::ESCAPED)
-            };
-            for index in hidden..replacement.len() {
-                buffer[(x, area.y)]
-                    .set_symbol(&replacement[index..=index])
-                    .set_style(style);
-                x += 1;
-            }
-        } else {
-            // The terminal can't draw just the part of a wide character that remains after scrolling.
-            if hidden == 0 {
-                buffer[(x, area.y)].set_symbol(cluster).set_style(style);
-
-                for skipped in 1..shown {
-                    buffer[(x + skipped, area.y)].reset();
-                }
-            }
-
-            x += shown;
-        }
+        x = write_cluster(buffer, area.y, x, first, cluster, shown, hidden, replacement, style);
     }
 
     if limit < text.len() {
@@ -249,25 +287,49 @@ pub fn write_scrolled_spans<'a>(
     });
 }
 
-/// The part of `area` from the column `x` on.
-pub fn from_column(area: Rect, x: u16) -> Rect {
-    let x = x.clamp(area.x, area.right());
-
-    Rect {
-        x,
-        width: area.right() - x,
-        ..area
-    }
-}
-
-/// The most bytes per cell that a line may need: a grapheme cluster with combining marks takes several characters, and
-/// the text beyond this many bytes per cell can't fit, so it is never scanned.
-pub const BYTES_PER_CELL: usize = 32;
-
-const TAB_WIDTH: usize = 4;
-
 /// How many columns past the viewport [`write_scrolled`] measures to bound the next horizontal scroll step.
 const SCROLL_LOOKAHEAD: usize = 32;
+
+/// Writes one grapheme cluster (or its visible suffix after `hidden` clipped cells) at `(x, y)` and returns the next
+/// column.
+#[allow(clippy::too_many_arguments)]
+fn write_cluster(
+    buffer: &mut Buffer,
+    y: u16,
+    mut x: u16,
+    first: char,
+    cluster: &str,
+    shown: usize,
+    hidden: usize,
+    replacement: Option<&str>,
+    style: Style,
+) -> u16 {
+    if let Some(replacement) = replacement {
+        let style = if first == '\t' {
+            style
+        } else {
+            style.patch(theme::ESCAPED)
+        };
+
+        for index in hidden..replacement.len() {
+            buffer[(x, y)].set_symbol(&replacement[index..=index]).set_style(style);
+            x += 1;
+        }
+
+        return x;
+    }
+
+    // The terminal cannot draw just the remaining cells of a wide character whose leading cell was scrolled off.
+    if hidden == 0 {
+        buffer[(x, y)].set_symbol(cluster).set_style(style);
+
+        for skipped in 1..shown as u16 {
+            buffer[(x + skipped, y)].reset();
+        }
+    }
+
+    x + shown as u16
+}
 
 /// Puts the marker of a cut line at the last cell of `area`, or at `x` if the line ends before it. Where the marker
 /// takes a cell of the last cluster that the line drew, from the column `last`, the rest of the cluster goes too, so
@@ -289,29 +351,4 @@ fn cut(buffer: &mut Buffer, area: Rect, x: u16, last: u16) -> u16 {
         .set_style(theme::ESCAPED);
 
     area.right()
-}
-
-/// Whether `character` changes the direction of the text after it, which a terminal would apply to the rest of the
-/// row: the marks and the embeddings, overrides and isolates of Unicode's bidirectional algorithm.
-fn is_bidi_control(character: char) -> bool {
-    matches!(character, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-/// Writes how `character` shows escaped into `buffer`, and returns it, if it must be escaped: `^X` for an ASCII control
-/// character, `<XX>` for another control character, and `<U+XXXX>` for a bidi control character.
-fn escape(character: char, buffer: &mut [u8; 16]) -> Option<&str> {
-    use std::io::Write as _;
-
-    let mut cursor = std::io::Cursor::new(&mut buffer[..]);
-    let result = match u32::from(character) {
-        code @ 0..0x20 => write!(cursor, "^{}", char::from_u32(code + 0x40).unwrap_or('?')),
-        0x7f => write!(cursor, "^?"),
-        code if character.is_control() => write!(cursor, "<{code:02x}>"),
-        code if is_bidi_control(character) => write!(cursor, "<U+{code:04X}>"),
-        _ => return None,
-    };
-    result.expect("an escape fits in 16 bytes");
-    let len = usize::try_from(cursor.position()).expect("the escape is short");
-
-    Some(std::str::from_utf8(&buffer[..len]).expect("the escape is ASCII"))
 }

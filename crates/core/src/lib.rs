@@ -87,6 +87,7 @@ mod commits;
 mod content;
 mod runtime;
 mod view;
+mod wrap;
 
 #[cfg(test)]
 mod tests;
