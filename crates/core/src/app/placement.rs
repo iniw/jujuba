@@ -4,22 +4,52 @@
 //! Each commit's placements are cached by `(commit.revision(), comments_placement_revision)` so toggling split mode,
 //! resizing the terminal, or editing a comment's body/yanked state never recomputes placements.
 
-use std::{collections::HashMap, iter, ops::Range};
+use std::{
+    collections::HashMap,
+    iter,
+    ops::{Range, RangeInclusive},
+};
 
 use jujuba_diff::RowKind;
 use jujuba_model::{ChangeId, LineNumber, Side};
 use jujuba_review::CommentTarget;
 
 use crate::{
-    app::comments::{Comments, TargetId},
+    app::comments::TargetId,
     commits::{CommitModel, DescriptionModel, FileModel, Revision},
     content::ShapeBody,
 };
 
+/// Read-only view of placed text comments consumed by [`CommentPlacements`].
+pub trait PlacedComments {
+    /// The revision of shown comment placements across the stack.
+    fn all_placement_revision(&self) -> Revision;
+
+    /// The placement revision of comments on `change`, if any ever showed there.
+    fn placement_revision(&self, change: &ChangeId) -> Option<Revision>;
+
+    /// The placed text comments within `changes`, starting at stack index `first`.
+    fn text_comments_within<'a>(
+        &'a self,
+        changes: &'a [ChangeId],
+        first: usize,
+    ) -> impl Iterator<Item = PlacedTarget<'a>>;
+}
+
+/// A placed text comment target within a commit model's range.
+pub struct PlacedTarget<'a> {
+    pub id: TargetId,
+    pub target: &'a CommentTarget,
+    pub line: Option<LineNumber>,
+    pub outdated: bool,
+    /// 0-based inclusive range of indices into the `changes` slice passed to [`PlacedComments::text_comments_within`].
+    pub range: RangeInclusive<usize>,
+}
+
 /// The domain comment placements of the commits of a document, cached per commit by commit and comment placement
 /// revisions.
 #[derive(Default)]
-pub(crate) struct CommentPlacements {
+pub struct CommentPlacements {
     commits: Vec<CommitPlacements>,
 
     /// The commit and slot of each comment target that the document places.
@@ -32,7 +62,7 @@ pub(crate) struct CommentPlacements {
 impl CommentPlacements {
     /// Updates placements for commits whose model or comment placements changed since the last update, keeping
     /// unchanged commits. Returns whether any commit's placements or order changed.
-    pub(crate) fn update(&mut self, commits: &[CommitModel], comments: Option<&Comments>) -> bool {
+    pub fn update<C: PlacedComments>(&mut self, commits: &[CommitModel], comments: Option<&C>) -> bool {
         // A range of several commits shows the comments on the ranges and the commits in it.
         let key = |commit: &CommitModel| {
             let comments = comments.and_then(|comments| match commit.is_combined() {
@@ -203,11 +233,11 @@ impl CommitPlacements {
         self.entries.get(entry).map_or(0..0, EntryPlacements::line_comments)
     }
 
-    fn build(
+    fn build<C: PlacedComments>(
         &mut self,
         commit: &CommitModel,
         index: usize,
-        comments: Option<&Comments>,
+        comments: Option<&C>,
         key: (Option<Revision>, Option<Revision>),
     ) {
         self.change.clone_from(&commit.change);
@@ -538,18 +568,28 @@ fn side_index(side: Side) -> usize {
 impl CommitModel {
     /// The comments on text that attach to entries of this commit (at `index` of its document), grouped by entry index
     /// and sorted by target line.
-    fn comments_by_entry(&self, index: usize, comments: &Comments) -> HashMap<usize, Vec<EntryComment>> {
+    fn comments_by_entry<C: PlacedComments>(&self, index: usize, comments: &C) -> HashMap<usize, Vec<EntryComment>> {
         let mut on_entries: HashMap<usize, Vec<EntryComment>> = HashMap::new();
         let changes = self.changes();
+        let Some(last) = changes.len().checked_sub(1) else {
+            return on_entries;
+        };
         // Only the stack and combined documents show comments. Both can identify exact copies of divergent changes.
         let first = self.combined_first().unwrap_or(index);
 
-        for (id, _, target, place, range) in comments.within(changes, Some(first), true) {
+        for placed in comments.text_comments_within(changes, first) {
+            let PlacedTarget {
+                id,
+                target,
+                line,
+                outdated,
+                range,
+            } = placed;
             let (entry, side) = match target {
                 CommentTarget::Description { change, .. } if self.description().is_some() && self.change == *change => {
                     (0, Side::New)
                 }
-                CommentTarget::Text { path, side, .. } if range == (0..=changes.len() - 1) => {
+                CommentTarget::Text { path, side, .. } if range == (0..=last) => {
                     match self.file_of(range, path) {
                         Some(file) => (self.file_entry(file), *side),
                         None => continue,
@@ -566,7 +606,7 @@ impl CommitModel {
             on_entries.entry(entry).or_default().push(EntryComment {
                 id,
                 side,
-                text: target.anchor().filter(|_| !place.outdated).map(|anchor| {
+                text: target.anchor().filter(|_| !outdated).map(|anchor| {
                     let range = anchor.range();
                     let last = anchor.last_line();
 
@@ -578,7 +618,7 @@ impl CommitModel {
                         end: (range.end.line == last).then_some(range.end.byte),
                     }
                 }),
-                line: place.line,
+                line,
             });
         }
 
@@ -600,6 +640,66 @@ mod tests {
         commits::{CommitDetails, tests::file},
         content::SizeLimits,
     };
+
+    #[derive(Default)]
+    struct TestComments {
+        revision: Revision,
+        revisions: HashMap<ChangeId, Revision>,
+        entries: Vec<(Comment, Option<LineNumber>, bool)>,
+    }
+
+    impl TestComments {
+        fn insert(&mut self, comment: Comment, line: Option<LineNumber>, outdated: bool) {
+            let revision = Revision::next();
+            self.revision = revision;
+
+            for change in comment.commits.changes() {
+                self.revisions.insert(change.clone(), revision);
+            }
+
+            self.entries.push((comment, line, outdated));
+        }
+    }
+
+    impl PlacedComments for TestComments {
+        fn all_placement_revision(&self) -> Revision {
+            self.revision
+        }
+
+        fn placement_revision(&self, change: &ChangeId) -> Option<Revision> {
+            self.revisions.get(change).copied()
+        }
+
+        fn text_comments_within<'a>(
+            &'a self,
+            changes: &'a [ChangeId],
+            _first: usize,
+        ) -> impl Iterator<Item = PlacedTarget<'a>> {
+            self.entries
+                .iter()
+                .filter_map(move |(comment, line, outdated)| {
+                    let offset = changes.iter().position(|change| change == comment.commits.newest())?;
+
+                    Some((offset, comment, *line, *outdated))
+                })
+                .flat_map(|(offset, comment, line, outdated)| {
+                    comment
+                        .targets
+                        .iter()
+                        .enumerate()
+                        .map(move |(index, target)| PlacedTarget {
+                            id: TargetId {
+                                comment: comment.id,
+                                index,
+                            },
+                            target,
+                            line,
+                            outdated,
+                            range: offset..=offset,
+                        })
+                })
+        }
+    }
 
     fn make_comment(change: &str, path: &str, side: Side, start: (u32, usize), end: (u32, usize)) -> Comment {
         let range = TextPosition {
@@ -650,11 +750,11 @@ mod tests {
             SizeLimits::default(),
         );
 
-        let mut comments = Comments::default();
+        let mut comments = TestComments::default();
         let comment_a = make_comment(change_a, "a.rs", Side::New, (1, 0), (1, 3));
         let comment_b = make_comment(change_b, "b.rs", Side::New, (1, 0), (1, 3));
-        comments.insert_placed_for_test(0, comment_a.clone(), Some(LineNumber::new(1)), false);
-        comments.insert_placed_for_test(1, comment_b.clone(), Some(LineNumber::new(1)), false);
+        comments.insert(comment_a.clone(), Some(LineNumber::new(1)), false);
+        comments.insert(comment_b.clone(), Some(LineNumber::new(1)), false);
 
         let id_a = TargetId {
             comment: comment_a.id,
@@ -691,11 +791,11 @@ mod tests {
             SizeLimits::default(),
         );
 
-        let mut comments = Comments::default();
+        let mut comments = TestComments::default();
         let active = make_comment(change, "a.rs", Side::New, (1, 2), (2, 4));
         let outdated = make_comment(change, "a.rs", Side::New, (2, 0), (2, 6));
-        comments.insert_placed_for_test(0, active, Some(LineNumber::new(2)), false);
-        comments.insert_placed_for_test(0, outdated, Some(LineNumber::new(2)), true);
+        comments.insert(active, Some(LineNumber::new(2)), false);
+        comments.insert(outdated, Some(LineNumber::new(2)), true);
 
         let mut placements = CommentPlacements::default();
         placements.update(&[commit], Some(&comments));

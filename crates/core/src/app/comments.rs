@@ -39,7 +39,7 @@ use crate::{
         App, CommitPair, CommitRange, Depth, Document, Effect, Inside, Keys, LocateRequest, MovedFilesRequest, Nodes,
         Selection, StoreState, TextKind, YankError,
         notice::{Info, Warning},
-        placement::{CommentPlacements, Under},
+        placement::{CommentPlacements, PlacedComments, PlacedTarget, Under},
         stack::StackModel,
         text::plural,
     },
@@ -228,16 +228,6 @@ impl Comments {
         self.revisions.get(change).copied()
     }
 
-    /// The revision of shown comment placements across the stack.
-    pub(crate) fn all_placement_revision(&self) -> Revision {
-        self.placement_revision
-    }
-
-    /// The placement revision of comments on `change`, if any ever showed there.
-    pub(crate) fn placement_revision(&self, change: &ChangeId) -> Option<Revision> {
-        self.placement_revisions.get(change).copied()
-    }
-
     /// The comments in view whose ranges are within `changes`, the commits of a commit model in the order of the
     /// stack, and that are on text if `on_text`, or else on commits, folders or whole files, each with its place and
     /// the indices in `changes` of its range's commits, in the order of their IDs. With `first`, the index in the
@@ -405,33 +395,6 @@ impl Comments {
         self.update(id, false, |comment| comment.body.clone_from(&body));
     }
 
-    /// Inserts an already-placed comment directly for unit tests of [`CommentPlacements`].
-    #[cfg(test)]
-    pub(crate) fn insert_placed_for_test(
-        &mut self,
-        commit_index: usize,
-        comment: Comment,
-        line: Option<LineNumber>,
-        outdated: bool,
-    ) {
-        let id = comment.id;
-        let place = CommentPlace { line, outdated };
-        let places = vec![Some(place); comment.targets.len()];
-        let outdated_count = if outdated { comment.targets.len() } else { 0 };
-        self.written.insert(id, comment.clone());
-        self.indices.insert(id, commit_index..=commit_index);
-        self.set_shown(
-            id,
-            Some(Shown {
-                comment,
-                places,
-                primary: 0,
-                outdated_count,
-                placing: false,
-            }),
-        );
-    }
-
     /// Shows the comment `id` as `shown`, or takes it out of view.
     fn set_shown(&mut self, id: CommentId, shown: Option<Shown>) {
         let old = match shown {
@@ -527,6 +490,31 @@ impl Comments {
             let commits = shown.comment.commits.clone();
             self.touch(&commits, affects_order);
         }
+    }
+}
+
+impl PlacedComments for Comments {
+    fn all_placement_revision(&self) -> Revision {
+        self.placement_revision
+    }
+
+    fn placement_revision(&self, change: &ChangeId) -> Option<Revision> {
+        self.placement_revisions.get(change).copied()
+    }
+
+    fn text_comments_within<'a>(
+        &'a self,
+        changes: &'a [ChangeId],
+        first: usize,
+    ) -> impl Iterator<Item = PlacedTarget<'a>> {
+        self.within(changes, Some(first), true)
+            .map(|(id, _, target, place, range)| PlacedTarget {
+                id,
+                target,
+                line: place.line,
+                outdated: place.outdated,
+                range,
+            })
     }
 }
 

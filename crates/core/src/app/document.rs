@@ -13,6 +13,7 @@ use crate::{
     app::{
         CommentPlacements, Item, Layout, Row, SplitMode,
         comments::{Comments, TargetId},
+        placement::PlacedComments,
     },
     commits::{self, CommitModel, DiffError, DiffKey, DiffState, FileModel, Revision},
     content::PreparedDiff,
@@ -157,7 +158,7 @@ impl Document {
     /// Updates domain comment placements for commits whose model or comment placements changed.
     /// Returns whether any commit's placements or order changed.
     pub(super) fn update_placements(&mut self, comments: Option<&Comments>) -> bool {
-        let inputs = (self.revision, comments.map(Comments::all_placement_revision));
+        let inputs = (self.revision, comments.map(PlacedComments::all_placement_revision));
         if self.placement_inputs == Some(inputs) {
             return false;
         }
