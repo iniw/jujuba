@@ -6,6 +6,18 @@ description = "Core TUI session, state, and rendering for jujuba."
 publish.workspace = true
 autobenches = false
 
+[[bench]]
+harness = false
+name = "frame"
+
+[[bench]]
+harness = false
+name = "large_commits"
+
+[[bench]]
+harness = false
+name = "stack"
+
 [dependencies]
 crossterm.workspace = true
 derive_more.workspace = true
@@ -47,18 +59,6 @@ proptest.workspace = true
 rstest.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
-
-[[bench]]
-name = "frame"
-harness = false
-
-[[bench]]
-name = "large_commits"
-harness = false
-
-[[bench]]
-name = "stack"
-harness = false
 
 [lints]
 workspace = true

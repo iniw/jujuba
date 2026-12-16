@@ -5,6 +5,10 @@ edition.workspace = true
 description = "Parses and highlights files with tree-sitter grammars."
 publish.workspace = true
 
+[[bench]]
+harness = false
+name = "large_file"
+
 [dependencies]
 dekobon-tree-sitter-groovy.workspace = true
 itertools.workspace = true
@@ -22,8 +26,8 @@ tree-sitter-cpp.workspace = true
 tree-sitter-css.workspace = true
 tree-sitter-diff.workspace = true
 tree-sitter-gitattributes.workspace = true
-tree-sitter-go-template.workspace = true
 tree-sitter-go.workspace = true
+tree-sitter-go-template.workspace = true
 tree-sitter-gomod.workspace = true
 tree-sitter-gosum.workspace = true
 tree-sitter-gowork.workspace = true
@@ -62,10 +66,6 @@ gix-imara-diff.workspace = true
 indoc.workspace = true
 proptest.workspace = true
 rstest.workspace = true
-
-[[bench]]
-name = "large_file"
-harness = false
 
 [lints]
 workspace = true

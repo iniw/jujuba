@@ -146,27 +146,27 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-# A development build of the app diffs files all the time, and the diffs are several times slower without
-# optimizations.
-[profile.dev.package.jujuba-diff]
-opt-level = 2
-
-# Under debug assertions, jj-lib's snapshot of the working copy checks its result by walking the whole tree, which took
-# 1.7 s in a repository of 50,000 files, so jujuba's snapshot of a few changed files would be as slow as a full scan.
-[profile.dev.package.jj-lib]
-debug-assertions = false
-
-# Like the diffs, the semantic diff runs all the time in a development build of the app, and its search is many times
-# slower without optimizations.
-[profile.dev.package.jujuba-semantic]
-opt-level = 2
-
 # The cc crate gives the C objects of every grammar the same names, such as `e3b1d530bc9cf22b-parser.o`, so the debug
 # map of a linked binary can't tell the grammars' archives apart, and dsymutil warns about each symbol that it looks for
 # in the wrong archive. Without debug info, the objects stay out of the debug map. Only the C code of these crates loses
 # its debug info, because their Rust code holds nothing but constants.
 [profile.dev.package.dekobon-tree-sitter-groovy]
 debug = false
+
+# Under debug assertions, jj-lib's snapshot of the working copy checks its result by walking the whole tree, which took
+# 1.7 s in a repository of 50,000 files, so jujuba's snapshot of a few changed files would be as slow as a full scan.
+[profile.dev.package.jj-lib]
+debug-assertions = false
+
+# A development build of the app diffs files all the time, and the diffs are several times slower without
+# optimizations.
+[profile.dev.package.jujuba-diff]
+opt-level = 2
+
+# Like the diffs, the semantic diff runs all the time in a development build of the app, and its search is many times
+# slower without optimizations.
+[profile.dev.package.jujuba-semantic]
+opt-level = 2
 
 [profile.dev.package.konomanoasa-tree-sitter-gitignore]
 debug = false
@@ -195,10 +195,10 @@ debug = false
 [profile.dev.package.tree-sitter-gitattributes]
 debug = false
 
-[profile.dev.package.tree-sitter-go-template]
+[profile.dev.package.tree-sitter-go]
 debug = false
 
-[profile.dev.package.tree-sitter-go]
+[profile.dev.package.tree-sitter-go-template]
 debug = false
 
 [profile.dev.package.tree-sitter-gomod]

@@ -5,6 +5,10 @@ edition.workspace = true
 description = "The review tree of jujuba, the selection and the movements over it."
 publish.workspace = true
 
+[[bench]]
+harness = false
+name = "tree"
+
 [dependencies]
 itertools.workspace = true
 jujuba-model.workspace = true
@@ -13,10 +17,6 @@ strum.workspace = true
 [dev-dependencies]
 divan.workspace = true
 rstest.workspace = true
-
-[[bench]]
-name = "tree"
-harness = false
 
 [lints]
 workspace = true

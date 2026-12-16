@@ -5,6 +5,10 @@ edition.workspace = true
 description = "Reads the stack of commits under review from a jj repository, and watches the repository for changes."
 publish.workspace = true
 
+[[bench]]
+harness = false
+name = "repo"
+
 [dependencies]
 derive_more.workspace = true
 futures.workspace = true
@@ -33,10 +37,6 @@ jujuba-repo-fixture.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
-
-[[bench]]
-name = "repo"
-harness = false
 
 [lints]
 workspace = true
