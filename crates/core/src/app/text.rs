@@ -1,10 +1,15 @@
 //! The wording that the app's rows and messages share.
 
+use std::fmt;
+
 use jiff::{
     Span, Unit,
     fmt::friendly::{Designator, Spacing, SpanPrinter},
     tz::TimeZone,
 };
+use jujuba_model::Side;
+use jujuba_outline::LineKey;
+use jujuba_review::Anchor;
 
 /// `count` and `noun`, in the plural unless `count` is 1, such as `1 commit` or `2 commits`.
 pub fn plural(count: usize, noun: &str) -> String {
@@ -12,6 +17,50 @@ pub fn plural(count: usize, noun: &str) -> String {
         format!("1 {noun}")
     } else {
         format!("{count} {noun}s")
+    }
+}
+
+/// Formats a line or range of lines in document order, prefixed with `-` on the old side, such as `41`, `-10`,
+/// `41..45`, `-10..-12` or `-10..15`.
+pub fn line_range(first: LineKey, last: LineKey) -> impl fmt::Display {
+    LineRangeDisplay { first, last }
+}
+
+/// Formats the line or range of lines of `anchor` on `side`, such as `41`, `-10`, `41..45` or `-10..-12`.
+pub fn anchor_line_range(side: Side, anchor: &Anchor) -> impl fmt::Display {
+    line_range(
+        LineKey {
+            side,
+            number: anchor.range().start.line,
+        },
+        LineKey {
+            side,
+            number: anchor.last_line(),
+        },
+    )
+}
+
+struct LineRangeDisplay {
+    first: LineKey,
+    last: LineKey,
+}
+
+impl fmt::Display for LineRangeDisplay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sign = |side: Side| if side == Side::Old { "-" } else { "" };
+
+        if self.first == self.last {
+            write!(f, "{}{}", sign(self.first.side), self.first.number)
+        } else {
+            write!(
+                f,
+                "{}{}..{}{}",
+                sign(self.first.side),
+                self.first.number,
+                sign(self.last.side),
+                self.last.number
+            )
+        }
     }
 }
 

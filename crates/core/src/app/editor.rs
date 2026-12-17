@@ -12,7 +12,7 @@ use ratatui::style::Style;
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
-    app::{App, CHANGE_ID_LEN, Depth, Document, OverlayState, notice::Warning},
+    app::{App, CHANGE_ID_LEN, Depth, Document, OverlayState, notice::Warning, text::anchor_line_range},
     commits::{DescriptionModel, Entry, FileModel},
 };
 
@@ -20,7 +20,7 @@ use crate::{
 pub struct CommentEditor {
     pub textarea: TextArea<'static>,
 
-    /// What the comment is on, as the editor's header says it, such as `src/lib.rs:3-5`.
+    /// What the comment is on, as the editor's header says it, such as `src/lib.rs:3..5`.
     pub place: String,
 
     written: Written,
@@ -512,9 +512,9 @@ impl DescriptionModel {
     }
 }
 
-/// What a comment on `target` of `commits` is on, as the editor's header says it: the commits, such as `lwrpxmro` or
-/// `lwrpxmro..ypypqrst`, the description of a commit, a folder, a file, or the lines of a file, such as
-/// `src/lib.rs:3-5`.
+/// What a comment on `target` of `commits` is on, as the editor's header says it: the commits, such as `lwrp` or
+/// `lwrp..ypyp`, the description of a commit, a folder, a file, or the lines of a file, such as `src/lib.rs:3..5` or
+/// `src/lib.rs:-3..-5`.
 fn place(commits: &ChangeRange, targets: &CommentTargets) -> String {
     if targets.len() > 1 {
         return format!("{} locations", targets.len());
@@ -526,15 +526,7 @@ fn place(commits: &ChangeRange, targets: &CommentTargets) -> String {
         CommentTarget::Description { change, .. } => format!("description of {}", change_label(change)),
         CommentTarget::Directory(path) => format!("{path}/"),
         CommentTarget::File { path, .. } => path.to_string(),
-        CommentTarget::Text { path, anchor, .. } => {
-            let (first, last) = (anchor.range().start.line, anchor.last_line());
-
-            if first == last {
-                format!("{path}:{first}")
-            } else {
-                format!("{path}:{first}-{last}")
-            }
-        }
+        CommentTarget::Text { path, side, anchor, .. } => format!("{path}:{}", anchor_line_range(*side, anchor)),
     }
 }
 

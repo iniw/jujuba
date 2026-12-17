@@ -4,11 +4,14 @@ use std::{fmt::Write as _, ops::Range};
 
 use itertools::Itertools as _;
 use jujuba_diff::RowKind;
-use jujuba_model::{ChangeId, RepoPath, Side};
+use jujuba_model::{ChangeId, RepoPath};
 use jujuba_review::{Comment, CommentTarget};
 
 use crate::{
-    app::{App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchCommit, SearchMatch, SearchTarget, ShownComment},
+    app::{
+        App, CHANGE_ID_LEN, ListItem, ReviewTarget, SearchCommit, SearchMatch, SearchTarget, ShownComment,
+        text::anchor_line_range,
+    },
     commits::CommitModel,
 };
 
@@ -30,8 +33,8 @@ pub enum ListField {
     /// The `outdated` label on an outdated comment.
     Outdated,
 
-    /// Where the item lives (file name or `file:line`, folder, `"description"`, `"description of <id>"`, `"commit"`,
-    /// `"commits"`, `"path"`, `"folder"`, or `"{n} locations"`).
+    /// Where the item lives (file name, `file:line` or `file:first..last`, folder, `"description"`,
+    /// `"description of <id>"`, `"commit"`, `"commits"`, `"path"`, `"folder"`, or `"{n} locations"`).
     Place,
 
     /// The parent directory of a file in the unreviewed list.
@@ -275,9 +278,7 @@ pub fn comment_place(comment: &Comment) -> String {
         CommentTarget::Directory(key) => format!("{key}/"),
         CommentTarget::File { path, .. } => path.file_name().to_owned(),
         CommentTarget::Text { path, side, anchor, .. } => {
-            let sign = if *side == Side::Old { "-" } else { "" };
-
-            format!("{}:{sign}{}", path.file_name(), anchor.range().start.line)
+            format!("{}:{}", path.file_name(), anchor_line_range(*side, anchor))
         }
     }
 }
