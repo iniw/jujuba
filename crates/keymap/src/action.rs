@@ -94,7 +94,7 @@ pub enum Action {
 
     /// Opens the comment editor on a new comment on the selection, at its level. Multiple comments can be written on
     /// the same item.
-    #[strum(message = "Add")]
+    #[strum(message = "Create")]
     Comment,
 
     /// Opens the comment editor on the selected comment(s), one at a time: the selected comments of the comments list,
