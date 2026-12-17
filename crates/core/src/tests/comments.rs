@@ -8,10 +8,10 @@ use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     YankError,
-    app::{Focused, Info, Notice, Pane, PathStep, Warning},
+    app::{Focused, Info, Notice, Pane, Warning},
     view::panes::{DiffItem, FilesLine, PaneModel, RowSides, SideLine, StackLine},
 };
 

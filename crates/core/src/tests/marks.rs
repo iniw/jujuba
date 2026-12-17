@@ -7,12 +7,11 @@ use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Options, ReviewRange,
     app::{
-        Info, ListItem, Notice, PathStep, ReviewTarget, Warning, availability::Unavailability, lists::HunkRef,
-        notice::Emptied,
+        Info, ListItem, Notice, ReviewTarget, Warning, availability::Unavailability, lists::HunkRef, notice::Emptied,
     },
 };
 

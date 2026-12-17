@@ -8,9 +8,9 @@ use jujuba_review::{CommentTarget, Progress};
 use ratatui::layout::Position;
 use rstest::rstest;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
-    app::{Focused, Info, ListItem, Notice, Pane, PathStep, ReviewTarget, lists::HunkRef, notice::Emptied},
+    app::{Focused, Info, ListItem, Notice, Pane, ReviewTarget, lists::HunkRef, notice::Emptied},
     view::panes::PaneModel,
 };
 

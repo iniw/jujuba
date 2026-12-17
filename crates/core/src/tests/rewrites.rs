@@ -8,10 +8,10 @@ use jujuba_review::{CommentTarget, Progress};
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Event,
-    app::{Info, ListItem, Notice, PathStep, ReviewTarget, lists::HunkRef},
+    app::{Info, ListItem, Notice, ReviewTarget, lists::HunkRef},
     content::ShapeBody,
     view::panes::{DiffItem, PaneModel},
 };

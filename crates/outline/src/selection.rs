@@ -280,6 +280,11 @@ impl Selection {
         })
     }
 
+    /// Returns the number of selected nodes, in time proportional to the number of spans.
+    pub fn count(&self) -> usize {
+        self.ranges.iter().map(|span| (span.end - span.start) as usize).sum()
+    }
+
     /// Returns the selected nodes, level by level, and in document order within a level.
     ///
     /// # Panics
@@ -330,26 +335,38 @@ impl Selection {
     /// If the selection wasn't made in `tree`.
     pub fn runs_at<'t, H>(&self, tree: &'t Tree<H>, level: Level) -> impl Iterator<Item = [Node<'t, H>; 2]> {
         self.check(tree);
-        let mut runs = self
-            .ranges
-            .iter()
-            .map(|span| {
-                let first = tree.node_at(span.level, span.start).bounds_at(level);
-                let last = tree.node_at(span.level, span.end - 1).bounds_at(level);
+        let span_run = move |span: &Span| {
+            let first = tree.node_at(span.level, span.start).bounds_at(level);
+            let last = tree.node_at(span.level, span.end - 1).bounds_at(level);
 
-                first.start..last.end
-            })
-            .filter(|run| !run.is_empty())
-            .collect_vec();
-        // The ranges are in order within each level, but those of different levels can interleave.
-        runs.sort_unstable_by_key(|run| run.start);
+            first.start..last.end
+        };
 
-        runs.into_iter()
-            .coalesce(|run, next| match next.start <= run.end {
+        let runs = if self.ranges.len() <= 1 {
+            Either::Left(
+                self.ranges
+                    .first()
+                    .map(span_run)
+                    .filter(|run| !run.is_empty())
+                    .into_iter(),
+            )
+        } else {
+            let mut runs = self
+                .ranges
+                .iter()
+                .map(span_run)
+                .filter(|run| !run.is_empty())
+                .collect_vec();
+            // The ranges are in order within each level, but those of different levels can interleave.
+            runs.sort_unstable_by_key(|run| run.start);
+
+            Either::Right(runs.into_iter().coalesce(|run, next| match next.start <= run.end {
                 true => Ok(run.start..run.end.max(next.end)),
                 false => Err((run, next)),
-            })
-            .map(move |run| [tree.node_at(level, run.start), tree.node_at(level, run.end - 1)])
+            }))
+        };
+
+        runs.map(move |run| [tree.node_at(level, run.start), tree.node_at(level, run.end - 1)])
     }
 
     /// Moves the selection within `within`, which holds it, and returns what the movement did. `folds` gives the rows
@@ -570,7 +587,15 @@ impl Selection {
     ///
     /// If the selection wasn't made in `tree`.
     pub fn keys<H: Clone>(&self, tree: &Tree<H>) -> SelectionKeys<H> {
-        let ranges = match self.ranges.len() > 1 {
+        // A multi-entry span of hunkless files at `Level::Hunk` must carry its range so `found` can expand each file
+        // into its hunks when diffs arrive, rather than collapsing to `positioned(anchor, head)` and downgrading
+        // `level` or dropping trailing hunks.
+        let multi_entry_hunkless = self.level == Level::Hunk
+            && self
+                .ranges
+                .first()
+                .is_some_and(|span| span.level == Level::Entry && span.end - span.start > 1);
+        let ranges = match self.ranges.len() > 1 || multi_entry_hunkless {
             false => Vec::new(),
             true => self
                 .ranges
@@ -652,32 +677,80 @@ impl Selection {
         }
 
         let old_spans = old.map(|(old, selection)| (old, &selection.ranges));
-        let mut ranges = keys
-            .ranges
-            .iter()
-            .enumerate()
-            .map(|(index, [first, last])| {
-                let old_end = |end: fn(&Span) -> u32| {
-                    let (old, spans) = old_spans?;
-                    let span = spans.get(index)?;
+        let mut ranges = Vec::with_capacity(keys.ranges.len());
+        let mut unfound_entries = Vec::new();
 
-                    Some(
-                        Spot {
-                            level: span.level,
-                            index: end(span),
+        for (index, [first, last]) in keys.ranges.iter().enumerate() {
+            let old_end = |end: fn(&Span) -> u32| {
+                let (old, spans) = old_spans?;
+                let span = spans.get(index)?;
+
+                Some(
+                    Spot {
+                        level: span.level,
+                        index: end(span),
+                    }
+                    .node(old),
+                )
+            };
+            let (first, first_found) = tree.find_part(first, old_end(|span| span.start));
+            let (last, last_found) = tree.find_part(last, old_end(|span| span.end - 1));
+            // A range that starts with a folder holds the folder.
+            let [span] = Self::parts(first, last).ranges[..] else {
+                unreachable!("a range of parts has one span")
+            };
+
+            // A hunkless file restored at `Level::Entry` inside a hunk-level selection expands to its hunks once its
+            // diff arrives, keeping spans disjoint and `count()` equal to the selected hunks.
+            if keys.level == Level::Hunk && span.level == Level::Entry {
+                if !first_found && !last_found && span.end - span.start == 1 {
+                    unfound_entries.push(span.start);
+                } else {
+                    for entry in tree.nodes_in(Level::Entry, span.start..span.end) {
+                        let hunks = entry.bounds_at(Level::Hunk);
+
+                        if hunks.is_empty() {
+                            ranges.push(Span {
+                                level: Level::Entry,
+                                start: entry.index(),
+                                end: entry.index() + 1,
+                                folder: None,
+                            });
+                        } else {
+                            ranges.push(Span {
+                                level: Level::Hunk,
+                                start: hunks.start,
+                                end: hunks.end,
+                                folder: None,
+                            });
                         }
-                        .node(old),
-                    )
-                };
-                let (first, _) = tree.find_part(first, old_end(|span| span.start));
-                let (last, _) = tree.find_part(last, old_end(|span| span.end - 1));
-                // A range that starts with a folder holds the folder.
-                let [span] = Self::parts(first, last).ranges[..] else {
-                    unreachable!("a range of parts has one span")
-                };
-                span
-            })
-            .collect_vec();
+                    }
+                }
+            } else {
+                ranges.push(span);
+            }
+        }
+        for entry_index in unfound_entries {
+            let hunks = tree.node_at(Level::Entry, entry_index).bounds_at(Level::Hunk);
+            if hunks.is_empty() {
+                ranges.push(Span {
+                    level: Level::Entry,
+                    start: entry_index,
+                    end: entry_index + 1,
+                    folder: None,
+                });
+            } else if !ranges
+                .iter()
+                .any(|span| span.level == Level::Hunk && span.start < hunks.end && hunks.start < span.end)
+            {
+                ranges.push(Span {
+                    level: Level::Hunk,
+                    start: hunks.start,
+                    end: hunks.start + 1,
+                    folder: None,
+                });
+            }
+        }
         ranges.sort_unstable_by_key(|span| (span.level, span.start));
         ranges.dedup_by(|span, previous| {
             let joins = span.level == previous.level && span.start <= previous.end;
@@ -689,6 +762,11 @@ impl Selection {
             joins
         });
 
+        let (anchor, head) = match keys.level == Level::Hunk {
+            true => Self::expand_hunk_ends(tree, old, &ranges, anchor, head),
+            false => (anchor, head),
+        };
+
         let selection = Self {
             generation: tree.generation(),
             anchor: Position::of(anchor),
@@ -698,6 +776,74 @@ impl Selection {
         };
 
         (selection, restored)
+    }
+
+    /// Moves any `Level::Entry` endpoint of a restored `Level::Hunk` selection to the first or last selected hunk of
+    /// that entry once its diff arrives, matching the expanded `ranges` and preserving document order.
+    fn expand_hunk_ends<'t, H>(
+        tree: &'t Tree<H>,
+        old: Option<(&Tree<H>, &Self)>,
+        ranges: &[Span],
+        anchor: Part<'t, H>,
+        head: Part<'t, H>,
+    ) -> (Part<'t, H>, Part<'t, H>) {
+        let selected_hunks = |entry: Node<'t, H>| {
+            let hunks = entry.bounds_at(Level::Hunk);
+            if hunks.is_empty() {
+                return None;
+            }
+            let (mut start, mut end) = (u32::MAX, 0);
+            for span in ranges {
+                if span.level == Level::Hunk {
+                    let lo = span.start.max(hunks.start);
+                    let hi = span.end.min(hunks.end);
+                    if lo < hi {
+                        start = start.min(lo);
+                        end = end.max(hi);
+                    }
+                }
+            }
+
+            (start < end).then_some(start..end)
+        };
+        let anchor_first = match old {
+            Some((old, selection)) => selection.anchor(old).cmp_in_document(selection.head(old)).is_le(),
+            None => {
+                let entry_of = |part: Part<'_, H>| part.node().ancestor(Level::Entry).map(Node::index);
+                match (anchor.level(), head.level()) {
+                    (Level::Entry, level) if level > Level::Entry && entry_of(anchor) == entry_of(head) => {
+                        let start = selected_hunks(anchor.node()).map_or(0, |hunks| hunks.start);
+                        head.node()
+                            .ancestor(Level::Hunk)
+                            .is_none_or(|hunk| hunk.index() > start)
+                    }
+                    (level, Level::Entry) if level > Level::Entry && entry_of(anchor) == entry_of(head) => {
+                        let start = selected_hunks(head.node()).map_or(0, |hunks| hunks.start);
+                        anchor
+                            .node()
+                            .ancestor(Level::Hunk)
+                            .is_none_or(|hunk| hunk.index() == start)
+                    }
+                    _ => anchor.node().cmp_in_document(head.node()).is_le(),
+                }
+            }
+        };
+        let expand = |part: Part<'t, H>, trailing: bool| {
+            if part.level() != Level::Entry {
+                return part;
+            }
+            let Some(hunks) = selected_hunks(part.node()) else {
+                return part;
+            };
+            let index = match trailing {
+                true => hunks.end - 1,
+                false => hunks.start,
+            };
+
+            Part::Node(tree.node_at(Level::Hunk, index))
+        };
+
+        (expand(anchor, !anchor_first), expand(head, anchor_first))
     }
 }
 

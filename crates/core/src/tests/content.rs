@@ -9,10 +9,9 @@ use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Options, SizeLimits,
-    app::PathStep,
     commits::CommitModel,
     content::{ShapeBody, WholeReason},
     view::panes::{DiffItem, PaneModel, RowSides, Shown, SideLine},

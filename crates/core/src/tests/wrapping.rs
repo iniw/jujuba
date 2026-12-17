@@ -5,8 +5,8 @@ use jujuba_model::{LineNumber, Side};
 use jujuba_repo_fixture::TestRepo;
 use ratatui::style::Modifier;
 
-use super::{TestApp, support::*};
-use crate::app::{DiffScroll, Notice, PathStep, Warning, availability::Unavailability};
+use super::{PathStep, TestApp, support::*};
+use crate::app::{DiffScroll, Notice, Warning, availability::Unavailability};
 
 /// Split view wraps each side independently within its half, placing `↪` in each side's slot of the shared left gutter
 /// only while that side continues. `<space>w` toggles wrapping off/on, updating the Settings menu and gating diff-pane

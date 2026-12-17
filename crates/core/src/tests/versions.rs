@@ -10,12 +10,10 @@ use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Event, Options, ReviewRange,
-    app::{
-        EvolutionPlace, Focused, Info, Notice, Pane, PathStep, Warning, availability::Unavailability, notice::Emptied,
-    },
+    app::{EvolutionPlace, Focused, Info, Notice, Pane, Warning, availability::Unavailability, notice::Emptied},
     view::panes::PaneModel,
 };
 

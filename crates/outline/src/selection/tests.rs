@@ -1196,3 +1196,310 @@ fn a_range_within_entries_selects_their_hunks_from_one_end_to_the_other() {
     assert_eq!(all, range);
     assert_eq!(selection.level(), Level::Hunk);
 }
+
+/// When a hunk-level selection spans a hunkless file (either in the middle or at an endpoint) and a reload gives that
+/// file hunks, carrying the selection expands the former `Entry` span into its new `Hunk` spans so `ranges` stays
+/// disjoint and `count()` matches the selected hunks.
+#[test]
+fn carrying_a_mixed_hunk_selection_expands_hunkless_files_that_gained_hunks() {
+    let hunk = |key| Hunk { key, lines: &["+1"] };
+    let old = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[],
+            },
+            File {
+                path: "c.rs",
+                hunks: &[hunk("c1")],
+            },
+        ],
+    }]);
+    let new = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[hunk("b1"), hunk("b2")],
+            },
+            File {
+                path: "c.rs",
+                hunks: &[hunk("c1")],
+            },
+        ],
+    }]);
+
+    let all_entries = Selection::between(find(&old, "top › a.rs"), find(&old, "top › c.rs"));
+    let within = Within::Entries {
+        tree: &old,
+        entries: &all_entries,
+    };
+
+    // Case 1: hunkless `b.rs` in the middle between `a.rs` and `c.rs`.
+    let mut middle = Selection::first_in(within).expect("the entries have hunks");
+    middle.go(within, &Folds::default(), Movement::Next, true);
+    middle.go(within, &Folds::default(), Movement::Next, true);
+    assert_eq!(middle.count(), 3);
+
+    let (carried_middle, _) = middle.carry(&old, &new);
+    assert_eq!(carried_middle.count(), 4);
+    assert_eq!(
+        carried_middle.nodes(&new).map(describe).collect_vec(),
+        [
+            "top › a.rs › a1",
+            "top › b.rs › b1",
+            "top › b.rs › b2",
+            "top › c.rs › c1"
+        ]
+    );
+
+    // Case 2: hunkless `b.rs` at the anchor endpoint extending to `c.rs`.
+    let mut endpoint = Selection::first_in(within).expect("the entries have hunks");
+    endpoint.go(within, &Folds::default(), Movement::Next, false);
+    endpoint.go(within, &Folds::default(), Movement::Next, true);
+    assert_eq!(endpoint.count(), 2);
+
+    let (carried_endpoint, _) = endpoint.carry(&old, &new);
+    assert_eq!(carried_endpoint.count(), 3);
+    assert_eq!(
+        carried_endpoint.nodes(&new).map(describe).collect_vec(),
+        ["top › b.rs › b1", "top › b.rs › b2", "top › c.rs › c1"]
+    );
+    assert_eq!(describe(carried_endpoint.anchor(&new)), "top › b.rs › b1");
+    assert_eq!(describe(carried_endpoint.head(&new)), "top › c.rs › c1");
+}
+
+#[test]
+fn carrying_all_hunkless_multi_entry_selection_keeps_hunk_level_and_all_hunks() {
+    let hunk = |key| Hunk { key, lines: &["+1"] };
+    let old = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[],
+            },
+        ],
+    }]);
+    let half = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1"), hunk("a2")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[],
+            },
+        ],
+    }]);
+    let full = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1"), hunk("a2")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[hunk("b1"), hunk("b2")],
+            },
+        ],
+    }]);
+
+    let all_entries = Selection::between(find(&old, "top › a.rs"), find(&old, "top › b.rs"));
+    let within = Within::Entries {
+        tree: &old,
+        entries: &all_entries,
+    };
+    let mut selection = Selection::first_in(within).expect("the entries have hunks");
+    selection.go(within, &Folds::default(), Movement::Next, true);
+    assert_eq!(selection.level(), Level::Hunk);
+    assert_eq!(selection.count(), 2);
+
+    // Staggered arrival: `a.rs` diffs first, then `b.rs`.
+    let (carried_half, _) = selection.carry(&old, &half);
+    assert_eq!(carried_half.level(), Level::Hunk);
+    assert_eq!(carried_half.count(), 3);
+    assert_eq!(describe(carried_half.anchor(&half)), "top › a.rs › a1");
+    assert_eq!(describe(carried_half.head(&half)), "top › b.rs");
+
+    let (carried_staggered, _) = carried_half.carry(&half, &full);
+    assert_eq!(carried_staggered.level(), Level::Hunk);
+    assert_eq!(carried_staggered.count(), 4);
+    assert_eq!(describe(carried_staggered.anchor(&full)), "top › a.rs › a1");
+    assert_eq!(describe(carried_staggered.head(&full)), "top › b.rs › b2");
+
+    // Simultaneous arrival: both files diff in the same tree rebuild.
+    let (carried_full, _) = selection.carry(&old, &full);
+    assert_eq!(carried_full.level(), Level::Hunk);
+    assert_eq!(carried_full.count(), 4);
+    assert_eq!(describe(carried_full.anchor(&full)), "top › a.rs › a1");
+    assert_eq!(describe(carried_full.head(&full)), "top › b.rs › b2");
+}
+
+#[test]
+fn expanding_trailing_hunkless_endpoint_moves_end_to_last_hunk() {
+    let hunk = |key| Hunk { key, lines: &["+1"] };
+    let old = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[],
+            },
+        ],
+    }]);
+    let new = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "a.rs",
+                hunks: &[hunk("a1")],
+            },
+            File {
+                path: "b.rs",
+                hunks: &[hunk("b1"), hunk("b2")],
+            },
+        ],
+    }]);
+    let without_a = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[File {
+            path: "b.rs",
+            hunks: &[hunk("b1"), hunk("b2")],
+        }],
+    }]);
+
+    let old_entries = Selection::between(find(&old, "top › a.rs"), find(&old, "top › b.rs"));
+    let old_within = Within::Entries {
+        tree: &old,
+        entries: &old_entries,
+    };
+
+    // Forward selection: `a1` .. hunkless `b.rs`.
+    let mut forward = Selection::first_in(old_within).expect("the entries have hunks");
+    forward.go(old_within, &Folds::default(), Movement::Next, true);
+
+    let (mut carried, _) = forward.carry(&old, &new);
+    assert_eq!(carried.count(), 3);
+    assert_eq!(describe(carried.anchor(&new)), "top › a.rs › a1");
+    assert_eq!(describe(carried.head(&new)), "top › b.rs › b2");
+
+    let new_entries = Selection::between(find(&new, "top › a.rs"), find(&new, "top › b.rs"));
+    let new_within = Within::Entries {
+        tree: &new,
+        entries: &new_entries,
+    };
+    let mut shrunk = carried.clone();
+    shrunk.go(new_within, &Folds::default(), Movement::Previous, true);
+    assert_eq!(describe(shrunk.head(&new)), "top › b.rs › b1");
+    assert_eq!(shrunk.count(), 2);
+
+    carried.go(new_within, &Folds::default(), Movement::Child, false);
+    assert_eq!(carried.at(&new, Level::Hunk).count(), 3);
+
+    // Removing `a.rs` while `b.rs` gains hunks keeps `ends()` spanning `b1..=b2` for both `carry` and `restore`.
+    let (carried_without_a, _) = forward.carry(&old, &without_a);
+    assert_eq!(carried_without_a.count(), 2);
+    assert_eq!(
+        carried_without_a.ends(&without_a).0.id(),
+        find(&without_a, "top › b.rs › b1").id()
+    );
+    assert_eq!(
+        carried_without_a.ends(&without_a).1.id(),
+        find(&without_a, "top › b.rs › b2").id()
+    );
+
+    let (restored_without_a, _) = Selection::restore(&without_a, &forward.keys(&old));
+    assert_eq!(restored_without_a.count(), 2);
+    assert_eq!(describe(restored_without_a.ends(&without_a).0), "top › b.rs › b1");
+    assert_eq!(describe(restored_without_a.ends(&without_a).1), "top › b.rs › b2");
+
+    // Backward selection: hunkless `b.rs` .. `a1`.
+    let mut backward = Selection::first_in(old_within).expect("the entries have hunks");
+    backward.go(old_within, &Folds::default(), Movement::Next, false);
+    backward.go(old_within, &Folds::default(), Movement::Previous, true);
+
+    let (carried_back, _) = backward.carry(&old, &new);
+    assert_eq!(carried_back.count(), 3);
+    assert_eq!(describe(carried_back.anchor(&new)), "top › b.rs › b2");
+    assert_eq!(describe(carried_back.head(&new)), "top › a.rs › a1");
+
+    let (carried_back_without_a, _) = backward.carry(&old, &without_a);
+    assert_eq!(carried_back_without_a.count(), 2);
+    assert_eq!(describe(carried_back_without_a.anchor(&without_a)), "top › b.rs › b2");
+    assert_eq!(describe(carried_back_without_a.head(&without_a)), "top › b.rs › b1");
+}
+
+#[test]
+fn removing_hunkless_endpoint_does_not_expand_partially_selected_neighbor() {
+    let hunk = |key| Hunk { key, lines: &["+1"] };
+    let old = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[
+            File {
+                path: "b.rs",
+                hunks: &[],
+            },
+            File {
+                path: "c.rs",
+                hunks: &[hunk("c1"), hunk("c2")],
+            },
+        ],
+    }]);
+    let new = build(&[Commit {
+        id: "top",
+        description_lines: 0,
+        files: &[File {
+            path: "c.rs",
+            hunks: &[hunk("c1"), hunk("c2")],
+        }],
+    }]);
+
+    let entries = Selection::between(find(&old, "top › b.rs"), find(&old, "top › c.rs"));
+    let within = Within::Entries {
+        tree: &old,
+        entries: &entries,
+    };
+    let mut selection = Selection::first_in(within).expect("the entries have hunks");
+    selection.go(within, &Folds::default(), Movement::Next, true);
+    assert_eq!(selection.count(), 2);
+
+    let (carried, _) = selection.carry(&old, &new);
+    assert_eq!(carried.count(), 1);
+    assert_eq!(describe(carried.anchor(&new)), "top › c.rs › c1");
+    assert_eq!(describe(carried.head(&new)), "top › c.rs › c1");
+
+    let (restored, _) = Selection::restore(&new, &selection.keys(&old));
+    assert_eq!(restored.count(), 1);
+    assert_eq!(describe(restored.anchor(&new)), "top › c.rs › c1");
+    assert_eq!(describe(restored.head(&new)), "top › c.rs › c1");
+}

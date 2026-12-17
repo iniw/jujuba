@@ -7,10 +7,10 @@ use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Event, Options, ReviewRange,
-    app::{Focused, Notice, Pane, PathStep},
+    app::{Focused, Notice, Pane},
 };
 
 #[tokio::test(flavor = "multi_thread")]

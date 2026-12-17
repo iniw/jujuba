@@ -6,7 +6,7 @@
 //!
 //! [`draw`] projects [`App`] through its domain projections ([`PanelList`](crate::app::PanelList),
 //! [`ShownComment`](crate::app::ShownComment), [`SearchProgress`](crate::app::SearchProgress),
-//! [`SelectionPath`](crate::app::selection::SelectionPath)) and lazy viewport [`panes`]. The view
+//! [`SelectionScope`](crate::app::SelectionScope)) and lazy viewport [`panes`]. The view
 //! decides layout, glyphs, styles, labels and column widths. It derives nothing that actions depend on. State that only
 //! affects rendering, such as [`Hold`], [`SideScrolls`] and cached list column widths, lives in [`ViewState`]. Nothing
 //! in [`crate::app`] depends on this module; [`crate::Session`] mediates the handoff between them.

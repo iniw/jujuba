@@ -29,58 +29,142 @@
 use std::{borrow::Cow, mem, ops::RangeInclusive};
 
 use itertools::{Either, Itertools as _};
-use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_model::{ChangeId, HunkId, RepoPath};
 use jujuba_outline::{
-    EntryKey, Folder, Folds, Key, Level, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree, Within,
+    EntryKey, Folder, Folds, Key, Level, LineKey, Moved, Movement, Node, Part, PartId, SelectionKeys, Step, Tree,
+    Within,
 };
 use jujuba_repo::{EntryId, Parent};
 use jujuba_review::ChangeRange;
 
 use crate::{
-    app::{App, Document, DocumentKey, Loading, document::Window, documents::ListedDocument, stack::StackModel},
+    app::{
+        App, Document, DocumentKey, EvolutionPlace, Loading, document::Window, documents::ListedDocument,
+        stack::StackModel,
+    },
     commits::{CombinedFile, DiffState, HunkCommits},
 };
 
-/// The path from a commit of the document down to a node or a folder.
+/// The nested chain of active scopes from the selected commits down to the focused level, including any listed
+/// evolution version, as the statusline shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SelectionPath {
-    /// The commit, or the newest commit of a range of several commits, whose combined diff the panes show.
-    pub commit: Option<CommitStep>,
+pub struct SelectionScope {
+    /// The selected commit or range of commits.
+    pub commits: Option<CommitsScope>,
 
-    /// The steps inside the commit down to the target node or folder.
-    pub steps: Vec<PathStep>,
+    /// The evolution version of the single selected commit, when viewing an interdiff whose evolution has been listed.
+    pub version: Option<EvolutionPlace>,
+
+    /// The entries selected in the files pane, when the focus is in the files or diff pane.
+    pub files: Option<EntriesScope>,
+
+    /// The selection in the diff pane, when the focus is in the diff pane.
+    pub diff: Option<DiffScope>,
 }
 
-/// The commit step at the start of a [`SelectionPath`].
+/// The commit or range of commits selected in the stack pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitsScope {
+    One(CommitStep),
+
+    /// A range of two or more commits, from `oldest` to `newest`.
+    Range {
+        oldest: CommitStep,
+        newest: CommitStep,
+        count: usize,
+    },
+}
+
+/// Two or more entries, optionally including the commit's description.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntryCounts {
+    pub has_description: bool,
+    pub files: usize,
+}
+
+/// One or more entries selected in the files pane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntriesScope {
+    Description,
+    File(RepoPath),
+
+    /// A single folder selected in the files pane.
+    Folder(RepoPath),
+
+    Multiple(EntryCounts),
+}
+
+/// A single entry (a commit's description or one file).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryScope {
+    Description,
+    File(RepoPath),
+}
+
+/// What the diff pane selects within the files pane's entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiffScope {
+    /// A selection inside a single entry.
+    Single {
+        entry: EntryScope,
+
+        /// The selected hunk(s), or `None` when the entry has no hunks yet (such as a pending or failed diff) and
+        /// stands as one itself.
+        hunks: Option<HunkRange>,
+
+        /// The selected line(s), when focused at the line or token level.
+        lines: Option<LineRange>,
+
+        /// The selected token(s), when focused at the token level on tokenized lines.
+        tokens: Option<TokenRange>,
+    },
+
+    /// A selection spanning multiple entries.
+    CrossEntry {
+        entries: EntryCounts,
+        level: CrossEntryLevel,
+        count: usize,
+    },
+}
+
+/// The range of hunks selected within one entry (`first <= last`, 0-based indices of `count` total hunks).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HunkRange {
+    pub first: usize,
+    pub last: usize,
+    pub count: usize,
+}
+
+/// The first and last lines selected, in document order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineRange {
+    pub first: LineKey,
+    pub last: LineKey,
+}
+
+/// The token(s) selected at the token level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenRange {
+    /// Tokens on a single line (`first <= last`, 0-based indices).
+    WithinLine { first: usize, last: usize },
+
+    /// Tokens spanning multiple lines.
+    AcrossLines { count: usize },
+}
+
+/// The focused level of a diff selection that spans multiple entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrossEntryLevel {
+    Hunk,
+    Line,
+    Token,
+}
+
+/// A commit with its change ID and shortest unique prefix length.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitStep {
     pub id: ChangeId,
     pub prefix_len: usize,
-}
-
-/// A step inside a commit along a [`SelectionPath`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PathStep {
-    Description,
-    File(RepoPath),
-
-    /// The folder of the directory at this path.
-    Folder(RepoPath),
-
-    /// The hunk at `index` of the `count` hunks of its entry.
-    Hunk {
-        index: usize,
-        count: usize,
-    },
-
-    /// The line numbered `number` on `side` of a file's diff, or among the lines of a description.
-    Line {
-        side: Side,
-        number: LineNumber,
-    },
-
-    /// The token at this index of its line.
-    Token(usize),
 }
 
 /// The one selection.
@@ -606,51 +690,77 @@ impl App {
         }
     }
 
-    /// The path from the commit down to the head of the selection.
-    pub fn head_path(&self) -> SelectionPath {
-        self.path_to(self.head_part())
+    /// The nested chain of active scopes from the selected commits down to the focused level, including any listed
+    /// evolution version, in O(1) time for single-span selections (and proportional to the spans or covered entries in
+    /// lowered mixed-entry selections).
+    pub fn selection_scope(&self) -> SelectionScope {
+        let Some(range) = self.selection.commits() else {
+            return SelectionScope::default();
+        };
+
+        let Some(stack) = &self.stack else {
+            return SelectionScope::default();
+        };
+
+        let indices = range.indices(stack);
+        let commit_step = |index: usize| CommitStep {
+            id: stack.change(index).clone(),
+            prefix_len: self
+                .stack_document
+                .commits
+                .get(index)
+                .map_or(0, |commit| commit.details.change_id_prefix_len),
+        };
+
+        let commits = if indices.start() == indices.end() {
+            CommitsScope::One(commit_step(*indices.start()))
+        } else {
+            CommitsScope::Range {
+                oldest: commit_step(*indices.end()),
+                newest: commit_step(*indices.start()),
+                count: indices.end() - indices.start() + 1,
+            }
+        };
+
+        let version = self
+            .shown_evolution_place()
+            .filter(|place| !matches!(place, EvolutionPlace::Unlisted));
+
+        let (files, diff) = match self.selection.depth() {
+            Depth::Stack => (None, None),
+            Depth::Files | Depth::Diff => self.inner_selection_scope(),
+        };
+
+        SelectionScope {
+            commits: Some(commits),
+            version,
+            files,
+            diff,
+        }
     }
 
-    /// The path from the commit down to `part`. A folder comes after its commit, in place of its entries.
-    pub fn path_to(&self, part: Part<'_, HunkId>) -> SelectionPath {
-        let (end, folder) = match part {
-            Part::Node(node) => (node, None),
-            Part::Folder(folder) => (folder.first().parent().unwrap_or(folder.first()), Some(folder)),
+    /// The files and diff scopes inside the selected commits, once their document has found them.
+    fn inner_selection_scope(&self) -> (Option<EntriesScope>, Option<DiffScope>) {
+        let Some(scope) = self.scope(&self.selection) else {
+            return (None, None);
         };
-        let mut commit = None;
-        let mut steps = Vec::new();
 
-        for node in end.path() {
-            match node.key() {
-                // The root holds the commits, and is never selected.
-                Key::Root => {}
-                Key::Commit(id) => {
-                    commit = Some(CommitStep {
-                        id: id.clone(),
-                        prefix_len: self
-                            .stack_commit(id)
-                            .map_or(0, |commit| commit.details.change_id_prefix_len),
-                    });
-                }
-                Key::Entry(EntryKey::Description(_)) => steps.push(PathStep::Description),
-                Key::Entry(EntryKey::File(path)) => steps.push(PathStep::File(path.clone())),
-                Key::Hunk(_) => steps.push(PathStep::Hunk {
-                    index: node.index_in_parent(),
-                    count: node.parent().map_or(0, |entry| entry.children().len()),
-                }),
-                Key::Line(line) => steps.push(PathStep::Line {
-                    side: line.side,
-                    number: line.number,
-                }),
-                Key::Token(index) => steps.push(PathStep::Token(index)),
-            }
+        let tree = &scope.document.tree;
+        let Some(entries) = self.selection.entries().filter(|entries| entries.is_in(tree)) else {
+            return (None, None);
+        };
+
+        let files = entries_scope(entries, tree);
+
+        if self.selection.depth() != Depth::Diff {
+            return (files, None);
         }
 
-        if let Some(folder) = folder {
-            steps.push(PathStep::Folder(folder.key().clone()));
-        }
+        let Some(nodes) = self.selection.nodes().filter(|nodes| nodes.is_in(tree)) else {
+            return (files, None);
+        };
 
-        SelectionPath { commit, steps }
+        (files, diff_scope(nodes, tree))
     }
 
     /// The position of the selection, which every pane keeps in view: the head of its deepest found part, in the
@@ -1401,4 +1511,144 @@ fn entry(part: Part<'_, HunkId>) -> Part<'_, HunkId> {
 /// are.
 fn holds(entries: &jujuba_outline::Selection, nodes: &jujuba_outline::Selection, tree: &Tree<HunkId>) -> bool {
     entries.is_in(tree) && nodes.is_in(tree) && entries.covers(nodes.anchor(tree)) && entries.covers(nodes.head(tree))
+}
+
+/// The entries covered by the files-pane `selection` in `tree`, as an [`EntriesScope`], in time proportional to the
+/// number of runs.
+fn entries_scope(selection: &jujuba_outline::Selection, tree: &Tree<HunkId>) -> Option<EntriesScope> {
+    if let (Part::Folder(anchor), Part::Folder(head)) = (selection.anchor_part(tree), selection.head_part(tree))
+        && anchor == head
+    {
+        return Some(EntriesScope::Folder(head.key().clone()));
+    }
+
+    let mut total = 0usize;
+    let mut has_description = false;
+    let mut first_entry = None;
+
+    for [first, last] in selection.runs_at(tree, Level::Entry) {
+        if first_entry.is_none() {
+            first_entry = Some(first);
+        }
+
+        // A commit's description is always its first entry, so it can only appear at the start of a run.
+        if matches!(first.key(), Key::Entry(EntryKey::Description(_))) {
+            has_description = true;
+        }
+
+        total += last.index_in_parent() - first.index_in_parent() + 1;
+    }
+
+    let first = first_entry?;
+
+    if total == 1 {
+        return match first.key() {
+            Key::Entry(EntryKey::Description(_)) => Some(EntriesScope::Description),
+            Key::Entry(EntryKey::File(path)) => Some(EntriesScope::File(path.clone())),
+            _ => None,
+        };
+    }
+
+    Some(EntriesScope::Multiple(EntryCounts {
+        has_description,
+        files: total - usize::from(has_description),
+    }))
+}
+
+/// The diff-pane scope of `nodes` in `tree`.
+fn diff_scope(nodes: &jujuba_outline::Selection, tree: &Tree<HunkId>) -> Option<DiffScope> {
+    let (first, last) = nodes.ends(tree);
+
+    // Resolve each end's line once first so token-level endpoints don't repeat the line binary search for hunk/entry,
+    // and skip the second lookup when both ends are the same node.
+    let first_line = first.ancestor(Level::Line);
+    let first_up = first_line.unwrap_or(first);
+    let first_hunk = first_up.ancestor(Level::Hunk);
+    let first_entry = first_hunk.unwrap_or(first_up).ancestor(Level::Entry)?;
+
+    let (last_line, last_hunk, last_entry) = if first.id() == last.id() {
+        (first_line, first_hunk, first_entry)
+    } else {
+        let last_line = last.ancestor(Level::Line);
+        let last_up = last_line.unwrap_or(last);
+        let last_hunk = last_up.ancestor(Level::Hunk);
+        let last_entry = last_hunk.unwrap_or(last_up).ancestor(Level::Entry)?;
+
+        (last_line, last_hunk, last_entry)
+    };
+
+    if first_entry.id() != last_entry.id() {
+        let has_description = matches!(first_entry.key(), Key::Entry(EntryKey::Description(_)));
+        let total = last_entry.index_in_parent() - first_entry.index_in_parent() + 1;
+        let entries = EntryCounts {
+            has_description,
+            files: total - usize::from(has_description),
+        };
+
+        let effective = nodes.level().min(first.level()).min(last.level());
+        let (level, count) = match effective {
+            Level::Token => (CrossEntryLevel::Token, nodes.count()),
+            Level::Line => (CrossEntryLevel::Line, nodes.count()),
+            Level::Hunk => (CrossEntryLevel::Hunk, nodes.count()),
+            _ => (
+                CrossEntryLevel::Hunk,
+                if nodes.level() < Level::Hunk {
+                    // A mixed hunkless + multi-hunk selection lowered via `l` selects whole entries.
+                    nodes.nodes(tree).map(|entry| entry.children().len().max(1)).sum()
+                } else {
+                    nodes.count()
+                },
+            ),
+        };
+
+        return Some(DiffScope::CrossEntry { entries, level, count });
+    }
+
+    let entry = match first_entry.key() {
+        Key::Entry(EntryKey::Description(_)) => EntryScope::Description,
+        Key::Entry(EntryKey::File(path)) => EntryScope::File(path.clone()),
+        _ => return None,
+    };
+
+    // A file without hunks stands as one hunk at the hunk level, so its node is at the entry level.
+    let hunks = first_hunk.zip(last_hunk).map(|(first_hunk, last_hunk)| HunkRange {
+        first: first_hunk.index_in_parent(),
+        last: last_hunk.index_in_parent(),
+        count: first_entry.children().len(),
+    });
+
+    let (lines, tokens) = match first_line.zip(last_line) {
+        Some((first_line, last_line)) => match (first_line.key(), last_line.key()) {
+            (Key::Line(first_key), Key::Line(last_key)) => {
+                let lines = LineRange {
+                    first: first_key,
+                    last: last_key,
+                };
+                let tokens =
+                    if nodes.level() == Level::Token && first.level() == Level::Token && last.level() == Level::Token {
+                        if first_line.id() == last_line.id() {
+                            Some(TokenRange::WithinLine {
+                                first: first.index_in_parent(),
+                                last: last.index_in_parent(),
+                            })
+                        } else {
+                            Some(TokenRange::AcrossLines { count: nodes.count() })
+                        }
+                    } else {
+                        None
+                    };
+
+                (Some(lines), tokens)
+            }
+            _ => (None, None),
+        },
+        None => (None, None),
+    };
+
+    Some(DiffScope::Single {
+        entry,
+        hunks,
+        lines,
+        tokens,
+    })
 }

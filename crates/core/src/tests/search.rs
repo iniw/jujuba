@@ -8,9 +8,9 @@ use jujuba_repo_fixture::TestRepo;
 use ratatui::style::Style;
 use rstest::rstest;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
-    app::{Focused, Info, Notice, Pane, PathStep, SearchTarget},
+    app::{Focused, Info, Notice, Pane, SearchTarget},
     view::MATCH_BACKGROUND,
 };
 

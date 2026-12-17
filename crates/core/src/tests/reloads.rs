@@ -12,10 +12,10 @@ use jujuba_review::Progress;
 use ratatui::style::{Color, Style};
 use rstest::rstest;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Event,
-    app::{Info, Notice, PathStep},
+    app::{Info, Notice},
     view::panes::PaneModel,
 };
 

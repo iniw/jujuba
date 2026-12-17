@@ -7,8 +7,8 @@ use jujuba_model::RepoPath;
 use jujuba_repo_fixture::TestRepo;
 use rstest::rstest;
 
-use super::{TIMEOUT, TestApp, split_keys, support::*};
-use crate::{Event, app::PathStep, view::panes::DiffBody};
+use super::{PathStep, TIMEOUT, TestApp, split_keys, support::*};
+use crate::{Event, view::panes::DiffBody};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn startup_selects_the_first_unreviewed_description_before_its_files_are_diffed() {

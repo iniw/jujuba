@@ -8,9 +8,9 @@ use jujuba_review::{CommentTarget, Progress};
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
-    app::{Focused, Info, Notice, Pane, PathStep, Warning},
+    app::{Focused, Info, Notice, Pane, Warning},
     content::ShapeBody,
 };
 

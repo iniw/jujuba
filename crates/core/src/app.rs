@@ -4,7 +4,7 @@
 //!
 //! [`App`] owns all application state and derived domain data. Every user action operates on that data rather than on
 //! widgets or rendered text. Domain projections ([`PanelList`], [`ShownComment`], [`SearchProgress`],
-//! [`selection::SelectionPath`]) and lazy viewport pane projections in [`crate::view::panes`] give [`crate::view::draw`]
+//! [`SelectionScope`]) and lazy viewport pane projections in [`crate::view::panes`] give [`crate::view::draw`]
 //! and tests the same data-only interface without deriving anything that actions depend on. State that only affects
 //! rendering lives in [`crate::view::ViewState`]. Nothing in this module depends on [`crate::view`];
 //! [`crate::Session`] is the only layer that connects the two.
@@ -117,7 +117,10 @@ pub use self::{
         SearchPattern, SearchProgress, SearchPrompt, SearchRequest, SearchResults, SearchTarget, Source, TextMatch,
         fuzzy_pattern,
     },
-    selection::{CommitRange, Depth, Inside, Keys, Nodes, PathStep, SavedSelection, Selection},
+    selection::{
+        CommitRange, CommitsScope, CrossEntryLevel, Depth, DiffScope, EntriesScope, EntryCounts, EntryScope, HunkRange,
+        Inside, Keys, LineRange, Nodes, SavedSelection, Selection, SelectionScope, TokenRange,
+    },
     syntax::{
         CHUNK_ROWS, ChunkKey, ChunkRef, ChunkSpans, FileKey, FileTrees, HighlightRequest, NoSemantic, ParseRequest,
         PlainReason, SemanticRequest, SemanticStatus,
@@ -828,11 +831,6 @@ impl App {
     /// The commits of the stack under review, newest first.
     pub fn commits(&self) -> &[CommitModel] {
         &self.stack_document.commits
-    }
-
-    /// The commit of the stack whose change is `change`, if the stack has it.
-    pub fn stack_commit(&self, change: &ChangeId) -> Option<&CommitModel> {
-        self.stack_document.commits.get(self.stack.as_ref()?.index_of(change)?)
     }
 
     /// The range under review as the stack pane's header names it, with its revsets highlighted.

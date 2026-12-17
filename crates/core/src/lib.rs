@@ -62,7 +62,7 @@
 //! Finally, [`Session`] wires [`App`], [`runtime::Runtime`] and the terminal together so the binary and the test
 //! harness (`TestApp`) drive the exact same loop. That data boundary between [`app`] and [`view`] also splits the test
 //! suite cleanly. Behaviour tests drive `TestApp` and assert on the same domain projections that [`view`] renders
-//! (`PanelList`, `ShownComment`, `SearchProgress`, `SelectionPath`, `Selection`), while appearance tests snapshot rendered
+//! (`PanelList`, `ShownComment`, `SearchProgress`, `SelectionScope`, `Selection`), while appearance tests snapshot rendered
 //! frames or inspect cell styles, so visual changes update snapshots without breaking behaviour tests (see `tests`).
 
 use std::{collections::VecDeque, ops::ControlFlow, path::PathBuf};

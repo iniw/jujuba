@@ -8,9 +8,9 @@ use jujuba_review::Progress;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
-    app::{Focused, Info, Notice, Pane, PathStep, notice::Emptied},
+    app::{Focused, Info, Notice, Pane, notice::Emptied},
     commits::FileStatus,
     view::panes::{PaneModel, Shown},
 };

@@ -9,9 +9,9 @@ use jujuba_review::Progress;
 use ratatui::style::Style;
 use rstest::rstest;
 
-use super::{SelectionState, TestApp, split_keys, support::*};
+use super::{PathStep, SelectionState, TestApp, split_keys, support::*};
 use crate::{
-    app::{Focused, Info, Notice, Pane, PathStep},
+    app::{Focused, Info, Notice, Pane},
     commits::CommitModel,
     content::{HunkLineCounts, ShapeBody},
     view::panes::{DiffItem, FilesLine, PaneModel, RowSides, Shown, SideLine},

@@ -8,10 +8,9 @@ use jujuba_review::CommentTarget;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{TestApp, support::*};
+use super::{PathStep, TestApp, support::*};
 use crate::{
     Event,
-    app::PathStep,
     view::panes::{DiffItem, PaneModel, RowSides, SideLine},
 };
 

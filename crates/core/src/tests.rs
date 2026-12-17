@@ -6,7 +6,7 @@
 //! [`crate::view`].
 //!
 //! Behaviour tests drive [`TestApp`] with keys, mouse events or repository changes, asserting on the same domain
-//! projections that [`crate::view`] renders: [`TestApp::head_path`], [`TestApp::focused`], [`TestApp::is_extending`],
+//! projections that [`crate::view`] renders: [`TestApp::selection_scope`], [`TestApp::focused`], [`TestApp::is_extending`],
 //! [`TestApp::version`], [`TestApp::comments`], [`TestApp::search`], [`TestApp::list`], [`TestApp::notice`],
 //! [`TestApp::review_progress`], [`TestApp::commit_progress`], [`TestApp::file_progress`],
 //! [`TestApp::folder_progress`], [`TestApp::diff_shows_file`] and [`TestApp::state`]. View pane projections
@@ -46,8 +46,8 @@ use std::{
 use crate::{
     Clock, EditorError, Event, Options, ReviewRange, Session, Shutdown, SizeLimits, TextEditRequest, YankError,
     app::{
-        App, EvolutionPlace, Focused, Notice, PanelList, SearchProgress, SearchTarget, ShownComment,
-        selection::SelectionPath,
+        App, EvolutionPlace, Focused, Notice, PanelList, SearchProgress, SearchTarget, SelectionScope, ShownComment,
+        selection::CommitStep,
     },
     view::{
         POSITION_BACKGROUND, SELECTION_BACKGROUND,
@@ -59,8 +59,8 @@ use crossterm::event::{
 };
 use futures::FutureExt as _;
 use itertools::Itertools as _;
-use jujuba_model::ChangeId;
-use jujuba_outline::Level;
+use jujuba_model::{ChangeId, HunkId, LineNumber, RepoPath, Side};
+use jujuba_outline::{EntryKey, Key, Level, Part};
 use jujuba_review::Progress;
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Style};
 use tempfile::TempDir;
@@ -378,7 +378,14 @@ impl TestApp {
 
     /// The path from the commit down to the head of the selection.
     pub fn head_path(&self) -> SelectionPath {
-        self.state().head_path()
+        let state = self.state();
+
+        path_to(state, state.head_part())
+    }
+
+    /// The nested chain of active scopes from the selected commits down to the focused level.
+    pub fn selection_scope(&self) -> SelectionScope {
+        self.state().selection_scope()
     }
 
     /// The path from the commit down to the anchor of the selection.
@@ -390,14 +397,14 @@ impl TestApp {
             None => state.head_part(),
         };
 
-        state.path_to(anchor)
+        path_to(state, anchor)
     }
 
     /// The path from the commit down to the position kept in view across panes.
     pub fn position_path(&self) -> SelectionPath {
         let state = self.state();
 
-        state.path_to(state.position())
+        path_to(state, state.position())
     }
 
     /// Semantic snapshot of focus, extend state, level, commit range, version, and selection paths for reversibility
@@ -812,7 +819,7 @@ impl TestApp {
     /// Draws a frame and returns the rendered [`Screen`].
     ///
     /// Intended for appearance snapshots (as in the `snapshots` submodule); behaviour assertions belong on domain
-    /// accessors such as [`head_path`](Self::head_path) and [`state`](Self::state) (see the [module docs](self)).
+    /// accessors such as [`selection_scope`](Self::selection_scope), [`head_path`](Self::head_path) and [`state`](Self::state) (see the [module docs](self)).
     pub fn screen(&mut self) -> Screen {
         self.draw();
 
@@ -835,6 +842,11 @@ impl TestApp {
         }
 
         Screen(text)
+    }
+
+    /// Draws a frame and returns the trimmed text of the statusline row.
+    pub fn statusline(&mut self) -> String {
+        self.screen().0.lines().last().unwrap_or_default().trim().to_owned()
     }
 
     /// Draws a frame and returns the symbol and the style of each cell of the screen, by row.
@@ -1068,6 +1080,82 @@ impl crate::Host<TestBackend> for Host {
 
         Ok(())
     }
+}
+
+/// The path from a commit of the document down to a node or a folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelectionPath {
+    /// The commit, or the newest commit of a range of several commits, whose combined diff the panes show.
+    pub commit: Option<CommitStep>,
+
+    /// The steps inside the commit down to the target node or folder.
+    pub steps: Vec<PathStep>,
+}
+
+/// A step inside a commit along a [`SelectionPath`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PathStep {
+    Description,
+    File(RepoPath),
+
+    /// The folder of the directory at this path.
+    Folder(RepoPath),
+
+    /// The hunk at `index` of the `count` hunks of its entry.
+    Hunk {
+        index: usize,
+        count: usize,
+    },
+
+    /// The line numbered `number` on `side` of a file's diff, or among the lines of a description.
+    Line {
+        side: Side,
+        number: LineNumber,
+    },
+
+    /// The token at this index of its line.
+    Token(usize),
+}
+
+/// The path from the commit down to `part`. A folder comes after its commit, in place of its entries.
+fn path_to(app: &App, part: Part<'_, HunkId>) -> SelectionPath {
+    let (end, folder) = match part {
+        Part::Node(node) => (node, None),
+        Part::Folder(folder) => (folder.first().parent().unwrap_or(folder.first()), Some(folder)),
+    };
+    let mut commit = None;
+    let mut steps = Vec::new();
+
+    for node in end.path() {
+        match node.key() {
+            Key::Root => {}
+            Key::Commit(id) => {
+                commit = Some(CommitStep {
+                    id: id.clone(),
+                    prefix_len: app
+                        .commit_model(id)
+                        .map_or(0, |commit| commit.details.change_id_prefix_len),
+                });
+            }
+            Key::Entry(EntryKey::Description(_)) => steps.push(PathStep::Description),
+            Key::Entry(EntryKey::File(path)) => steps.push(PathStep::File(path.clone())),
+            Key::Hunk(_) => steps.push(PathStep::Hunk {
+                index: node.index_in_parent(),
+                count: node.parent().map_or(0, |entry| entry.children().len()),
+            }),
+            Key::Line(line) => steps.push(PathStep::Line {
+                side: line.side,
+                number: line.number,
+            }),
+            Key::Token(index) => steps.push(PathStep::Token(index)),
+        }
+    }
+
+    if let Some(folder) = folder {
+        steps.push(PathStep::Folder(folder.key().clone()));
+    }
+
+    SelectionPath { commit, steps }
 }
 
 /// Semantic snapshot of focus, extend state, level, commit range, evolution version, and selection paths.
