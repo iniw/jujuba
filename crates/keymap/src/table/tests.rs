@@ -80,6 +80,6 @@ fn table_sections_never_repeat_headings() {
         .collect_vec();
     assert_eq!(
         view_titles,
-        [Some("Scroll"), Some("Move"), Some("Align"), Some("General")]
+        [Some("Scroll"), Some("Move"), Some("Align selection"), Some("General")]
     );
 }

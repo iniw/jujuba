@@ -709,7 +709,7 @@ fn hints(app: &App, input: Input) -> impl Iterator<Item = Field> {
     input.hints(|action| app.applies(action)).map(|row| {
         Field::new(
             Kind::Hint,
-            vec![(format!("{} {}", row.keys[0], row.label()), theme::DIM)],
+            vec![(format!("{} {}", row.keys[0], row.hint_label()), theme::DIM)],
         )
     })
 }

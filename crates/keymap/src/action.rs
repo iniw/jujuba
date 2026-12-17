@@ -18,47 +18,47 @@ use crossterm::event::KeyEvent;
 pub enum Action {
     /// Selects the next node within the parent of the selection, and from the last one around to the first, but stops
     /// at the last one in extend mode. In a list, selects the next item, and in a picker, the next entry.
-    #[strum(message = "Next")]
+    #[strum(message = "Next item")]
     Next,
 
     /// Selects the previous node within the parent of the selection, and from the first one around to the last, but
     /// stops at the first one in extend mode. In a list, selects the previous item, and in a picker, the
     /// previous entry.
-    #[strum(message = "Previous")]
+    #[strum(message = "Previous item")]
     Previous,
 
     /// Selects the parent of the selected node.
-    #[strum(message = "Parent")]
+    #[strum(message = "Previous scope")]
     Parent,
 
     /// Selects the level below: the node there on the way to the position, or else the first child of the selected
     /// node.
-    #[strum(message = "Child")]
+    #[strum(message = "Next scope")]
     Child,
 
     /// Gives the keys to the stack pane, which selects the commits that hold the selection. The parts of the selection
     /// in the files and the diff pane stay, so that [`Position`](Self::Position) goes back to them.
-    #[strum(message = "Back to commits")]
+    #[strum(message = "First scope")]
     Root,
 
     /// Selects the head's position in the deepest part of the selection, at that position's level. Pressing `l` until
     /// it reaches the position would select the same node.
-    #[strum(message = "Back to position")]
+    #[strum(message = "Deepest scope")]
     Position,
 
     /// Selects the first node at the level of the selection within its parent. In a list, selects the first
     /// item.
-    #[strum(message = "Go to first")]
+    #[strum(message = "First item")]
     First,
 
     /// Selects the last node at the level of the selection within its parent. In a list, selects the last
     /// item.
-    #[strum(message = "Go to last")]
+    #[strum(message = "Last item")]
     Last,
 
     /// Selects every node at the selection's level within its parent in the tree, such as every commit at the commit
     /// level, and every item in a list.
-    #[strum(message = "Select all")]
+    #[strum(message = "Select all items")]
     SelectLevel,
 
     /// Scrolls the pane with the focus by this many rows, down for a positive number. The selection stays in place.
@@ -94,12 +94,12 @@ pub enum Action {
 
     /// Opens the comment editor on a new comment on the selection, at its level. Multiple comments can be written on
     /// the same item.
-    #[strum(message = "Comment")]
+    #[strum(message = "Add")]
     Comment,
 
     /// Opens the comment editor on the selected comment(s), one at a time: the selected comments of the comments list,
     /// or else the comments of the selection. Saving a yanked comment marks it open again.
-    #[strum(message = "Edit comment")]
+    #[strum(message = "Edit")]
     EditComment,
 
     /// Opens the focused text at its cursor, or the selected file at the matching hunk or line in the working copy.
@@ -109,14 +109,14 @@ pub enum Action {
     /// Copies the selected comments of the comments list, or else the comments of the selection that repeated presses
     /// of [`DeleteComment`](Self::DeleteComment) would delete, to the clipboard as Markdown, and marks them yanked
     /// once the clipboard has them.
-    #[strum(message = "Yank comments")]
+    #[strum(message = "Yank")]
     YankComments,
 
     /// Deletes the selected comments of the comments list, or else the nearest comment that the pane with the focus
     /// shows, among the levels that `h` and `l` move between there: one at the selection's level that touches the
     /// selection, or else one at the nearest level below that touches it, or else one at the nearest level above that
     /// holds all of the selection. Closes extend mode.
-    #[strum(message = "Delete comment")]
+    #[strum(message = "Delete")]
     DeleteComment,
 
     /// Undoes the last review action that isn't undone yet: a mark, a deletion, a yank or a saved comment. It goes back
@@ -135,7 +135,7 @@ pub enum Action {
 
     /// Locks the selection's anchor on the focused pane or list so that movements extend the range. Extending ends
     /// when a verb acts on the selection or when focus moves to another pane or list, and the range stays selected.
-    #[strum(message = "Extend")]
+    #[strum(message = "Extend selection")]
     Extend,
 
     /// Closes the innermost overlay. A menu shows the menu under it again, if any, the comment editor drops the
@@ -162,21 +162,21 @@ pub enum Action {
     /// Shows the version of the commit before the one that the panes show, from the full commit, which is the newest
     /// end, towards the oldest version. The first version before the full commit is the change since the user's review,
     /// if there is one, and that change leaves out the newest version when both show the same change.
-    #[strum(message = "Older version")]
+    #[strum(message = "Previous version")]
     OlderVersion,
 
     /// Shows the version of the commit after the one that the panes show, which ends at the full commit, as
     /// [`OlderVersion`](Self::OlderVersion) goes back.
-    #[strum(message = "Newer version")]
+    #[strum(message = "Next version")]
     NewerVersion,
 
     /// Shows the version of the commit that the change since the user's review starts from: the version that the user
     /// last reviewed, or the oldest listed version when the user hasn't reviewed one or it isn't listed.
-    #[strum(message = "Reviewed or first version")]
+    #[strum(message = "Reviewed version")]
     ReviewedVersion,
 
     /// Shows the full commit instead of a version of it.
-    #[strum(message = "Full commit")]
+    #[strum(message = "Exit")]
     FullCommit,
 
     /// Opens view mode, whose keys scroll the pane with the focus and align the selection in it. Only four of them move
@@ -291,7 +291,7 @@ impl Action {
             | Self::InsertNewline
             | Self::OpenInEditor => Group::Review,
 
-            Self::OlderVersion | Self::NewerVersion | Self::ReviewedVersion | Self::FullCommit => Group::Versions,
+            Self::OlderVersion | Self::NewerVersion | Self::ReviewedVersion | Self::FullCommit => Group::Evolution,
 
             Self::OpenMenu(crate::Menu::Lists)
             | Self::OpenList(_)
@@ -341,8 +341,7 @@ impl VerticalDirection {
 }
 
 /// Where the pane places the selection's head after scrolling.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
-#[strum(serialize_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
 pub enum Alignment {
     Top,
     Middle,
@@ -359,7 +358,7 @@ pub enum Group {
     Review,
 
     /// Walking the evolution versions of a commit.
-    Versions,
+    Evolution,
 
     /// The lists and the search.
     Lists,

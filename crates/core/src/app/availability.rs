@@ -97,11 +97,11 @@ pub enum Unavailability {
     InList,
 
     /// Marks belong to the full commit rather than a historical version of it.
-    #[display("Can't mark a historical version · press `}}` for the full commit")]
+    #[display("Can't mark a historical version · press `}}` to exit evolution")]
     MarkOnVersion,
 
     /// Comments belong to the full commit rather than a historical version of it.
-    #[display("Can't comment on a historical version · press `}}` for the full commit")]
+    #[display("Can't comment on a historical version · press `}}` to exit evolution")]
     CommentOnVersion,
 
     /// Multi-commit text comments selected from a list (whose combined document may not be loaded).
@@ -109,7 +109,7 @@ pub enum Unavailability {
     MarkMultipleCommitsInList,
 
     /// Versions belong to a single commit rather than a multi-commit range.
-    #[display("Select one commit to browse its versions")]
+    #[display("Select one commit to browse its evolution")]
     VersionsNeedOneCommit,
 
     /// Horizontal scrolling in the diff pane while text wrapping is enabled.

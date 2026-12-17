@@ -27,20 +27,21 @@ async fn v_in_the_keymaps_menu_closes_extend_mode() {
 #[case::files_pane(&["j", "l"], "enter", "Open folder", true)]
 #[case::diff_pane(&["j", "l", "l"], "enter", "Open folder", true)]
 #[case::full_commit(&["j"], "esc", "Close", true)]
-#[case::full_commit_newer_version(&["j"], "]", "Newer version", true)]
-#[case::full_commit_full_commit(&["j"], "}", "Full commit", true)]
+#[case::full_commit_newer_version(&["j"], "]", "Next version", true)]
+#[case::full_commit_full_commit(&["j"], "}", "Exit", true)]
 #[case::version_esc(&["j", "["], "esc", "Close", true)]
 #[case::mark_on_a_version(&["j", "["], "r", "Toggle reviewed", false)]
 #[case::comments_on_a_version(&["j", "["], "c", "Comments…", false)]
 #[case::undo_on_a_version(&["j", "["], "u", "Undo", true)]
 #[case::list_enter(&["sr"], "enter", "Go to items", true)]
-#[case::list_pane_nav_dimmed(&["sr"], "l", "Child", false)]
-#[case::version_keys_in_a_list(&["sr"], "[", "Older version", true)]
+#[case::list_pane_nav_dimmed(&["sr"], "l", "Next scope", false)]
+#[case::list_arrow_nav_dimmed(&["sr"], "right", "Next scope", false)]
+#[case::version_keys_in_a_list(&["sr"], "[", "Previous version", true)]
 #[case::settings_in_a_list(&["sr"], "space", "Settings…", true)]
 #[case::comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "c", "Comments…", true)]
 #[case::mark_in_the_comments_list(&["j", "l", "jj", "ll", "cc", "Note", "<enter>", "sc"], "r", "Toggle reviewed", true)]
 #[case::search_in_the_search_list(&["s/"], "/", "Search", true)]
-#[case::versions_on_multiple_commits(&["%"], "[", "Older version", false)]
+#[case::versions_on_multiple_commits(&["%"], "[", "Previous version", false)]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_keymaps_menu_lists_all_keys_with_their_availability(
     #[case] keys: &[&str],
@@ -89,7 +90,7 @@ async fn blocked_keys_render_dimmed_and_short_screens_keep_headers_with_their_ro
     for heading in [
         "Movement ──",
         "Review ──",
-        "Versions ──",
+        "Evolution ──",
         "Lists ──",
         "View ──",
         "General ──",

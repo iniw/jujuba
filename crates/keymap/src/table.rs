@@ -86,7 +86,7 @@ impl Table {
             Self::View => MenuSection::group_by(rows, |action| match action {
                 Action::ScrollRows(_) | Action::ScrollColumns(_) | Action::ScrollPage(_) => "Scroll",
                 Action::MoveHalfPage(_) | Action::First | Action::Last => "Move",
-                Action::Align(_) => "Align",
+                Action::Align(_) => "Align selection",
                 _ => "General",
             }),
             _ => vec![MenuSection { title: None, rows }],
@@ -157,23 +157,23 @@ pub struct MenuRow {
 }
 
 impl MenuRow {
-    /// The label of the action, for the menus and the hints. A key that opens a menu shows the menu's name
-    /// with an ellipsis, such as `Lists…`.
+    /// The label of the action, for the menus. A key that opens a menu shows the menu's name with an ellipsis, such as
+    /// `Lists…`.
     pub fn label(&self) -> Cow<'static, str> {
-        let scroll = |direction, faster| {
-            let pace = if faster { " faster" } else { "" };
-
-            Cow::Owned(format!("Scroll {direction}{pace}"))
+        let scroll = |direction: &'static str, steps: u32| match steps {
+            1 => Cow::Borrowed(direction),
+            steps => Cow::Owned(format!("{direction} ({steps}×)")),
         };
 
         match self.action {
-            Action::ScrollRows(rows) => scroll(if rows < 0 { "up" } else { "down" }, rows.unsigned_abs() > 1),
-            Action::ScrollColumns(columns) => {
-                scroll(if columns < 0 { "left" } else { "right" }, columns.unsigned_abs() > 1)
-            }
+            Action::ScrollRows(rows) => scroll(if rows < 0 { "Up" } else { "Down" }, rows.unsigned_abs()),
+            Action::ScrollColumns(columns) => scroll(
+                if columns < 0 { "Left" } else { "Right" },
+                u32::from(columns.unsigned_abs()),
+            ),
             Action::ScrollPage(direction) => Cow::Owned(format!("Page {direction}")),
             Action::MoveHalfPage(direction) => Cow::Owned(format!("Half page {direction}")),
-            Action::Align(alignment) => Cow::Owned(format!("Selection to {alignment}")),
+            Action::Align(alignment) => Cow::Borrowed(alignment.into()),
             Action::OpenMenu(menu) => Cow::Owned(format!("{}…", menu.label())),
             Action::OpenList(list) => Cow::Borrowed(list.label()),
             Action::OpenPicker(picker) => Cow::Borrowed(picker.label()),
@@ -182,6 +182,16 @@ impl MenuRow {
                     .get_message()
                     .unwrap_or_else(|| panic!("{action:?}, which a table binds, has no message")),
             ),
+        }
+    }
+
+    /// The label of the action in an inline text-input header, omitting nouns that the header already supplies (such as
+    /// `Next` and `Previous` in a picker whose header names what it picks).
+    pub fn hint_label(&self) -> Cow<'static, str> {
+        match self.action {
+            Action::Next => Cow::Borrowed("Next"),
+            Action::Previous => Cow::Borrowed("Previous"),
+            _ => self.label(),
         }
     }
 
@@ -231,8 +241,10 @@ static PANES_AND_LISTS: &[Binding] = &[
     Binding::new(Key::plain(KeyCode::Down), &[Action::Next]),
     Binding::new(Key::char('k'), &[Action::Previous]),
     Binding::new(Key::plain(KeyCode::Up), &[Action::Previous]),
-    Binding::new(Key::char('h'), &[Action::Parent]),
     Binding::new(Key::char('l'), &[Action::Child]),
+    Binding::new(Key::plain(KeyCode::Right), &[Action::Child]),
+    Binding::new(Key::char('h'), &[Action::Parent]),
+    Binding::new(Key::plain(KeyCode::Left), &[Action::Parent]),
     Binding::new(Key::char('H'), &[Action::Root]),
     Binding::new(Key::char('L'), &[Action::Position]),
     Binding::new(Key::char('%'), &[Action::SelectLevel]),
@@ -290,9 +302,13 @@ static MENUS: &[Binding] = &[Binding::new(Key::plain(KeyCode::Esc), &[Action::Cl
 
 static VIEW: &[Binding] = &[
     Binding::new(Key::char('j'), &[Action::ScrollRows(1)]),
+    Binding::new(Key::plain(KeyCode::Down), &[Action::ScrollRows(1)]),
     Binding::new(Key::char('k'), &[Action::ScrollRows(-1)]),
+    Binding::new(Key::plain(KeyCode::Up), &[Action::ScrollRows(-1)]),
     Binding::new(Key::char('h'), &[Action::ScrollColumns(-1)]),
+    Binding::new(Key::plain(KeyCode::Left), &[Action::ScrollColumns(-1)]),
     Binding::new(Key::char('l'), &[Action::ScrollColumns(1)]),
+    Binding::new(Key::plain(KeyCode::Right), &[Action::ScrollColumns(1)]),
     Binding::new(Key::char('J'), &[Action::ScrollRows(5)]),
     Binding::new(Key::char('K'), &[Action::ScrollRows(-5)]),
     Binding::new(Key::char('H'), &[Action::ScrollColumns(-8)]),
