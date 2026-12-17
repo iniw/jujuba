@@ -36,9 +36,11 @@ pub fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(String, S
     let gap = separator.width();
     let inner = width.saturating_sub(start + end);
     let widths = fit(
-        fields
-            .iter()
-            .map(|field| (field.width(), field.kind.priority(), field.cut())),
+        fields.iter().map(|field| {
+            let width = field.width();
+
+            (width, field.kind.priority(), field.cut(width))
+        }),
         gap,
         inner,
     );
@@ -56,10 +58,12 @@ pub fn lay_out(row: Row, mut fields: Vec<Field>, width: usize) -> Vec<(String, S
             part.push((separator.to_owned(), separator_style));
         }
 
-        part.extend(match field.cut() {
-            Some(Cut::LastParts { .. }) => cut_last_parts(field.spans, width),
-            _ => cut(field.spans, width),
-        });
+        let is_stack = field.kind == Kind::Stack;
+        match field.content {
+            Content::Path(path) => append_first_parts(path, width, part),
+            Content::Spans(spans) if is_stack => part.extend(cut_last_parts(spans, width)),
+            Content::Spans(spans) => part.extend(cut(spans, width)),
+        }
     }
 
     let [start_width, middle_width, end_width] = parts.each_ref().map(|part| width_of(part));
@@ -141,16 +145,113 @@ impl Row {
     }
 }
 
+/// A breadcrumb path of styled steps stored in one flat span buffer rather than one `Vec` per step.
+#[derive(Clone, Debug, Default)]
+pub struct PathSteps {
+    spans: Vec<(String, Style)>,
+
+    /// `(exclusive_end_index_in_spans, display_width)` for each step, in order.
+    steps: Vec<(usize, usize)>,
+
+    /// Total display width of all steps plus their [`PATH_SEPARATOR`]s.
+    total_width: usize,
+}
+
+impl PathSteps {
+    pub fn with_capacity(spans: usize, steps: usize) -> Self {
+        Self {
+            spans: Vec::with_capacity(spans),
+            steps: Vec::with_capacity(steps),
+            total_width: 0,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// Appends a single unstyled step.
+    pub fn push_text(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        let width = text.width();
+        self.spans.push((text, Style::new()));
+        self.record_step(width);
+    }
+
+    /// Appends a step built by pushing one or more styled spans directly into the buffer.
+    pub fn push_spans(&mut self, build: impl FnOnce(&mut Vec<(String, Style)>)) {
+        let start = self.spans.len();
+        build(&mut self.spans);
+        let width = width_of(&self.spans[start..]);
+        self.record_step(width);
+    }
+
+    /// Patches `style` onto every span of the last step.
+    pub fn style_last(&mut self, style: Style) {
+        let Some(&(end, _)) = self.steps.last() else {
+            return;
+        };
+        let start = self.step_start(self.steps.len() - 1);
+
+        for (_, span_style) in &mut self.spans[start..end] {
+            *span_style = style.patch(*span_style);
+        }
+    }
+
+    fn record_step(&mut self, width: usize) {
+        if !self.steps.is_empty() {
+            self.total_width += PATH_SEPARATOR.width();
+        }
+
+        self.total_width += width;
+        self.steps.push((self.spans.len(), width));
+    }
+
+    fn step_start(&self, step: usize) -> usize {
+        step.checked_sub(1).map_or(0, |index| self.steps[index].0)
+    }
+
+    fn width(&self) -> usize {
+        self.total_width
+    }
+
+    fn last_step_width(&self) -> usize {
+        self.steps.last().map_or(0, |&(_, width)| width)
+    }
+}
+
 /// A field of a row: its text in spans, and its kind.
 #[derive(Clone, Debug)]
 pub struct Field {
-    spans: Vec<(String, Style)>,
+    content: Content,
     kind: Kind,
+}
+
+/// The text of a [`Field`].
+#[derive(Clone, Debug)]
+enum Content {
+    Spans(Vec<(String, Style)>),
+
+    /// Path steps joined by [`PATH_SEPARATOR`], cut from the left by whole steps so the focused last step stays
+    /// visible.
+    Path(PathSteps),
 }
 
 impl Field {
     pub fn new(kind: Kind, spans: Vec<(String, Style)>) -> Self {
-        Self { spans, kind }
+        Self {
+            content: Content::Spans(spans),
+            kind,
+        }
+    }
+
+    /// A breadcrumb path of `steps`, joined by a dim [`PATH_SEPARATOR`], which drops outer steps from the left where
+    /// it doesn't fit so that the last step stays visible.
+    pub fn path(steps: PathSteps) -> Self {
+        Self {
+            content: Content::Path(steps),
+            kind: Kind::Subject,
+        }
     }
 
     /// A field of `text` without a style.
@@ -223,19 +324,34 @@ impl Field {
     }
 
     fn width(&self) -> usize {
-        width_of(&self.spans)
+        match &self.content {
+            Content::Spans(spans) => width_of(spans),
+            Content::Path(path) => path.width(),
+        }
     }
 
     /// How the field is cut to fit before it drops, if it is.
-    fn cut(&self) -> Option<Cut> {
-        match self.kind {
-            Kind::Subject | Kind::Note | Kind::Notice => Some(Cut::End),
-            Kind::Stack => {
-                let innermost = self.spans.first().map_or(0, |(text, _)| text.width());
+    fn cut(&self, full_width: usize) -> Option<Cut> {
+        match (&self.content, self.kind) {
+            (Content::Path(path), _) => {
+                let min_step = MIN_CUT + CUT.width();
+                let least = if path.steps.len() > 1 {
+                    let prefix = CUT.width() + PATH_SEPARATOR.width();
+
+                    (prefix + path.last_step_width().min(min_step)).min(full_width)
+                } else {
+                    full_width.min(min_step)
+                };
+
+                Some(Cut::FirstParts { least })
+            }
+            (Content::Spans(_), Kind::Subject | Kind::Note | Kind::Notice) => Some(Cut::End),
+            (Content::Spans(spans), Kind::Stack) => {
+                let innermost = spans.first().map_or(0, |(text, _)| text.width());
                 let least = innermost + STACK_SEPARATOR.width() + CUT.width();
 
                 Some(Cut::LastParts {
-                    least: least.min(self.width()),
+                    least: least.min(full_width),
                 })
             }
             _ => None,
@@ -328,8 +444,12 @@ enum Part {
 /// How a field is cut to fit before it drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
-    /// The field keeps its start, and the marker replaces its end, as for a path.
+    /// The field keeps its start, and the marker replaces its end, as for a file path.
     End,
+
+    /// The field drops outer steps from the left into `… › <kept>` before cutting the start of its last step, as for a
+    /// scope breadcrumb. It drops when another field remains and room is narrower than `least` columns.
+    FirstParts { least: usize },
 
     /// The field keeps its first parts, and the marker replaces its last parts, as for a stack of modes. It is never
     /// narrower than `least` columns, its first part before the marker.
@@ -348,27 +468,32 @@ pub fn line_counts((added, removed): (u32, u32)) -> Vec<(String, Style)> {
 /// The spans of the first [`CHANGE_ID_LEN`] characters of a change ID, or of its shortest unique prefix, the first
 /// `prefix` characters, where that is longer, with the prefix in `prefix_style`, as `jj log` shows it.
 pub fn change_id(change: &str, prefix: usize, prefix_style: Style) -> Vec<(String, Style)> {
+    let mut spans = Vec::with_capacity(2);
+    push_change_id(&mut spans, change, prefix, prefix_style);
+
+    spans
+}
+
+/// Appends the spans of [`change_id`] directly into `out`.
+pub fn push_change_id(out: &mut Vec<(String, Style)>, change: &str, prefix: usize, prefix_style: Style) {
     let shown = &change[..change.len().min(CHANGE_ID_LEN.max(prefix))];
     let prefix = prefix.min(shown.len());
 
-    vec![
-        (shown[..prefix].to_owned(), prefix_style),
-        (shown[prefix..].to_owned(), theme::CHANGE_REST),
-    ]
+    out.push((shown[..prefix].to_owned(), prefix_style));
+    out.push((shown[prefix..].to_owned(), theme::CHANGE_REST));
 }
 
 /// The widths at which `fields` fit in `width` columns, `gap` columns apart, or `None` for a field that drops. Each
 /// field comes with its full width, its priority and how it is cut, if it is. While the fields don't fit, the field
 /// with the lowest priority drops, the rightmost of equals. But when a field that cuts has that priority or a lower
 /// one, the rightmost such field is cut instead, and drops only where the room left is narrower than it can be cut to:
-/// `MIN_CUT` columns and the marker for [`Cut::End`], and its least width for [`Cut::LastParts`].
+/// `MIN_CUT` columns and the marker for [`Cut::End`], and its `least` width for [`Cut::FirstParts`] and
+/// [`Cut::LastParts`].
 ///
-/// One field stays, however narrow `width` is. It stays whole, and what draws the row clips its end, unless it is cut
-/// by its parts, as [`Cut::LastParts`] does: then it is cut to fit, but no narrower than its least width.
+/// One field stays, however narrow `width` is. A [`Cut::End`] or uncut field stays whole and what draws the row clips
+/// its end, a [`Cut::FirstParts`] field cuts from the left to the remaining width with no `least` floor, and a
+/// [`Cut::LastParts`] field cuts to fit, no narrower than its `least` width.
 pub fn fit(fields: impl Iterator<Item = (usize, u8, Option<Cut>)>, gap: usize, width: usize) -> Vec<Option<usize>> {
-    /// The fewest columns that a field cut at its end keeps before its marker, so that it still says something.
-    const MIN_CUT: usize = 4;
-
     let (mut widths, priorities, cuts): (Vec<_>, Vec<_>, Vec<_>) = fields
         .map(|(width, priority, cut)| (Some(width), priority, cut))
         .multiunzip();
@@ -405,6 +530,7 @@ pub fn fit(fields: impl Iterator<Item = (usize, u8, Option<Cut>)>, gap: usize, w
 
         match cut {
             Cut::End if !alone && room >= MIN_CUT + CUT.width() => widths[cutting] = Some(room),
+            Cut::FirstParts { least } if alone || room >= least => widths[cutting] = Some(room),
             Cut::LastParts { least } if alone || room >= least => widths[cutting] = Some(room.max(least)),
             _ if alone => {}
             _ => {
@@ -455,19 +581,11 @@ pub fn cut_start<'a>(
 ) -> impl Iterator<Item = (&'a str, Style)> {
     let mut room = width.saturating_sub(CUT.width());
     let mut kept = Vec::new();
+
     for (text, style) in spans.rev() {
-        let mut start = text.len();
-        for (index, grapheme) in text.grapheme_indices(true).rev() {
-            let width = grapheme.width();
-            if width > room {
-                break;
-            }
-
-            room -= width;
-            start = index;
-        }
-
+        let start = tail_start(text, &mut room);
         kept.push((&text[start..], style));
+
         if start > 0 {
             break;
         }
@@ -497,9 +615,129 @@ fn cut_last_parts(mut spans: Vec<(String, Style)>, width: usize) -> Vec<(String,
     spans
 }
 
+/// Appends `path` into `out`, cut from the left to `width` columns when it doesn't fit: outer steps drop into
+/// `… › <kept>` first, and if even `… › <last>` doesn't fit, `… › ` stays and the last step itself is cut from its
+/// start so the rightmost focus stays visible.
+fn append_first_parts(mut path: PathSteps, width: usize, out: &mut Vec<(String, Style)>) {
+    if path.steps.is_empty() {
+        return;
+    }
+
+    if path.total_width <= width {
+        append_path_steps(&mut path, 0, out);
+        return;
+    }
+
+    let separator_width = PATH_SEPARATOR.width();
+    let prefix_width = CUT.width() + separator_width;
+    let mut kept_width = path.total_width;
+    let mut prev_end = 0;
+
+    for (first_kept, &(step_end, step_width)) in (1..).zip(&path.steps[..path.steps.len() - 1]) {
+        kept_width -= step_width + separator_width;
+        prev_end = step_end;
+
+        if prefix_width + kept_width <= width {
+            out.push((CUT.to_owned(), theme::DIM));
+            out.push((PATH_SEPARATOR.to_owned(), theme::DIM));
+            append_path_steps(&mut path, first_kept, out);
+
+            return;
+        }
+    }
+
+    let cut_width = if path.steps.len() > 1 && width > prefix_width {
+        out.push((CUT.to_owned(), theme::DIM));
+        out.push((PATH_SEPARATOR.to_owned(), theme::DIM));
+        width - prefix_width
+    } else {
+        width
+    };
+
+    push_cut_start(path.spans.drain(prev_end..), cut_width, out);
+}
+
+/// Appends `path`'s steps starting at `first_kept` directly into `out`, separated by a dim [`PATH_SEPARATOR`].
+fn append_path_steps(path: &mut PathSteps, first_kept: usize, out: &mut Vec<(String, Style)>) {
+    let mut span_start = path.step_start(first_kept);
+    let kept_steps = path.steps.len() - first_kept;
+    out.reserve((path.spans.len() - span_start) + kept_steps.saturating_sub(1));
+
+    let mut drained = path.spans.drain(span_start..);
+
+    for (offset, &(end, _)) in path.steps[first_kept..].iter().enumerate() {
+        if offset > 0 {
+            out.push((PATH_SEPARATOR.to_owned(), theme::DIM));
+        }
+
+        let count = end - span_start;
+        out.extend(drained.by_ref().take(count));
+        span_start = end;
+    }
+}
+
+/// Appends the trailing graphemes of `spans` that fit in `width` columns into `out`, preceded by `…` styled like the
+/// first kept span so an inverted focus stays solid across the marker.
+fn push_cut_start(
+    spans: impl DoubleEndedIterator<Item = (String, Style)>,
+    width: usize,
+    out: &mut Vec<(String, Style)>,
+) {
+    if width == 0 {
+        return;
+    }
+
+    let mut room = width.saturating_sub(CUT.width());
+    let start_len = out.len();
+    let mut fallback_style = theme::DIM;
+
+    for (mut text, style) in spans.rev() {
+        fallback_style = style;
+        let offset = tail_start(&text, &mut room);
+
+        if offset < text.len() {
+            if offset > 0 {
+                text.drain(..offset);
+            }
+
+            out.push((text, style));
+        }
+
+        if offset > 0 {
+            break;
+        }
+    }
+
+    let marker_style = out[start_len..].last().map_or(fallback_style, |(_, style)| *style);
+    out.push((CUT.to_owned(), marker_style));
+    out[start_len..].reverse();
+}
+
+/// The byte offset of the trailing suffix of `text` that fits in `*room` columns, subtracting the kept width from
+/// `*room`.
+fn tail_start(text: &str, room: &mut usize) -> usize {
+    let mut start = text.len();
+
+    for (index, grapheme) in text.grapheme_indices(true).rev() {
+        let width = grapheme.width();
+
+        if width > *room {
+            break;
+        }
+
+        *room -= width;
+        start = index;
+    }
+
+    start
+}
+
 fn width_of(spans: &[(String, Style)]) -> usize {
     spans.iter().map(|(text, _)| text.width()).sum()
 }
+
+/// The fewest columns that a field cut at an end keeps besides its marker, so that it still says something.
+const MIN_CUT: usize = 4;
 
 /// The separator between the parts of a path, such as the levels of the selection.
 pub const PATH_SEPARATOR: &str = " › ";

@@ -1,7 +1,7 @@
 use ratatui::style::Style;
 use rstest::rstest;
 
-use crate::view::fields::{Field, Kind, Row, lay_out};
+use crate::view::fields::{Field, Kind, PathSteps, Row, lay_out};
 
 /// A header of a commit's files, its fields out of order.
 fn header() -> Vec<Field> {
@@ -109,4 +109,82 @@ fn a_subject_of_wide_characters_is_cut_by_its_columns() {
     let fields = vec![Field::name("Rev"), Field::text(Kind::Subject, "日本語のテキスト")];
 
     assert_eq!(text(Row::Header, fields, 15), " Rev · 日本語… ");
+}
+
+/// A path field drops outer steps from the left into `… › <kept>` before cutting inside its focused last step from the
+/// start, keeping the `… › ` indicator whenever outer steps were dropped and preserving the focus style across the
+/// inner ellipsis.
+#[rstest]
+#[case::fits(
+    80,
+    " aaaa..cccc (3) › crates/core/ › src/statusline.rs › hunks 1..2/4        NORMAL "
+)]
+#[case::drops_commits(68, " … › crates/core/ › src/statusline.rs › hunks 1..2/4         NORMAL ")]
+#[case::drops_folder(55, " … › src/statusline.rs › hunks 1..2/4           NORMAL ")]
+#[case::drops_file(28, " … › hunks 1..2/4    NORMAL ")]
+#[case::cuts_last_step_keeps_prefix_at_boundary(27, " … › …nks 1..2/4    NORMAL ")]
+#[case::cuts_last_step_narrower(24, " … › … 1..2/4    NORMAL ")]
+#[case::cuts_last_step_minimum(21, " … › ….2/4    NORMAL ")]
+#[case::drops_path(20, "             NORMAL ")]
+fn a_path_drops_outer_steps_from_the_left_and_keeps_its_focus(#[case] width: usize, #[case] expected: &str) {
+    let focus = Style::new().reversed();
+    let mut steps = PathSteps::with_capacity(4, 4);
+    steps.push_text("aaaa..cccc (3)");
+    steps.push_text("crates/core/");
+    steps.push_text("src/statusline.rs");
+    steps.push_text("hunks 1..2/4");
+    steps.style_last(focus);
+
+    let fields = vec![
+        Field::path(steps),
+        Field::stack([(" NORMAL ".to_owned(), Style::new())]),
+    ];
+
+    let spans = lay_out(Row::Statusline, fields, width);
+    let rendered: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(rendered, expected);
+
+    // When the focused step itself is cut after `… › `, the inner ellipsis inherits the focus style.
+    if width == 24 {
+        assert_eq!(spans[3], ("…".to_owned(), focus));
+    }
+}
+
+/// A short focused step drops cleanly once `… › <last>` no longer fits rather than omitting `…` or printing `…41`.
+#[rstest]
+#[case::fits_with_prefix(18, " … › 41    NORMAL ")]
+#[case::drops_below_prefix_plus_last(17, "          NORMAL ")]
+fn a_short_focused_step_never_drops_its_outer_ellipsis(#[case] width: usize, #[case] expected: &str) {
+    let mut steps = PathSteps::with_capacity(3, 3);
+    steps.push_text("kxqz");
+    steps.push_text("a.rs");
+    steps.push_text("41");
+
+    let fields = vec![
+        Field::path(steps),
+        Field::stack([(" NORMAL ".to_owned(), Style::new())]),
+    ];
+
+    assert_eq!(text(Row::Statusline, fields, width), expected);
+}
+
+#[test]
+fn a_path_alone_still_cuts_from_the_left_on_a_narrow_row() {
+    let mut steps = PathSteps::with_capacity(2, 2);
+    steps.push_text("aaaa..cccc (3)");
+    steps.push_text("hunks 1..2/4");
+
+    assert_eq!(text(Row::Statusline, vec![Field::path(steps)], 13), " … › … 1..2/4");
+}
+
+#[test]
+fn a_path_with_wide_characters_cuts_its_last_step_from_the_start_by_columns() {
+    let mut steps = PathSteps::with_capacity(1, 1);
+    steps.push_text("日本語のテキスト");
+    let fields = vec![
+        Field::path(steps),
+        Field::stack([(" NORMAL ".to_owned(), Style::new())]),
+    ];
+
+    assert_eq!(text(Row::Statusline, fields, 21), " …テキスト    NORMAL ");
 }
