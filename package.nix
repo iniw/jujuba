@@ -1,5 +1,6 @@
 {
   lib,
+  stdenv,
   rustPlatform,
   sqlite,
   gitMinimal,
@@ -22,6 +23,9 @@ rustPlatform.buildRustPackage {
 
   buildInputs = [ sqlite ];
   nativeCheckInputs = [ gitMinimal ];
+
+  # The macOS build sandbox blocks the workspace watcher used by the tests.
+  doCheck = !stdenv.hostPlatform.isDarwin;
 
   meta = {
     description = "Terminal app for reviewing changes in Jujutsu repositories";
